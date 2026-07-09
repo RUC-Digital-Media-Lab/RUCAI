@@ -5,13 +5,17 @@ from .config import Settings
 from .content_roles import looks_like_reference_text
 from .llm import generate_answer
 from .prompts import compose_system_prompt, DEFAULT_EDITABLE_INSTRUCTIONS
-from .search import search_chunks
+from .search import list_course_representative_chunks, search_chunks
 
 INTENT_NARROW = "narrow"
 INTENT_SYNTHESIS = "synthesis"
 INTENT_COMPARE = "compare"
 
 _SYNTHESIS_MARKERS = [
+    " beskriv pensum ",
+    " gennemgå pensum ",
+    " gennemgaa pensum ",
+    " fortæl om pensum ",
     " hvordan hænger ",
     " hænger pensum ",
     " samlet overblik ",
@@ -22,6 +26,8 @@ _SYNTHESIS_MARKERS = [
     " overblik over pensum ",
     " tværgående ",
     " compare the curriculum ",
+    " describe curriculum ",
+    " describe the curriculum ",
     " how does the curriculum fit together ",
     " across the texts ",
     " overall synthesis ",
@@ -63,6 +69,33 @@ _RETRIEVAL_PROFILES: Dict[str, Dict[str, Any]] = {
         "required_min_refs_cap": 4,
     },
 }
+
+_ALLOWED_SOURCE_COUNTS = {1, 2, 3, 4, 5, 6, 7, 8, 10}
+
+
+def auto_source_count_for_intent(intent: str) -> int:
+    if intent == INTENT_SYNTHESIS:
+        return 6
+    if intent == INTENT_COMPARE:
+        return 4
+    return 3
+
+
+def resolve_requested_sources(top_k: object, intent: str) -> int:
+    if isinstance(top_k, str) and top_k.strip().lower() == "auto":
+        return auto_source_count_for_intent(intent)
+    try:
+        requested = int(top_k)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return auto_source_count_for_intent(intent)
+    requested = max(1, min(10, requested))
+    if requested in _ALLOWED_SOURCE_COUNTS:
+        return requested
+    return min(_ALLOWED_SOURCE_COUNTS, key=lambda allowed: abs(allowed - requested))
+
+
+def is_auto_source_count(top_k: object) -> bool:
+    return isinstance(top_k, str) and top_k.strip().lower() == "auto"
 
 _DOC_TOKEN_STOPWORDS = {
     "tekst",
@@ -146,6 +179,10 @@ def detect_query_intent(query: str) -> Dict[str, object]:
     if any(marker in q for marker in _SYNTHESIS_MARKERS):
         synthesis_score += 0.8
         signals.append("synthesis_phrase_match")
+
+    if " pensum " in q and re.search(r"\b(beskriv|gennemgå|gennemgaa|forklar|describe|explain)\b", q):
+        synthesis_score += 0.8
+        signals.append("curriculum_overview_verb")
 
     if any(marker in q for marker in _COMPARE_MARKERS):
         compare_score += 0.8
@@ -289,7 +326,11 @@ def _looks_like_reference_chunk(content: str) -> bool:
 def filter_reference_noise(contexts: List[Dict[str, object]]) -> List[Dict[str, object]]:
     if not contexts:
         return contexts
-    non_ref = [c for c in contexts if not _looks_like_reference_chunk(str(c.get("content") or ""))]
+    non_ref = [
+        c
+        for c in contexts
+        if bool(c.get("coverage_source")) or not _looks_like_reference_chunk(str(c.get("content") or ""))
+    ]
     # Keep refs only if everything looks like refs.
     return non_ref or contexts
 
@@ -299,7 +340,10 @@ def _dedupe_contexts(contexts: List[Dict[str, object]]) -> List[Dict[str, object
     out: List[Dict[str, object]] = []
     for item in sorted(
         contexts,
-        key=lambda c: float(c.get("distance")) if c.get("distance") is not None else 9999.0,
+        key=lambda c: (
+            0 if bool(c.get("coverage_source")) else 1,
+            float(c.get("distance")) if c.get("distance") is not None else 9999.0,
+        ),
     ):
         doc_key = _canonical_document_key(item)
         page = int(item.get("page_start") or 0)
@@ -610,7 +654,7 @@ def _reference_mentions_from_contexts(contexts: List[Dict[str, object]], limit: 
 def chat_response(
     query: str,
     settings: Settings,
-    top_k: int,
+    top_k: object,
     course_id: int,
     editable_instructions: str = DEFAULT_EDITABLE_INSTRUCTIONS,
     course_title: str = "",
@@ -622,7 +666,8 @@ def chat_response(
     intent_info = detect_query_intent(query)
     intent = str(intent_info["intent"])
     profile = _RETRIEVAL_PROFILES.get(intent, _RETRIEVAL_PROFILES[INTENT_NARROW])
-    requested_sources = max(1, int(top_k))
+    auto_source_count = is_auto_source_count(top_k)
+    requested_sources = resolve_requested_sources(top_k, intent)
     retrieval_k = max(requested_sources, int(profile["min_top_k"]))
     initial_candidate_k = max(retrieval_k, requested_sources * 3)
     variants = _build_query_variants(query, intent)
@@ -641,6 +686,13 @@ def chat_response(
         candidate_multiplier=int(profile["candidate_multiplier"]),
         include_reference_chunks=False,
     )
+    coverage_contexts: List[Dict[str, object]] = []
+    if auto_source_count and intent == INTENT_SYNTHESIS:
+        coverage_contexts = list_course_representative_chunks(settings, course_id, limit_sources=20)
+        coverage_contexts = filter_reference_noise(coverage_contexts)
+        if coverage_contexts:
+            requested_sources = max(requested_sources, _distinct_doc_count(coverage_contexts))
+            contexts = _dedupe_contexts(contexts + coverage_contexts)
     per_source_chunk_cap = 3 if intent in {INTENT_SYNTHESIS, INTENT_COMPARE} else 2
     contexts = select_source_first_contexts(
         contexts,
@@ -696,7 +748,7 @@ def chat_response(
             include_reference_chunks=False,
         )
         contexts = select_source_first_contexts(
-            _dedupe_contexts(contexts + round_two),
+            _dedupe_contexts(contexts + round_two + coverage_contexts),
             target_sources=requested_sources,
             max_chunks_per_source=per_source_chunk_cap,
         )
@@ -729,6 +781,8 @@ def chat_response(
     required_cap = int(profile["required_min_refs_cap"])
     if required_cap > 0 and source_count > 0:
         required_min_refs = min(required_cap, source_count)
+    if auto_source_count and intent == INTENT_SYNTHESIS and source_count > 0:
+        required_min_refs = source_count
 
     if not contexts:
         answer = (

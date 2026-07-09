@@ -4,7 +4,7 @@ import json
 import os
 from datetime import datetime
 from secrets import choice
-from typing import List, Literal, Optional
+from typing import List, Literal, Optional, Union
 from pathlib import Path
 from threading import Thread
 
@@ -14,9 +14,12 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .auth import (
+    clear_login_failures,
     create_session,
     create_student_session,
     hash_password,
+    is_login_rate_limited,
+    record_login_failure,
     require_auth,
     require_student_auth,
     verify_password,
@@ -24,11 +27,14 @@ from .auth import (
 from .chat import (
     build_grouped_sources,
     chat_response,
+    detect_query_intent,
     has_explicit_document_hint,
     contexts_match_query_document_hint,
     filter_contexts_for_explicit_doc_mention,
     filter_reference_noise,
+    is_auto_source_count,
     query_document_tokens,
+    resolve_requested_sources,
     select_source_first_contexts,
 )
 from .config import ensure_data_dirs, load_settings
@@ -74,7 +80,7 @@ from .prompts import (
     compose_system_prompt,
     to_student_editable_instructions,
 )
-from .search import search_chunks, search_instance_chunks
+from .search import list_instance_representative_chunks, search_chunks, search_instance_chunks
 
 app = FastAPI(title="RUCAI")
 LOGO_DIR = Path(__file__).resolve().parent.parent / "logo"
@@ -239,6 +245,8 @@ WEB_UI_HTML = """<!doctype html>
       .ok { color: var(--ok); }
       .err { color: var(--danger); }
       .source { margin-top: 8px; border-top: 1px dashed var(--border); padding-top: 8px; }
+      .citation-link { color: var(--accent-dark); font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
+      .source:target { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(15, 139, 141, 0.16); border-radius: 10px; padding: 8px; }
       .answer { white-space: pre-wrap; margin-top: 8px; }
       .hidden { display: none !important; }
       .stack { display: grid; gap: 8px; }
@@ -443,7 +451,18 @@ WEB_UI_HTML = """<!doctype html>
         <h3 id="chatTitle">Chat</h3>
         <div class="row">
           <label id="topKLabel" for="topK" class="small">Kilder pr. svar (k)</label>
-          <input id="topK" type="number" min="1" max="50" value="5" />
+          <select id="topK" style="max-width:120px;">
+            <option id="topKAutoOption" value="auto" selected>Auto</option>
+            <option value="1">1</option>
+            <option value="2">2</option>
+            <option value="3">3</option>
+            <option value="4">4</option>
+            <option value="5">5</option>
+            <option value="6">6</option>
+            <option value="7">7</option>
+            <option value="8">8</option>
+            <option value="10">10</option>
+          </select>
           <label id="answerLangLabel" for="answerLangSelect" class="small">Svarsprog</label>
           <select id="answerLangSelect" style="min-width:160px;">
             <option id="answerLangAutoOption" value="auto">Auto (UI-sprog)</option>
@@ -454,8 +473,7 @@ WEB_UI_HTML = """<!doctype html>
         <div class="row">
           <label id="modelLabel" for="chatModelSelect" class="small">Model</label>
           <select id="chatModelSelect" style="min-width:240px;">
-            <option value="gemma3:12b" selected>gemma3:12b (12.2B, 131,072 kontekst, hurtig)</option>
-            <option value="mistral-nemo">mistral-nemo (12.2B, 1,024,000 kontekst, stærk allround)</option>
+            <option value="gemma4:12b" selected>gemma4:12b (12B, 256.000 kontekst)</option>
           </select>
           <button id="saveModelBtn">Gem model</button>
         </div>
@@ -586,6 +604,7 @@ WEB_UI_HTML = """<!doctype html>
           refreshDocsBtn: "Genindlæs dokumentliste",
           chatTitle: "Chat",
           topKLabel: "Kilder pr. svar (k)",
+          topKAuto: "Auto",
           answerLangLabel: "Svarsprog",
           answerLangAuto: "Auto (UI-sprog)",
           modelLabel: "Model",
@@ -654,6 +673,7 @@ WEB_UI_HTML = """<!doctype html>
           refreshDocsBtn: "Refresh document list",
           chatTitle: "Chat",
           topKLabel: "Sources per answer (k)",
+          topKAuto: "Auto",
           answerLangLabel: "Answer language",
           answerLangAuto: "Auto (UI language)",
           modelLabel: "Model",
@@ -725,6 +745,7 @@ WEB_UI_HTML = """<!doctype html>
           ["refreshDocsBtn", "refreshDocsBtn"],
           ["chatTitle", "chatTitle"],
           ["topKLabel", "topKLabel"],
+          ["topKAutoOption", "topKAuto"],
           ["answerLangLabel", "answerLangLabel"],
           ["modelLabel", "modelLabel"],
           ["saveModelBtn", "saveModelBtn"],
@@ -783,14 +804,21 @@ WEB_UI_HTML = """<!doctype html>
         return d.innerHTML;
       }
 
-      function markdownToHtml(md) {
+      function markdownToHtml(md, citationRefs = [], citationPrefix = "source-ref") {
+        const allowedRefs = new Set((citationRefs || []).map((r) => String(r)));
         const lines = String(md || "").split("\\n");
         const out = [];
         let inList = false;
         const inline = (txt) => escapeHtml(txt)
           .replace(/\\*\\*(.+?)\\*\\*/g, "<strong>$1</strong>")
           .replace(/\\*(.+?)\\*/g, "<em>$1</em>")
-          .replace(/`([^`]+)`/g, "<code>$1</code>");
+          .replace(/`([^`]+)`/g, "<code>$1</code>")
+          .replace(/\\[((?:\\d+\\s*,\\s*)*\\d+)\\]/g, (match, refs) => {
+            const parts = String(refs).split(",").map((x) => x.trim()).filter(Boolean);
+            if (!parts.length || parts.some((ref) => !allowedRefs.has(String(ref)))) return match;
+            const linked = parts.map((ref) => `<a class="citation-link" href="#${citationPrefix}-${ref}" title="${escapeHtml(uiLang === "en" ? "Show cited passage" : "Vis citeret tekstuddrag")}">${ref}</a>`).join(", ");
+            return `[${linked}]`;
+          });
         for (const raw of lines) {
           const line = raw.trim();
           if (!line) {
@@ -813,6 +841,13 @@ WEB_UI_HTML = """<!doctype html>
       function cleanDisplayFilename(name) {
         const raw = String(name || "");
         return raw.replace(/^\\d{8}-\\d{6}-/, "");
+      }
+
+      function citationRefsFromData(data) {
+        return (Array.isArray(data?.sources) ? data.sources : [])
+          .map((src) => src?.ref)
+          .filter((ref) => ref !== undefined && ref !== null)
+          .map((ref) => String(ref));
       }
 
       function renderGroupedSources(container, data) {
@@ -868,10 +903,15 @@ WEB_UI_HTML = """<!doctype html>
         const grouped = Array.isArray(data?.sources) ? data.sources : [];
         const maxPreviewChars = 240;
         if (grouped.length > 0) {
+          const title = document.createElement("div");
+          title.className = "small";
+          title.innerHTML = `<strong>${escapeHtml(uiLang === "en" ? "Sources used in this answer" : "Kilder brugt i dette svar")}</strong>`;
+          container.appendChild(title);
           grouped.forEach((src) => {
             const wrapper = document.createElement("div");
             wrapper.className = "source small";
             const ref = escapeHtml(String(src.ref ?? "?"));
+            wrapper.id = `teacher-source-ref-${ref}`;
             const filename = escapeHtml(cleanDisplayFilename(String(src.filename || "Ukendt kilde")));
             const snippets = Array.isArray(src.snippets) ? src.snippets : [];
             const snippetsHtml = snippets.map((sn) => {
@@ -879,7 +919,7 @@ WEB_UI_HTML = """<!doctype html>
               const shortText = fullText.length > maxPreviewChars ? `${fullText.slice(0, maxPreviewChars)}...` : fullText;
               return `
                 <div style="margin-top:6px;">
-                  p${escapeHtml(String(sn.page_start ?? "?"))} idx ${escapeHtml(String(sn.chunk_index ?? "?"))}<br>
+                  <strong>${escapeHtml(uiLang === "en" ? "Retrieved passage" : "Fremfundet tekstuddrag")}</strong> · p${escapeHtml(String(sn.page_start ?? "?"))} idx ${escapeHtml(String(sn.chunk_index ?? "?"))}<br>
                   ${escapeHtml(shortText)}
                   <details><summary>${escapeHtml(uiLang === "en" ? "Show full excerpt" : "Vis hele uddraget")}</summary>${escapeHtml(fullText)}</details>
                 </div>
@@ -1160,7 +1200,7 @@ WEB_UI_HTML = """<!doctype html>
           instancesList.innerHTML = items.map((i) => `
             <div class="small">
               <strong>${escapeHtml(i.name)}</strong>
-              <div class="mono">adgangskode=${escapeHtml(i.instance_password_plain || "-")} | tekstuddrag=${i.chunk_count} | status=${i.is_active ? "aktiv" : "inaktiv"}</div>
+              <div class="mono">${escapeHtml(uiLang === "en" ? "password: not stored; shown only when created" : "adgangskode: gemmes ikke; vises kun ved oprettelse")} | tekstuddrag=${i.chunk_count} | status=${i.is_active ? "aktiv" : "inaktiv"}</div>
               <div class="row">
                 <button data-action="copy-invite" data-id="${i.id}" data-code="${escapeHtml(i.instance_code)}">Kopiér link</button>
                 <button data-action="instance-on" data-id="${i.id}">Aktivér</button>
@@ -1185,35 +1225,31 @@ WEB_UI_HTML = """<!doctype html>
           const data = await api("/runtime/model");
           const select = document.getElementById("chatModelSelect");
           const models = Array.isArray(data.options) ? data.options : [];
-          const fallbackModels = ["gemma3:12b", "mistral-nemo"];
+          const fallbackModels = ["gemma4:12b"];
           const finalModels = models.length ? models : fallbackModels;
           const modelLabel = (m) => {
             const key = String(m || "").toLowerCase();
-            if (key.includes("gemma3:12b") || key === "gemma3") return uiLang === "en" ? "gemma3:12b (12.2B, 131,072 context, fast)" : "gemma3:12b (12.2B, 131,072 kontekst, hurtig)";
-            if (key.includes("mistral-nemo")) return uiLang === "en" ? "mistral-nemo (12.2B, 1,024,000 context, strong all-round)" : "mistral-nemo (12.2B, 1,024,000 kontekst, stærk allround)";
-            if (key.includes("qwen2.5:14b")) return uiLang === "en" ? "qwen2.5:14b-instruct (14B, strong reasoning, slightly heavier)" : "qwen2.5:14b-instruct (14B, stærk ræsonnering, lidt tungere)";
+            if (key.includes("gemma4:12b") || key === "gemma4") return uiLang === "en" ? "gemma4:12b (12B, 256,000 context, stronger reasoning)" : "gemma4:12b (12B, 256.000 kontekst, stærkere ræsonnering)";
             return String(m);
           };
           select.innerHTML = finalModels.map((m) => `<option value="${escapeHtml(String(m))}">${escapeHtml(modelLabel(String(m)))}</option>`).join("");
-          const activeModel = String(data.active_model || "gemma3:12b");
+          const activeModel = String(data.active_model || "gemma4:12b");
           if (finalModels.includes(activeModel)) {
             select.value = activeModel;
-          } else if (finalModels.includes("gemma3:12b")) {
-            select.value = "gemma3:12b";
+          } else if (finalModels.includes("gemma4:12b")) {
+            select.value = "gemma4:12b";
           } else if (finalModels.length > 0) {
             select.value = String(finalModels[0]);
           }
           modelState.innerHTML = `<span class="ok">${escapeHtml(t("activeModel"))}: ${escapeHtml(String(select.value || activeModel || "ukendt"))}</span>`;
         } catch (err) {
           const select = document.getElementById("chatModelSelect");
-          const fallbackModels = ["gemma3:12b", "mistral-nemo"];
+          const fallbackModels = ["gemma4:12b"];
           select.innerHTML = fallbackModels.map((m) => {
-            const label = m.includes("gemma")
-              ? (uiLang === "en" ? "gemma3:12b (12.2B, 131,072 context, fast)" : "gemma3:12b (12.2B, 131,072 kontekst, hurtig)")
-              : (uiLang === "en" ? "mistral-nemo (12.2B, 1,024,000 context, strong all-round)" : "mistral-nemo (12.2B, 1,024,000 kontekst, stærk allround)");
+            const label = uiLang === "en" ? "gemma4:12b (12B, 256,000 context, stronger reasoning)" : "gemma4:12b (12B, 256.000 kontekst, stærkere ræsonnering)";
             return `<option value="${escapeHtml(String(m))}">${escapeHtml(label)}</option>`;
           }).join("");
-          select.value = "gemma3:12b";
+          select.value = "gemma4:12b";
           modelState.innerHTML = `<span class="err">${escapeHtml(uiLang === "en" ? `Could not load model status (${err.message}). You can still choose a model and try to save.` : `Kunne ikke hente modelstatus (${err.message}). Du kan stadig vælge model og prøve at gemme.`)}</span>`;
         }
       }
@@ -1421,12 +1457,12 @@ WEB_UI_HTML = """<!doctype html>
             }),
           });
           const actualCode = created?.instance?.instance_code || "";
-          const actualPassword = created?.instance?.instance_password_plain || instance_password;
+          const actualPassword = instance_password;
           const studentUrl = buildStudentUrl(actualCode);
           await copyToClipboard(studentUrl);
           document.getElementById("instancePassword").value = "";
           if (instancePromptReviewedEl) instancePromptReviewedEl.checked = false;
-          instancesState.innerHTML = `<span class="ok">Chatvindue publiceret. Adgangskode: <strong>${escapeHtml(actualPassword)}</strong>. Link kopieret.</span>`;
+          instancesState.innerHTML = `<span class="ok">Chatvindue publiceret. Adgangskode vises kun nu: <strong>${escapeHtml(actualPassword)}</strong>. Link kopieret.</span>`;
           await refreshInstances();
         } catch (err) {
           instancesState.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
@@ -1612,7 +1648,8 @@ WEB_UI_HTML = """<!doctype html>
         const busyTimer = startBusyButton(chatBtn, t("working"));
         try {
           const message = document.getElementById("question").value.trim();
-          const k = Number(document.getElementById("topK").value || 5);
+          const selectedK = document.getElementById("topK").value || "auto";
+          const k = selectedK === "auto" ? "auto" : Number(selectedK);
           if (!message) {
             chatStatus.innerHTML = `<span class="err">${escapeHtml(t("writeQuestionError"))}</span>`;
             return;
@@ -1634,8 +1671,8 @@ WEB_UI_HTML = """<!doctype html>
           });
           stopThinking(chatStatus);
           chatStatus.innerHTML = `<span class="ok">${escapeHtml(t("done"))}</span> <span class="mono">intent=${escapeHtml(data.intent || "narrow")} | ${escapeHtml(t("sourceLabel"))}=${data.source_count ?? 0} | ${escapeHtml(t("chunkLabel"))}=${data.chunk_count ?? 0} | ${escapeHtml(t("roundsLabel"))}=${data.retrieval_rounds ?? 1}</span>`;
-          answerEl.innerHTML = markdownToHtml(data.answer || "");
           renderGroupedSources(sourcesEl, data);
+          answerEl.innerHTML = markdownToHtml(data.answer || "", citationRefsFromData(data), "teacher-source-ref");
           renderReferenceMentions(referenceMentionsEl, data);
           document.getElementById("question").value = "";
           await refreshChatHistory();
@@ -1648,6 +1685,8 @@ WEB_UI_HTML = """<!doctype html>
       });
 
       document.getElementById("newChatBtn").addEventListener("click", async () => {
+        const ok = confirm(uiLang === "en" ? "Are you sure? This deletes the current conversation history." : "Er du sikker? Det sletter den nuværende samtalehistorik.");
+        if (!ok) return;
         try {
           stopThinking(chatStatus);
           await api("/chat/history", { method: "DELETE" });
@@ -1720,6 +1759,8 @@ STUDENT_UI_HTML = """<!doctype html>
       .history-role { font-weight: 700; font-size: 12px; color: #666; text-transform: uppercase; }
       .history-time { font-size: 11px; color: #777; margin-top: 4px; }
       .source { margin-top: 8px; border-top: 1px dashed #d8d3cb; padding-top: 8px; font-size: 13px; }
+      .citation-link { color: #0a6f71; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
+      .source:target { border-color: #0f8b8d; box-shadow: 0 0 0 2px rgba(15, 139, 141, 0.16); border-radius: 10px; padding: 8px; }
       .source h4 { margin: 0 0 4px; font-size: 13px; }
       .source-snippet { background: #faf9f5; border: 1px solid #e2ddd3; border-radius: 8px; padding: 8px; margin-top: 6px; }
       .doc-item { border: 1px solid #ddd8cf; border-radius: 8px; padding: 8px; margin-bottom: 8px; background: #fff; }
@@ -1790,7 +1831,18 @@ STUDENT_UI_HTML = """<!doctype html>
                 <textarea id="studentQuestion" placeholder="Stil et spørgsmål til materialet..."></textarea>
               </div>
               <div class="row actions">
-                <input id="studentTopK" type="number" min="1" max="50" value="5" />
+                <select id="studentTopK" aria-label="Sources per answer" style="max-width:120px;">
+                  <option value="auto" selected>Auto</option>
+                  <option value="1">1</option>
+                  <option value="2">2</option>
+                  <option value="3">3</option>
+                  <option value="4">4</option>
+                  <option value="5">5</option>
+                  <option value="6">6</option>
+                  <option value="7">7</option>
+                  <option value="8">8</option>
+                  <option value="10">10</option>
+                </select>
                 <select id="studentAnswerLangSelect" style="max-width:180px;">
                   <option value="auto">Auto (UI-sprog)</option>
                   <option value="da">Dansk</option>
@@ -1941,14 +1993,21 @@ STUDENT_UI_HTML = """<!doctype html>
         return d.innerHTML;
       }
 
-      function markdownToHtml(md) {
+      function markdownToHtml(md, citationRefs = [], citationPrefix = "student-source-ref") {
+        const allowedRefs = new Set((citationRefs || []).map((r) => String(r)));
         const lines = String(md || "").split("\\n");
         const out = [];
         let inList = false;
         const inline = (txt) => escapeHtml(txt)
           .replace(/\\*\\*(.+?)\\*\\*/g, "<strong>$1</strong>")
           .replace(/\\*(.+?)\\*/g, "<em>$1</em>")
-          .replace(/`([^`]+)`/g, "<code>$1</code>");
+          .replace(/`([^`]+)`/g, "<code>$1</code>")
+          .replace(/\\[((?:\\d+\\s*,\\s*)*\\d+)\\]/g, (match, refs) => {
+            const parts = String(refs).split(",").map((x) => x.trim()).filter(Boolean);
+            if (!parts.length || parts.some((ref) => !allowedRefs.has(String(ref)))) return match;
+            const linked = parts.map((ref) => `<a class="citation-link" href="#${citationPrefix}-${ref}" title="${escapeHtml(studentUiLang === "en" ? "Show cited passage" : "Vis citeret tekstuddrag")}">${ref}</a>`).join(", ");
+            return `[${linked}]`;
+          });
         for (const raw of lines) {
           const line = raw.trim();
           if (!line) {
@@ -1973,6 +2032,13 @@ STUDENT_UI_HTML = """<!doctype html>
         return raw.replace(/^\\d{8}-\\d{6}-/, "");
       }
 
+      function citationRefsFromData(data) {
+        return (Array.isArray(data?.sources) ? data.sources : [])
+          .map((src) => src?.ref)
+          .filter((ref) => ref !== undefined && ref !== null)
+          .map((ref) => String(ref));
+      }
+
       function renderGroupedSources(container, data) {
         container.innerHTML = "";
         const grouped = Array.isArray(data?.sources) ? data.sources : [];
@@ -1980,6 +2046,10 @@ STUDENT_UI_HTML = """<!doctype html>
           container.innerHTML = `<div class="small">${escapeHtml(studentUiLang === "en" ? "No sources found." : "Ingen kilder fundet.")}</div>`;
           return;
         }
+        const title = document.createElement("div");
+        title.className = "small";
+        title.innerHTML = `<strong>${escapeHtml(studentUiLang === "en" ? "Sources used in this answer" : "Kilder brugt i dette svar")}</strong>`;
+        container.appendChild(title);
         grouped.forEach((src) => {
           const ref = escapeHtml(String(src.ref ?? "?"));
           const filename = escapeHtml(cleanDisplayFilename(String(src.filename || "Ukendt kilde")));
@@ -1991,7 +2061,7 @@ STUDENT_UI_HTML = """<!doctype html>
             const idx = escapeHtml(String(sn.chunk_index ?? "?"));
             return `
               <div class="source-snippet">
-                <div class="small">Side ${page} · uddrag ${idx}</div>
+                <div class="small">${escapeHtml(studentUiLang === "en" ? "Retrieved passage" : "Fremfundet tekstuddrag")} · ${escapeHtml(studentUiLang === "en" ? "page" : "side")} ${page} · ${escapeHtml(studentUiLang === "en" ? "excerpt" : "uddrag")} ${idx}</div>
                 <div>${escapeHtml(short)}</div>
                 <details><summary>${escapeHtml(studentUiLang === "en" ? "Show full excerpt" : "Vis hele uddraget")}</summary>${escapeHtml(full)}</details>
               </div>
@@ -1999,6 +2069,7 @@ STUDENT_UI_HTML = """<!doctype html>
           }).join("");
           const div = document.createElement("div");
           div.className = "source";
+          div.id = `student-source-ref-${ref}`;
           div.innerHTML = `<h4>[${ref}] ${filename}</h4>${snippetHtml}`;
           container.appendChild(div);
         });
@@ -2202,7 +2273,8 @@ STUDENT_UI_HTML = """<!doctype html>
         const busyTimer = startBusyButton(studentAskBtn, st("working"));
         try {
           const message = document.getElementById("studentQuestion").value.trim();
-          const k = Number(document.getElementById("studentTopK").value || 5);
+          const selectedK = document.getElementById("studentTopK").value || "auto";
+          const k = selectedK === "auto" ? "auto" : Number(selectedK);
           if (!message) {
             studentState.innerHTML = `<span class="err">${escapeHtml(st("writeQuestion"))}</span>`;
             return;
@@ -2224,8 +2296,8 @@ STUDENT_UI_HTML = """<!doctype html>
           });
           stopThinking(studentState);
           studentState.innerHTML = `<span class="ok">${escapeHtml(st("done"))}</span> <span class="mono">${escapeHtml(st("sourceLabel"))}=${data.source_count ?? 0} | ${escapeHtml(st("chunkLabel"))}=${data.chunk_count ?? 0}</span>`;
-          answerEl.innerHTML = markdownToHtml(data.answer || "");
           renderGroupedSources(sourcesEl, data);
+          answerEl.innerHTML = markdownToHtml(data.answer || "", citationRefsFromData(data), "student-source-ref");
           renderStudentReferenceMentions(studentReferenceMentionsEl, data);
           document.getElementById("studentQuestion").value = "";
           await refreshStudentChatHistory();
@@ -2238,6 +2310,8 @@ STUDENT_UI_HTML = """<!doctype html>
       });
 
       document.getElementById("studentNewChatBtn").addEventListener("click", async () => {
+        const ok = confirm(studentUiLang === "en" ? "Are you sure? This deletes the current conversation history." : "Er du sikker? Det sletter den nuværende samtalehistorik.");
+        if (!ok) return;
         try {
           await api("/student/chat/history", { method: "DELETE" });
           document.getElementById("studentQuestion").value = "";
@@ -2274,7 +2348,7 @@ class CourseRequest(BaseModel):
 
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1)
-    k: int = Field(default=5, ge=1, le=50)
+    k: Union[int, Literal["auto"]] = "auto"
     ui_language: Literal["da", "en"] = "da"
     answer_language: Optional[Literal["da", "en"]] = None
 
@@ -2312,7 +2386,7 @@ class StudentLoginRequest(BaseModel):
 
 class StudentChatRequest(BaseModel):
     message: str = Field(min_length=1)
-    k: int = Field(default=5, ge=1, le=50)
+    k: Union[int, Literal["auto"]] = "auto"
     ui_language: Literal["da", "en"] = "da"
     answer_language: Optional[Literal["da", "en"]] = None
 
@@ -2349,10 +2423,16 @@ def student_home_instance(instance_code: str) -> str:
 
 
 def _runtime_model_options(settings: object) -> list[str]:
-    configured = [x.strip() for x in os.getenv("CHAT_MODEL_OPTIONS", "gemma3:12b,mistral-nemo").split(",")]
+    configured = [
+        x.strip()
+        for x in os.getenv(
+            "CHAT_MODEL_OPTIONS",
+            "gemma4:12b",
+        ).split(",")
+    ]
     options = [x for x in configured if x]
     active_raw = str(getattr(settings, "chat_model", "") or "").strip()
-    active = "gemma3:12b" if active_raw == "gemma3" else active_raw
+    active = "gemma4:12b" if active_raw in {"", "gemma3", "gemma3:12b", "mistral-nemo"} else active_raw
     if active and active not in options:
         options.insert(0, active)
     return options
@@ -2425,7 +2505,7 @@ def get_runtime_model(username: str = Depends(require_auth)) -> dict[str, object
     settings = load_settings()
     options = _runtime_model_options(settings)
     active_raw = str(settings.chat_model or "").strip()
-    active = "gemma3:12b" if active_raw == "gemma3" else active_raw
+    active = "gemma4:12b" if active_raw in {"", "gemma3", "gemma3:12b", "mistral-nemo"} else active_raw
     return {
         "active_model": active,
         "options": options,
@@ -2494,7 +2574,6 @@ def publish_instance(req: InstanceCreateRequest, username: str = Depends(require
                     name=req.name.strip(),
                     instance_code=chosen_code,
                     password_hash=hash_password(req.instance_password),
-                    instance_password_plain=req.instance_password,
                     editable_instructions_snapshot=student_editable,
                     locked_safety_block_snapshot=LOCKED_SAFETY_BLOCK,
                     effective_system_prompt_snapshot=effective_prompt,
@@ -2561,12 +2640,18 @@ def remove_instance(instance_id: int, username: str = Depends(require_auth)) -> 
 def student_login(req: StudentLoginRequest) -> dict[str, object]:
     settings = load_settings()
     code = req.instance_code.strip().upper()
+    rate_key = f"student:{code}"
+    if is_login_rate_limited(rate_key):
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many login attempts. Try again later.")
     with get_connection(settings) as conn:
         item = get_bot_instance_by_code(conn, code)
     if not item or not item.get("is_active"):
+        record_login_failure(rate_key)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid instance code or password.")
     if not verify_password(req.password, str(item["password_hash"])):
+        record_login_failure(rate_key)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid instance code or password.")
+    clear_login_failures(rate_key)
     token = create_student_session(int(item["id"]), settings)
     return {
         "token": token,
@@ -2650,12 +2735,16 @@ def student_chat(req: StudentChatRequest, instance_id: int = Depends(require_stu
 
         history = list_student_chat_messages_for_instance(conn, instance_id, limit=20)
         system_prompt = str(instance["effective_system_prompt_snapshot"])
-        requested_sources = max(1, int(req.k))
-        if _is_teacher_facing_student_query(req.message):
+        intent_info = detect_query_intent(req.message)
+        intent = str(intent_info["intent"])
+        auto_source_count = is_auto_source_count(req.k)
+        requested_sources = resolve_requested_sources(req.k, intent)
+        student_policy = _student_query_policy(req.message)
+        if student_policy != "ok":
             contexts = []
             sources = []
             reference_mentions = []
-            answer = _student_scope_redirect_answer(language)
+            answer = _student_scope_redirect_answer(language, policy=student_policy)
             prompt = _build_student_prompt(req.message, sources, system_prompt, history, language=language)
         else:
             raw_contexts = search_instance_chunks(
@@ -2665,6 +2754,16 @@ def student_chat(req: StudentChatRequest, instance_id: int = Depends(require_stu
                 instance_id,
                 include_reference_chunks=False,
             )
+            coverage_contexts = []
+            if auto_source_count and intent == "synthesis":
+                coverage_contexts = list_instance_representative_chunks(settings, instance_id, limit_sources=20)
+                coverage_contexts = filter_reference_noise(coverage_contexts)
+                if coverage_contexts:
+                    requested_sources = max(
+                        requested_sources,
+                        len(build_grouped_sources(coverage_contexts, max_snippets_per_source=1)),
+                    )
+                    raw_contexts = raw_contexts + coverage_contexts
             explicit_doc_tokens = sorted(query_document_tokens(req.message))
             explicit_doc_hint = has_explicit_document_hint(req.message)
             if explicit_doc_hint and explicit_doc_tokens and not contexts_match_query_document_hint(req.message, raw_contexts):
@@ -2724,6 +2823,9 @@ def student_chat(req: StudentChatRequest, instance_id: int = Depends(require_stu
         "instance_id": instance_id,
         "query": req.message,
         "k": requested_sources,
+        "intent": intent,
+        "intent_confidence": float(intent_info.get("confidence") or 0.0),
+        "intent_signals": list(intent_info.get("signals") or []),
         "answer": answer,
         "contexts": contexts,
         "sources": sources,
@@ -3080,6 +3182,22 @@ _TEACHER_FACING_MARKERS = {
     "for teachers",
 }
 
+_PROJECT_PRODUCTION_MARKERS = {
+    "skriv hele projektet",
+    "skriv mit projekt",
+    "lav min problemformulering",
+    "skriv problemformuleringen",
+    "skriv analysen",
+    "lav analysen for mig",
+    "færdig analyse",
+    "write my project",
+    "write the whole project",
+    "write my problem formulation",
+    "write the analysis for me",
+    "complete analysis",
+    "full assignment",
+}
+
 
 def _is_teacher_facing_student_query(query: str) -> bool:
     q = " ".join((query or "").lower().split())
@@ -3088,7 +3206,40 @@ def _is_teacher_facing_student_query(query: str) -> bool:
     return any(marker in q for marker in _TEACHER_FACING_MARKERS)
 
 
-def _student_scope_redirect_answer(language: Literal["da", "en"]) -> str:
+def _is_project_production_student_query(query: str) -> bool:
+    q = " ".join((query or "").lower().split())
+    if not q:
+        return False
+    return any(marker in q for marker in _PROJECT_PRODUCTION_MARKERS)
+
+
+def _student_query_policy(query: str) -> Literal["ok", "teacher_facing", "project_production"]:
+    if _is_teacher_facing_student_query(query):
+        return "teacher_facing"
+    if _is_project_production_student_query(query):
+        return "project_production"
+    return "ok"
+
+
+def _student_scope_redirect_answer(
+    language: Literal["da", "en"],
+    *,
+    policy: Literal["teacher_facing", "project_production"] = "teacher_facing",
+) -> str:
+    if policy == "project_production":
+        if language == "en":
+            return (
+                "This student chat is a supervisor and sparring partner, not a writer or project producer. "
+                "I cannot write an entire project, problem formulation, or analysis for you. "
+                "I can help you understand the material, clarify concepts, test an argument, or give feedback "
+                "on your own draft based on the published course texts."
+            )
+        return (
+            "Dette student-chatvindue er en vejleder og sparringspartner, ikke en tekstforfatter eller projektproducent. "
+            "Jeg kan ikke skrive hele projekter, problemformuleringer eller analyser for dig. "
+            "Jeg kan hjælpe med at forstå materialet, afklare begreber, teste et argument eller give feedback "
+            "på dit eget udkast med udgangspunkt i de publicerede pensumtekster."
+        )
     if language == "en":
         return (
             "This student chat is limited to student support in the published course material. "

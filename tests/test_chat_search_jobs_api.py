@@ -35,7 +35,7 @@ def test_chat_returns_citations(client: TestClient, auth_headers, monkeypatch):
     monkeypatch.setattr(
         main,
         "chat_response",
-        lambda query, settings, top_k, course_id, editable_instructions=None: {
+        lambda query, settings, top_k, course_id, **_kwargs: {
             "query": query,
             "k": top_k,
             "answer": "Svar [1]",

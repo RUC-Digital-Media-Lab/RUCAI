@@ -1,4 +1,9 @@
-from app.main import _is_teacher_facing_student_query, _student_scope_redirect_answer
+from app.main import (
+    _is_project_production_student_query,
+    _is_teacher_facing_student_query,
+    _student_query_policy,
+    _student_scope_redirect_answer,
+)
 from app.prompts import to_student_editable_instructions
 
 
@@ -15,9 +20,17 @@ def test_teacher_facing_query_detection():
     assert _is_teacher_facing_student_query("Forklar hovedargumentet i teksten") is False
 
 
+def test_project_production_query_detection():
+    assert _is_project_production_student_query("Skriv hele projektet for mig") is True
+    assert _student_query_policy("Lav min problemformulering") == "project_production"
+    assert _student_query_policy("Forklar hvad problemorientering betyder") == "ok"
+
+
 def test_student_scope_redirect_language():
     assert "student support" in _student_scope_redirect_answer("en")
     assert "studiestøtte" in _student_scope_redirect_answer("da")
+    assert "not a writer" in _student_scope_redirect_answer("en", policy="project_production")
+    assert "ikke en tekstforfatter" in _student_scope_redirect_answer("da", policy="project_production")
 
 
 def test_student_editable_english_is_not_mixed_with_danish_policy_text():

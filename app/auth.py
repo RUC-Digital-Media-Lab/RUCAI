@@ -20,12 +20,22 @@ _bearer = HTTPBearer(auto_error=False)
 _session_lock = Lock()
 _sessions: dict[str, tuple[datetime, str]] = {}
 _student_sessions: dict[str, tuple[datetime, int]] = {}
+_login_failures: dict[str, list[datetime]] = {}
+
+_LOGIN_FAILURE_WINDOW_SECONDS = int(os.getenv("LOGIN_FAILURE_WINDOW_SECONDS", "300"))
+_LOGIN_FAILURE_LIMIT = int(os.getenv("LOGIN_FAILURE_LIMIT", "8"))
 
 
 def create_session(username: str, password: str, settings: Settings) -> Optional[str]:
-    if not _is_valid_credential(username=username, password=password, settings=settings):
+    key = f"teacher:{username}"
+    if is_login_rate_limited(key):
         return None
 
+    if not _is_valid_credential(username=username, password=password, settings=settings):
+        record_login_failure(key)
+        return None
+
+    clear_login_failures(key)
     token = token_urlsafe(32)
     expires = datetime.now(timezone.utc) + timedelta(seconds=settings.auth_ttl_seconds)
     with _session_lock:
@@ -42,13 +52,42 @@ def _is_valid_credential(username: str, password: str, settings: Settings) -> bo
                 for item in raw:
                     if not isinstance(item, dict):
                         continue
-                    if item.get("username") == username and item.get("password") == password:
+                    if item.get("username") != username:
+                        continue
+                    stored_hash = item.get("password_hash")
+                    if isinstance(stored_hash, str) and verify_password(password, stored_hash):
+                        return True
+                    stored_plain = item.get("password")
+                    if isinstance(stored_plain, str) and hmac.compare_digest(stored_plain, password):
                         return True
                 return False
         except Exception:
             return False
 
     return username == settings.auth_username and password == settings.auth_password
+
+
+def is_login_rate_limited(key: str) -> bool:
+    now = datetime.now(timezone.utc)
+    cutoff = now - timedelta(seconds=_LOGIN_FAILURE_WINDOW_SECONDS)
+    with _session_lock:
+        failures = [ts for ts in _login_failures.get(key, []) if ts > cutoff]
+        _login_failures[key] = failures
+        return len(failures) >= _LOGIN_FAILURE_LIMIT
+
+
+def record_login_failure(key: str) -> None:
+    now = datetime.now(timezone.utc)
+    cutoff = now - timedelta(seconds=_LOGIN_FAILURE_WINDOW_SECONDS)
+    with _session_lock:
+        failures = [ts for ts in _login_failures.get(key, []) if ts > cutoff]
+        failures.append(now)
+        _login_failures[key] = failures
+
+
+def clear_login_failures(key: str) -> None:
+    with _session_lock:
+        _login_failures.pop(key, None)
 
 
 def require_auth(

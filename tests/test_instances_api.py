@@ -28,6 +28,7 @@ def test_list_instances_success(client: TestClient, auth_headers, monkeypatch):
     data = resp.json()
     assert len(data["instances"]) == 1
     assert data["instances"][0]["instance_code"] == "ABC234XY"
+    assert "instance_password_plain" not in data["instances"][0]
 
 
 def test_publish_instance_success(client: TestClient, auth_headers, monkeypatch):
@@ -58,6 +59,7 @@ def test_publish_instance_success(client: TestClient, auth_headers, monkeypatch)
     data = resp.json()["instance"]
     assert data["id"] == 7
     assert data["chunk_count"] == 14
+    assert "instance_password_plain" not in data
 
 
 def test_student_login_and_chat_success(client: TestClient, monkeypatch):
@@ -93,10 +95,12 @@ def test_student_login_and_chat_success(client: TestClient, monkeypatch):
     monkeypatch.setattr(
         main,
         "search_instance_chunks",
-        lambda _q, _settings, _k, _iid: [
+        lambda _q, _settings, _k, _iid, **_kwargs: [
             {"filename": "doc.pdf", "page_start": 1, "chunk_index": 0, "content": "Test content"}
         ],
     )
+    monkeypatch.setattr(main, "list_student_chat_messages_for_instance", lambda _conn, _iid, limit=20: [])
+    monkeypatch.setattr(main, "insert_student_chat_message", lambda _conn, _iid, _role, _content: None)
     monkeypatch.setattr(main, "generate_answer", lambda _prompt, _settings: "Svar [1]")
 
     login = client.post("/student/login", json={"instance_code": "ABC234XY", "password": "pw1234"})

@@ -235,7 +235,6 @@ def ensure_schema(settings: Settings) -> None:
                     name TEXT NOT NULL,
                     instance_code TEXT NOT NULL UNIQUE,
                     password_hash TEXT NOT NULL,
-                    instance_password_plain TEXT,
                     is_active BOOLEAN NOT NULL DEFAULT TRUE,
                     editable_instructions_snapshot TEXT NOT NULL,
                     locked_safety_block_snapshot TEXT NOT NULL,
@@ -256,11 +255,12 @@ def ensure_schema(settings: Settings) -> None:
                 """
             )
             has_instance_password_plain = cur.fetchone()[0]
-            if not has_instance_password_plain:
+            if has_instance_password_plain:
                 cur.execute(
                     """
-                    ALTER TABLE bot_instances
-                    ADD COLUMN instance_password_plain TEXT;
+                    UPDATE bot_instances
+                    SET instance_password_plain = NULL
+                    WHERE instance_password_plain IS NOT NULL;
                     """
                 )
             cur.execute(
@@ -976,7 +976,6 @@ def create_bot_instance(
     name: str,
     instance_code: str,
     password_hash: str,
-    instance_password_plain: str,
     editable_instructions_snapshot: str,
     locked_safety_block_snapshot: str,
     effective_system_prompt_snapshot: str,
@@ -990,14 +989,13 @@ def create_bot_instance(
                 name,
                 instance_code,
                 password_hash,
-                instance_password_plain,
                 is_active,
                 editable_instructions_snapshot,
                 locked_safety_block_snapshot,
                 effective_system_prompt_snapshot
             )
-            VALUES (%s, %s, %s, %s, %s, %s, TRUE, %s, %s, %s)
-            RETURNING id, owner_username, source_course_id, name, instance_code, instance_password_plain, is_active, created_at, published_at;
+            VALUES (%s, %s, %s, %s, %s, TRUE, %s, %s, %s)
+            RETURNING id, owner_username, source_course_id, name, instance_code, is_active, created_at, published_at;
             """,
             (
                 owner_username,
@@ -1005,7 +1003,6 @@ def create_bot_instance(
                 name,
                 instance_code,
                 password_hash,
-                instance_password_plain,
                 editable_instructions_snapshot,
                 locked_safety_block_snapshot,
                 effective_system_prompt_snapshot,
@@ -1018,10 +1015,9 @@ def create_bot_instance(
         "source_course_id": row[2],
         "name": row[3],
         "instance_code": row[4],
-        "instance_password_plain": row[5],
-        "is_active": row[6],
-        "created_at": row[7].isoformat() if isinstance(row[7], datetime) else row[7],
-        "published_at": row[8].isoformat() if isinstance(row[8], datetime) else row[8],
+        "is_active": row[5],
+        "created_at": row[6].isoformat() if isinstance(row[6], datetime) else row[6],
+        "published_at": row[7].isoformat() if isinstance(row[7], datetime) else row[7],
     }
 
 
@@ -1073,7 +1069,6 @@ def list_bot_instances_for_owner(conn: psycopg.Connection, owner_username: str) 
                 i.source_course_id,
                 i.name,
                 i.instance_code,
-                i.instance_password_plain,
                 i.is_active,
                 i.created_at,
                 i.published_at,
@@ -1098,11 +1093,10 @@ def list_bot_instances_for_owner(conn: psycopg.Connection, owner_username: str) 
             "source_course_id": row[2],
             "name": row[3],
             "instance_code": row[4],
-            "instance_password_plain": row[5],
-            "is_active": row[6],
-            "created_at": row[7].isoformat() if isinstance(row[7], datetime) else row[7],
-            "published_at": row[8].isoformat() if isinstance(row[8], datetime) else row[8],
-            "chunk_count": row[9],
+            "is_active": row[5],
+            "created_at": row[6].isoformat() if isinstance(row[6], datetime) else row[6],
+            "published_at": row[7].isoformat() if isinstance(row[7], datetime) else row[7],
+            "chunk_count": row[8],
         }
         for row in rows
     ]
@@ -1123,7 +1117,6 @@ def get_bot_instance_for_owner(
                 i.name,
                 i.instance_code,
                 i.password_hash,
-                i.instance_password_plain,
                 i.is_active,
                 i.editable_instructions_snapshot,
                 i.locked_safety_block_snapshot,
@@ -1153,14 +1146,13 @@ def get_bot_instance_for_owner(
         "name": row[3],
         "instance_code": row[4],
         "password_hash": row[5],
-        "instance_password_plain": row[6],
-        "is_active": row[7],
-        "editable_instructions_snapshot": row[8],
-        "locked_safety_block_snapshot": row[9],
-        "effective_system_prompt_snapshot": row[10],
-        "created_at": row[11].isoformat() if isinstance(row[11], datetime) else row[11],
-        "published_at": row[12].isoformat() if isinstance(row[12], datetime) else row[12],
-        "chunk_count": row[13],
+        "is_active": row[6],
+        "editable_instructions_snapshot": row[7],
+        "locked_safety_block_snapshot": row[8],
+        "effective_system_prompt_snapshot": row[9],
+        "created_at": row[10].isoformat() if isinstance(row[10], datetime) else row[10],
+        "published_at": row[11].isoformat() if isinstance(row[11], datetime) else row[11],
+        "chunk_count": row[12],
     }
 
 
@@ -1198,7 +1190,6 @@ def get_bot_instance_by_code(conn: psycopg.Connection, instance_code: str) -> Op
                 i.name,
                 i.instance_code,
                 i.password_hash,
-                i.instance_password_plain,
                 i.is_active,
                 i.editable_instructions_snapshot,
                 i.locked_safety_block_snapshot,
@@ -1227,14 +1218,13 @@ def get_bot_instance_by_code(conn: psycopg.Connection, instance_code: str) -> Op
         "name": row[3],
         "instance_code": row[4],
         "password_hash": row[5],
-        "instance_password_plain": row[6],
-        "is_active": row[7],
-        "editable_instructions_snapshot": row[8],
-        "locked_safety_block_snapshot": row[9],
-        "effective_system_prompt_snapshot": row[10],
-        "created_at": row[11].isoformat() if isinstance(row[11], datetime) else row[11],
-        "published_at": row[12].isoformat() if isinstance(row[12], datetime) else row[12],
-        "chunk_count": row[13],
+        "is_active": row[6],
+        "editable_instructions_snapshot": row[7],
+        "locked_safety_block_snapshot": row[8],
+        "effective_system_prompt_snapshot": row[9],
+        "created_at": row[10].isoformat() if isinstance(row[10], datetime) else row[10],
+        "published_at": row[11].isoformat() if isinstance(row[11], datetime) else row[11],
+        "chunk_count": row[12],
     }
 
 
@@ -1249,7 +1239,6 @@ def get_bot_instance_by_id(conn: psycopg.Connection, instance_id: int) -> Option
                 i.name,
                 i.instance_code,
                 i.password_hash,
-                i.instance_password_plain,
                 i.is_active,
                 i.editable_instructions_snapshot,
                 i.locked_safety_block_snapshot,
@@ -1278,14 +1267,13 @@ def get_bot_instance_by_id(conn: psycopg.Connection, instance_id: int) -> Option
         "name": row[3],
         "instance_code": row[4],
         "password_hash": row[5],
-        "instance_password_plain": row[6],
-        "is_active": row[7],
-        "editable_instructions_snapshot": row[8],
-        "locked_safety_block_snapshot": row[9],
-        "effective_system_prompt_snapshot": row[10],
-        "created_at": row[11].isoformat() if isinstance(row[11], datetime) else row[11],
-        "published_at": row[12].isoformat() if isinstance(row[12], datetime) else row[12],
-        "chunk_count": row[13],
+        "is_active": row[6],
+        "editable_instructions_snapshot": row[7],
+        "locked_safety_block_snapshot": row[8],
+        "effective_system_prompt_snapshot": row[9],
+        "created_at": row[10].isoformat() if isinstance(row[10], datetime) else row[10],
+        "published_at": row[11].isoformat() if isinstance(row[11], datetime) else row[11],
+        "chunk_count": row[12],
     }
 
 
