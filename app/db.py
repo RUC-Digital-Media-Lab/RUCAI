@@ -36,6 +36,7 @@ def ensure_schema(settings: Settings) -> None:
                     title TEXT NOT NULL,
                     description TEXT,
                     is_active BOOLEAN NOT NULL DEFAULT FALSE,
+                    is_locked BOOLEAN NOT NULL DEFAULT FALSE,
                     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
                 );
                 """
@@ -53,6 +54,18 @@ def ensure_schema(settings: Settings) -> None:
             has_owner_username = cur.fetchone()[0]
             if not has_owner_username:
                 cur.execute("ALTER TABLE courses ADD COLUMN owner_username TEXT;")
+            cur.execute(
+                """
+                SELECT EXISTS (
+                    SELECT 1
+                    FROM information_schema.columns
+                    WHERE table_name = 'courses'
+                      AND column_name = 'is_locked'
+                );
+                """
+            )
+            if not cur.fetchone()[0]:
+                cur.execute("ALTER TABLE courses ADD COLUMN is_locked BOOLEAN NOT NULL DEFAULT FALSE;")
             cur.execute(
                 """
                 UPDATE courses
@@ -449,7 +462,8 @@ def _course_row_to_dict(row: tuple[Any, ...]) -> dict[str, Any]:
         "title": row[2],
         "description": row[3],
         "is_active": row[4],
-        "created_at": row[5].isoformat() if isinstance(row[5], datetime) else row[5],
+        "is_locked": row[5],
+        "created_at": row[6].isoformat() if isinstance(row[6], datetime) else row[6],
     }
 
 
@@ -468,7 +482,7 @@ def create_or_activate_course(
             """
             INSERT INTO courses (owner_username, title, description, is_active)
             VALUES (%s, %s, %s, TRUE)
-            RETURNING id, owner_username, title, description, is_active, created_at;
+            RETURNING id, owner_username, title, description, is_active, is_locked, created_at;
             """,
             (owner_username, title, description),
         )
@@ -480,7 +494,7 @@ def get_active_course(conn: psycopg.Connection, owner_username: str) -> Optional
     with conn.cursor() as cur:
         cur.execute(
             """
-            SELECT id, owner_username, title, description, is_active, created_at
+            SELECT id, owner_username, title, description, is_active, is_locked, created_at
             FROM courses
             WHERE is_active = TRUE
               AND owner_username = %s
@@ -496,7 +510,7 @@ def list_courses(conn: psycopg.Connection, owner_username: str) -> list[dict[str
     with conn.cursor() as cur:
         cur.execute(
             """
-            SELECT id, owner_username, title, description, is_active, created_at
+            SELECT id, owner_username, title, description, is_active, is_locked, created_at
             FROM courses
             WHERE owner_username = %s
             ORDER BY is_active DESC, created_at DESC;
@@ -530,7 +544,7 @@ def set_active_course_by_id(
         )
         cur.execute(
             """
-            SELECT id, owner_username, title, description, is_active, created_at
+            SELECT id, owner_username, title, description, is_active, is_locked, created_at
             FROM courses
             WHERE id = %s
               AND owner_username = %s;
@@ -539,6 +553,27 @@ def set_active_course_by_id(
         )
         course_row = cur.fetchone()
     return _course_row_to_dict(course_row) if course_row else None
+
+
+def set_course_locked(
+    conn: psycopg.Connection,
+    owner_username: str,
+    course_id: int,
+    locked: bool,
+) -> Optional[dict[str, Any]]:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            UPDATE courses
+            SET is_locked = %s
+            WHERE id = %s
+              AND owner_username = %s
+            RETURNING id, owner_username, title, description, is_active, is_locked, created_at;
+            """,
+            (locked, course_id, owner_username),
+        )
+        row = cur.fetchone()
+    return _course_row_to_dict(row) if row else None
 
 
 def course_belongs_to_owner(conn: psycopg.Connection, course_id: int, owner_username: str) -> bool:

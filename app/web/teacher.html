@@ -197,6 +197,62 @@
         .chat-actions { width: 100%; }
         .split-two { grid-template-columns: 1fr; }
       }
+      .layout.single { grid-template-columns: 1fr; }
+      .layout.single > * { grid-column: 1; }
+      .layout.single > .card:not(.sidebar), .layout.single > .split-two { grid-column: 1; }
+      @media (max-width: 960px) {
+        .layout > .card:not(.sidebar), .layout > .split-two { grid-column: 1; }
+      }
+      .top-nav {
+        display: flex;
+        gap: 6px;
+        margin-top: 12px;
+        flex-wrap: wrap;
+      }
+      .nav-tab {
+        border: 1px solid var(--border);
+        border-radius: 10px 10px 0 0;
+        padding: 10px 18px;
+        background: rgba(255, 255, 255, 0.6);
+        font-weight: 700;
+        color: var(--muted);
+      }
+      .nav-tab.active {
+        background: linear-gradient(135deg, var(--accent), var(--accent-dark));
+        color: #fff;
+        border-color: transparent;
+      }
+      .lock-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        border-radius: 999px;
+        padding: 4px 12px;
+        font-size: 13px;
+        font-weight: 700;
+        border: 1px solid var(--border);
+        background: rgba(255, 255, 255, 0.85);
+        vertical-align: middle;
+        margin-left: 8px;
+      }
+      .lock-pill.locked { color: var(--ok); border-color: rgba(31, 122, 69, 0.4); }
+      .lock-pill.unlocked { color: var(--accent-2); border-color: rgba(255, 127, 17, 0.4); }
+      .view-notice {
+        border: 1px solid rgba(255, 127, 17, 0.4);
+        background: rgba(255, 228, 191, 0.5);
+        border-radius: 10px;
+        padding: 10px 12px;
+        font-size: 13px;
+      }
+      .view-notice.ok { border-color: rgba(31, 122, 69, 0.35); background: rgba(214, 237, 228, 0.55); }
+      .preview-frame {
+        width: 100%;
+        height: 76vh;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        background: #fff;
+        margin-top: 10px;
+      }
     </style>
   </head>
   <body>
@@ -217,17 +273,26 @@
       </section>
     </div>
 
-    <main id="appShell" class="layout hidden">
-      <header class="header">
-        <h1>RUCAI</h1>
-        <div class="header-actions">
-          <div class="lang-toggle" role="group" aria-label="Language toggle">
-            <button id="uiLangDaBtn" type="button" class="lang-toggle-btn">DA</button>
-            <button id="uiLangEnBtn" type="button" class="lang-toggle-btn">EN</button>
+    <main id="appShell" class="hidden">
+      <div class="layout">
+        <header class="header">
+          <h1>RUCAI <span id="lockPill" class="lock-pill hidden"></span></h1>
+          <div class="header-actions">
+            <div class="lang-toggle" role="group" aria-label="Language toggle">
+              <button id="uiLangDaBtn" type="button" class="lang-toggle-btn">DA</button>
+              <button id="uiLangEnBtn" type="button" class="lang-toggle-btn">EN</button>
+            </div>
+            <button id="logoutTopBtn" class="warn">Log ud</button>
           </div>
-          <button id="logoutTopBtn" class="warn">Log ud</button>
-        </div>
-      </header>
+          <nav class="top-nav" aria-label="Sider">
+            <button id="navCourseBtn" class="nav-tab active" data-view="course">1. Kursus</button>
+            <button id="navChatBtn" class="nav-tab" data-view="chat">2. Chat &amp; publicering</button>
+            <button id="navStudentTestBtn" class="nav-tab" data-view="studenttest">3. Studentertest</button>
+          </nav>
+        </header>
+      </div>
+
+      <div id="viewCourse" class="layout view">
 
       <section class="card">
         <h3 id="aboutTitle">Hvad er RUCAI?</h3>
@@ -262,6 +327,11 @@
           <button id="refreshCourseBtn">Genindlæs visning</button>
         </div>
         <div id="courseState" class="small"></div>
+        <div class="row">
+          <button id="lockCourseBtn" class="warn">Lås kurset og gå til chat</button>
+        </div>
+        <div id="lockHint" class="small">Når kurset er låst, kan materialer og prompt ikke ændres, før du låser op igen.</div>
+        <div id="lockState" class="small"></div>
       </section>
 
       <section class="card">
@@ -318,6 +388,12 @@
           <div id="docsList" class="stack"></div>
         </section>
       </section>
+
+      </div>
+
+      <div id="viewChat" class="layout single view hidden">
+
+      <div id="chatLockNotice" class="view-notice hidden"></div>
 
       <section class="card">
         <h3 id="chatTitle">Chat</h3>
@@ -400,6 +476,23 @@
         <div id="fullPromptState" class="small"></div>
       </section>
 
+      </div>
+
+      <div id="viewStudentTest" class="layout single view hidden">
+
+      <section class="card">
+        <h3 id="studentTestTitle">Studentertest</h3>
+        <div id="studentTestSub" class="small">Oplev kurset præcis som de studerende ser det. Vælg et publiceret chatvindue og åbn forhåndsvisningen.</div>
+        <div class="row">
+          <select id="previewInstanceSelect" style="min-width:280px;max-width:420px;"></select>
+          <button id="openPreviewBtn" class="primary">Åbn forhåndsvisning</button>
+        </div>
+        <div id="studentTestState" class="small"></div>
+        <iframe id="studentPreviewFrame" class="preview-frame hidden" title="Student preview"></iframe>
+      </section>
+
+      </div>
+
     </main>
 
     <script>
@@ -408,8 +501,28 @@
       let uiLang = localStorage.getItem("rucai_ui_lang") || browserLang;
       let answerLangMode = localStorage.getItem("rucai_answer_lang") || "auto";
       let activeCourseId = null;
+      let activeCourseLocked = false;
       const gate = document.getElementById("loginGate");
       const appShell = document.getElementById("appShell");
+      const viewEls = {
+        course: document.getElementById("viewCourse"),
+        chat: document.getElementById("viewChat"),
+        studenttest: document.getElementById("viewStudentTest"),
+      };
+      const navBtns = {
+        course: document.getElementById("navCourseBtn"),
+        chat: document.getElementById("navChatBtn"),
+        studenttest: document.getElementById("navStudentTestBtn"),
+      };
+      const VIEW_PATHS = { course: "/", chat: "/chat", studenttest: "/student-test" };
+      const lockPillEl = document.getElementById("lockPill");
+      const lockCourseBtnEl = document.getElementById("lockCourseBtn");
+      const lockStateEl = document.getElementById("lockState");
+      const chatLockNoticeEl = document.getElementById("chatLockNotice");
+      const previewInstanceSelectEl = document.getElementById("previewInstanceSelect");
+      const openPreviewBtnEl = document.getElementById("openPreviewBtn");
+      const studentTestStateEl = document.getElementById("studentTestState");
+      const studentPreviewFrameEl = document.getElementById("studentPreviewFrame");
       const authState = document.getElementById("authState");
       const courseState = document.getElementById("courseState");
       const coursesState = document.getElementById("coursesState");
@@ -500,6 +613,24 @@
           deleteBtn: "Slet",
           fullPromptTitle: "Samlet systemprompt (live preview)",
           fullPromptSub: "Endelig systemprompt, som modellen modtager.",
+          navCourse: "1. Kursus",
+          navChat: "2. Chat & publicering",
+          navStudentTest: "3. Studentertest",
+          lockBtn: "Lås kurset og gå til chat",
+          unlockBtn: "Lås kurset op",
+          lockHint: "Når kurset er låst, kan materialer og prompt ikke ændres, før du låser op igen.",
+          lockPillLocked: "Kursus låst",
+          lockPillUnlocked: "Kursus åbent",
+          lockStateLocked: "Kurset er låst. Materialer og prompt er skrivebeskyttede.",
+          lockStateUnlocked: "Kurset er åbent for redigering.",
+          chatLockNoticeUnlocked: "Kurset er ikke låst endnu. Du kan chatte og teste, men lås kurset på Kursus-siden, når materialet er klar, før du publicerer til studerende.",
+          chatLockNoticeLocked: "Kurset er låst og klar. Materialerne er fastfrosset — du kan nu publicere chatvinduer til studerende.",
+          studentTestTitle: "Studentertest",
+          studentTestSub: "Oplev kurset præcis som de studerende ser det. Vælg et publiceret chatvindue og åbn forhåndsvisningen.",
+          openPreviewBtn: "Åbn forhåndsvisning",
+          noInstancesForPreview: "Ingen aktive chatvinduer endnu. Publicér et chatvindue på Chat-siden først.",
+          choosePreviewInstance: "Vælg chatvindue...",
+          previewLoaded: "Forhåndsvisning indlæst. Det du ser nedenfor, er de studerendes visning.",
           working: "Arbejder",
           thinking: "Tænker",
           writeQuestionError: "Skriv et spørgsmål.",
@@ -569,6 +700,24 @@
           deleteBtn: "Delete",
           fullPromptTitle: "Full system prompt (live preview)",
           fullPromptSub: "Final system prompt received by the model.",
+          navCourse: "1. Course",
+          navChat: "2. Chat & publish",
+          navStudentTest: "3. Student test",
+          lockBtn: "Lock course and go to chat",
+          unlockBtn: "Unlock course",
+          lockHint: "While the course is locked, materials and the prompt cannot be changed until you unlock it again.",
+          lockPillLocked: "Course locked",
+          lockPillUnlocked: "Course open",
+          lockStateLocked: "The course is locked. Materials and prompt are read-only.",
+          lockStateUnlocked: "The course is open for editing.",
+          chatLockNoticeUnlocked: "The course is not locked yet. You can chat and test, but lock the course on the Course page when materials are ready, before publishing to students.",
+          chatLockNoticeLocked: "The course is locked and ready. Materials are frozen — you can now publish chat windows to students.",
+          studentTestTitle: "Student test",
+          studentTestSub: "Experience the course exactly as students see it. Pick a published chat window and open the preview.",
+          openPreviewBtn: "Open preview",
+          noInstancesForPreview: "No active chat windows yet. Publish a chat window on the Chat page first.",
+          choosePreviewInstance: "Choose chat window...",
+          previewLoaded: "Preview loaded. What you see below is the student view.",
           working: "Working",
           thinking: "Thinking",
           writeQuestionError: "Enter a question.",
@@ -615,6 +764,13 @@
           ["uploadBtn", "uploadBtn"],
           ["documentsTitle", "documentsTitle"],
           ["refreshDocsBtn", "refreshDocsBtn"],
+          ["navCourseBtn", "navCourse"],
+          ["navChatBtn", "navChat"],
+          ["navStudentTestBtn", "navStudentTest"],
+          ["lockHint", "lockHint"],
+          ["studentTestTitle", "studentTestTitle"],
+          ["studentTestSub", "studentTestSub"],
+          ["openPreviewBtn", "openPreviewBtn"],
           ["chatTitle", "chatTitle"],
           ["topKLabel", "topKLabel"],
           ["topKAutoOption", "topKAuto"],
@@ -871,6 +1027,91 @@
         authState.innerHTML = msg ? `<span class="err">${escapeHtml(msg)}</span>` : "";
       }
 
+      function viewFromPath(pathname) {
+        if (pathname === "/chat") return "chat";
+        if (pathname === "/student-test") return "studenttest";
+        return "course";
+      }
+
+      function showView(name, push = true) {
+        const view = viewEls[name] ? name : "course";
+        for (const key of Object.keys(viewEls)) {
+          viewEls[key].classList.toggle("hidden", key !== view);
+          navBtns[key].classList.toggle("active", key === view);
+        }
+        if (push && window.location.pathname !== VIEW_PATHS[view]) {
+          history.pushState({ view }, "", VIEW_PATHS[view]);
+        }
+        window.scrollTo(0, 0);
+        if (view === "studenttest") {
+          populatePreviewInstances();
+        }
+      }
+
+      function applyLockUI() {
+        const locked = activeCourseLocked;
+        lockCourseBtnEl.textContent = locked ? t("unlockBtn") : t("lockBtn");
+        lockStateEl.innerHTML = activeCourseId
+          ? `<span class="${locked ? "ok" : ""}">${escapeHtml(locked ? t("lockStateLocked") : t("lockStateUnlocked"))}</span>`
+          : "";
+        lockPillEl.classList.toggle("hidden", !activeCourseId);
+        lockPillEl.classList.toggle("locked", locked);
+        lockPillEl.classList.toggle("unlocked", !locked);
+        lockPillEl.textContent = locked ? t("lockPillLocked") : t("lockPillUnlocked");
+        chatLockNoticeEl.classList.remove("hidden");
+        chatLockNoticeEl.classList.toggle("ok", locked);
+        chatLockNoticeEl.textContent = locked ? t("chatLockNoticeLocked") : t("chatLockNoticeUnlocked");
+        const editingDisabled = Boolean(locked);
+        for (const id of ["uploadBtn", "savePromptBtn", "setCourseBtn", "docFile", "courseTitle", "courseDesc", "promptEditable"]) {
+          const el = document.getElementById(id);
+          if (el) el.disabled = editingDisabled;
+        }
+      }
+
+      async function populatePreviewInstances() {
+        try {
+          const data = await api("/instances");
+          const items = (data.instances || []).filter((i) => i.is_active);
+          if (!items.length) {
+            previewInstanceSelectEl.innerHTML = "";
+            studentTestStateEl.innerHTML = `<span class="err">${escapeHtml(t("noInstancesForPreview"))}</span>`;
+            return;
+          }
+          const current = previewInstanceSelectEl.value;
+          previewInstanceSelectEl.innerHTML =
+            `<option value="">${escapeHtml(t("choosePreviewInstance"))}</option>` +
+            items
+              .map((i) => `<option value="${i.id}" data-code="${escapeHtml(i.instance_code)}">${escapeHtml(i.name)} (${escapeHtml(i.instance_code)})</option>`)
+              .join("");
+          if (current) previewInstanceSelectEl.value = current;
+          if (!studentTestStateEl.querySelector(".ok")) studentTestStateEl.innerHTML = "";
+        } catch (err) {
+          studentTestStateEl.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
+        }
+      }
+
+      async function openStudentPreview() {
+        const instanceId = previewInstanceSelectEl.value;
+        if (!instanceId) {
+          studentTestStateEl.innerHTML = `<span class="err">${escapeHtml(t("choosePreviewInstance"))}</span>`;
+          return;
+        }
+        const option = previewInstanceSelectEl.selectedOptions[0];
+        const code = option ? option.getAttribute("data-code") : "";
+        const timer = startBusyButton(openPreviewBtnEl);
+        try {
+          const data = await api(`/instances/${instanceId}/preview`, { method: "POST" });
+          const previewToken = data.token;
+          studentPreviewFrameEl.classList.remove("hidden");
+          studentPreviewFrameEl.src = `/student/i/${encodeURIComponent(code)}#preview=${encodeURIComponent(previewToken)}`;
+          studentTestStateEl.innerHTML = `<span class="ok">${escapeHtml(t("previewLoaded"))}</span>`;
+        } catch (err) {
+          studentTestStateEl.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
+        } finally {
+          stopBusyButton(openPreviewBtnEl, timer);
+        }
+      }
+
       function isNoCourseError(message) {
         const text = String(message || "").toLowerCase();
         return text.includes("no active course");
@@ -937,17 +1178,20 @@
           const data = await api("/course/active");
           const c = data.course;
           activeCourseId = Number(c.id);
+          activeCourseLocked = Boolean(c.is_locked);
           document.getElementById("courseTitle").value = c.title || "";
           document.getElementById("courseDesc").value = c.description || "";
           courseState.innerHTML = `<span class="ok">Aktivt kursus: ${escapeHtml(c.title)}</span> <span class="mono">id=${c.id}</span>`;
         } catch (err) {
           activeCourseId = null;
+          activeCourseLocked = false;
           if (isNoCourseError(err.message)) {
             showNoCourseOnboarding();
           } else {
             courseState.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
           }
         }
+        applyLockUI();
       }
 
       async function refreshCourses() {
@@ -1196,6 +1440,7 @@
           token = data.token;
           localStorage.setItem("rucai_token", token);
           showApp();
+          showView(viewFromPath(window.location.pathname), false);
           await refreshActiveCourse();
           await refreshCourses();
           await refreshPrompt();
@@ -1572,11 +1817,41 @@
         }
       });
 
+      for (const [name, btn] of Object.entries(navBtns)) {
+        btn.addEventListener("click", () => showView(name));
+      }
+      window.addEventListener("popstate", () => {
+        showView(viewFromPath(window.location.pathname), false);
+      });
+
+      lockCourseBtnEl.addEventListener("click", async () => {
+        if (!activeCourseId) return;
+        const nextLocked = !activeCourseLocked;
+        const timer = startBusyButton(lockCourseBtnEl);
+        try {
+          const data = await api("/course/lock", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ locked: nextLocked }),
+          });
+          activeCourseLocked = Boolean(data.course.is_locked);
+          applyLockUI();
+          if (activeCourseLocked) showView("chat");
+        } catch (err) {
+          lockStateEl.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
+        } finally {
+          stopBusyButton(lockCourseBtnEl, timer);
+        }
+      });
+
+      openPreviewBtnEl.addEventListener("click", openStudentPreview);
+
       (async () => {
         applyI18n();
         const valid = await validateSession();
         if (valid) {
           showApp();
+          showView(viewFromPath(window.location.pathname), false);
           await refreshActiveCourse();
           await refreshCourses();
           await refreshPrompt();
@@ -1585,6 +1860,7 @@
           await refreshInstances();
           await refreshLiveSystemPromptPreview();
           applyI18n();
+          applyLockUI();
         } else {
           showGate("");
         }

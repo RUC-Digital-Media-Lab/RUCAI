@@ -68,6 +68,7 @@ from .db import (
     set_active_course_by_id,
     set_bot_instance_status,
     insert_student_chat_message,
+    set_course_locked,
     upsert_course_prompt,
 )
 from .ingest import process_ingest_job
@@ -127,8 +128,14 @@ def _inject_umami(html: str) -> str:
 
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
-WEB_UI_HTML = (WEB_DIR / "teacher.html").read_text(encoding="utf-8")
-STUDENT_UI_HTML = (WEB_DIR / "student.html").read_text(encoding="utf-8")
+
+
+def _teacher_html() -> str:
+    return (WEB_DIR / "teacher.html").read_text(encoding="utf-8")
+
+
+def _student_html() -> str:
+    return (WEB_DIR / "student.html").read_text(encoding="utf-8")
 
 
 class LoginRequest(BaseModel):
@@ -139,6 +146,10 @@ class LoginRequest(BaseModel):
 class CourseRequest(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     description: Optional[str] = None
+
+
+class CourseLockRequest(BaseModel):
+    locked: bool
 
 
 class ChatRequest(BaseModel):
@@ -204,17 +215,24 @@ def health() -> dict[str, str]:
 
 @app.get("/", response_class=HTMLResponse)
 def home() -> str:
-    return _inject_umami(WEB_UI_HTML)
+    return _inject_umami(_teacher_html())
+
+
+@app.get("/chat", response_class=HTMLResponse)
+@app.get("/course", response_class=HTMLResponse)
+@app.get("/student-test", response_class=HTMLResponse)
+def teacher_views() -> str:
+    return _inject_umami(_teacher_html())
 
 
 @app.get("/student", response_class=HTMLResponse)
 def student_home() -> str:
-    return _inject_umami(STUDENT_UI_HTML)
+    return _inject_umami(_student_html())
 
 
 @app.get("/student/i/{instance_code}", response_class=HTMLResponse)
 def student_home_instance(instance_code: str) -> str:
-    return _inject_umami(STUDENT_UI_HTML)
+    return _inject_umami(_student_html())
 
 
 def _runtime_model_options(settings: object) -> list[str]:
@@ -429,6 +447,30 @@ def remove_instance(instance_id: int, username: str = Depends(require_auth)) -> 
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Instance not found.")
         conn.commit()
     return {"ok": True, "instance_id": instance_id}
+
+
+@app.post("/instances/{instance_id}/preview")
+def preview_instance_session(instance_id: int, username: str = Depends(require_auth)) -> dict[str, object]:
+    settings = load_settings()
+    with get_connection(settings) as conn:
+        item = get_bot_instance_for_owner(conn, instance_id, username)
+    if not item:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Instance not found.")
+    if not item.get("is_active"):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Instance is inactive. Activate it before previewing the student view.",
+        )
+    token = create_student_session(int(item["id"]), settings)
+    return {
+        "token": token,
+        "token_type": "bearer",
+        "instance": {
+            "id": item["id"],
+            "name": item["name"],
+            "instance_code": item["instance_code"],
+        },
+    }
 
 
 @app.post("/student/login")
@@ -663,6 +705,18 @@ def set_existing_course_active(course_id: int, username: str = Depends(require_a
     return {"course": course}
 
 
+@app.put("/course/lock")
+def lock_active_course(req: CourseLockRequest, username: str = Depends(require_auth)) -> dict[str, object]:
+    settings = load_settings()
+    course = _active_course_for_request(username)
+    with get_connection(settings) as conn:
+        updated = set_course_locked(conn, username, int(course["id"]), req.locked)
+        if not updated:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Course not found.")
+        conn.commit()
+    return {"course": updated}
+
+
 @app.get("/course/active")
 def read_active_course(username: str = Depends(require_auth)) -> dict[str, object]:
     settings = load_settings()
@@ -720,6 +774,7 @@ def update_course_prompt(
     settings = load_settings()
     language = _normalize_language(ui_language)
     course = _active_course_for_request(username)
+    _reject_if_course_locked(course)
     course_id = int(course["id"])
     with get_connection(settings) as conn:
         upsert_course_prompt(conn, course_id, req.editable_instructions)
@@ -813,6 +868,14 @@ def _active_course_for_request(username: str) -> dict[str, object]:
     except TypeError:
         # Backward compatibility for tests monkeypatching legacy zero-arg helper.
         return _active_course_or_404()  # type: ignore[misc]
+
+
+def _reject_if_course_locked(course: dict[str, object]) -> None:
+    if bool(course.get("is_locked")):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Course is locked. Unlock it on the course page before editing materials or prompts.",
+        )
 
 
 def _save_upload(course_id: int, upload: UploadFile, settings_path: Path) -> Path:
@@ -1093,6 +1156,7 @@ def upload_document(
 
     settings = load_settings()
     course = _active_course_for_request(username)
+    _reject_if_course_locked(course)
     course_id = int(course["id"])
 
     queued: List[dict[str, object]] = []
@@ -1138,6 +1202,7 @@ def list_documents(username: str = Depends(require_auth)) -> dict[str, object]:
 def remove_document(document_id: int, username: str = Depends(require_auth)) -> dict[str, object]:
     settings = load_settings()
     course = _active_course_for_request(username)
+    _reject_if_course_locked(course)
     course_id = int(course["id"])
     with get_connection(settings) as conn:
         if not document_belongs_to_course(conn, document_id, course_id):
@@ -1156,6 +1221,7 @@ def reingest_document(
     settings = load_settings()
     scan_mode = _validate_scan_mode(req.scan_mode)
     course = _active_course_for_request(username)
+    _reject_if_course_locked(course)
     course_id = int(course["id"])
     with get_connection(settings) as conn:
         if not document_belongs_to_course(conn, document_id, course_id):

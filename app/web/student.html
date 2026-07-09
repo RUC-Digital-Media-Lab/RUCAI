@@ -134,7 +134,11 @@
     </div>
 
     <script>
-      let token = localStorage.getItem("rucai_student_token") || "";
+      const previewHashMatch = window.location.hash.match(/^#preview=(.+)$/);
+      const previewMode = Boolean(previewHashMatch);
+      let token = previewMode
+        ? decodeURIComponent(previewHashMatch[1])
+        : (localStorage.getItem("rucai_student_token") || "");
       const studentBrowserLang = (navigator.language || "da").toLowerCase().startsWith("da") ? "da" : "en";
       let studentUiLang = localStorage.getItem("rucai_student_ui_lang") || studentBrowserLang;
       let studentAnswerLang = localStorage.getItem("rucai_student_answer_lang") || "auto";
@@ -444,7 +448,7 @@
           applyStudentI18n();
         } catch (err) {
           token = "";
-          localStorage.removeItem("rucai_student_token");
+          if (!previewMode) localStorage.removeItem("rucai_student_token");
           loginCard.classList.remove("hidden");
           studentCard.classList.add("hidden");
           loginState.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
@@ -600,6 +604,17 @@
           studentState.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
         }
       });
+
+      if (previewMode) {
+        const banner = document.createElement("div");
+        banner.id = "previewBanner";
+        banner.style.cssText = "background:#0f8b8d;color:#fff;font-weight:700;font-size:13px;padding:8px 14px;border-radius:10px;margin-bottom:10px;";
+        banner.textContent = studentUiLang === "en"
+          ? "Teacher preview — this is exactly what students see. Messages you send are stored in the shared chat history for this window."
+          : "Underviser-forhåndsvisning — det her er præcis, hvad de studerende ser. Beskeder, du sender, gemmes i chatvinduets fælles historik.";
+        const wrap = document.querySelector(".wrap");
+        if (wrap) wrap.prepend(banner);
+      }
 
       (async () => {
         applyStudentI18n();
