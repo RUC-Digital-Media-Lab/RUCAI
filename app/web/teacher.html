@@ -296,6 +296,14 @@
       }
       .course-card.new-card:hover { background: rgba(15, 139, 141, 0.06); }
       .course-card.example-card { border-color: rgba(255, 127, 17, 0.4); background: rgba(255, 228, 191, 0.28); }
+      .import-box {
+        border: 1px dashed rgba(15, 139, 141, 0.5);
+        background: rgba(15, 139, 141, 0.05);
+        border-radius: 12px;
+        padding: 12px;
+        margin-bottom: 12px;
+      }
+      .import-box .small:first-child { margin-top: 0; }
       .workspace-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
       .active-course-chip {
         font-size: 13px; font-weight: 700; color: var(--accent-dark);
@@ -389,6 +397,14 @@
 
       <section class="card" id="activeCourseCard">
         <h3 id="courseInfoTitle">Information om kurset</h3>
+        <div class="import-box">
+          <div class="small" id="importHint">Hurtig start: indsæt et link til kurset på study.ruc.dk, så udfyldes titel og beskrivelse automatisk. Tjek altid teksten, før du gemmer.</div>
+          <div class="row">
+            <input id="importUrl" type="url" placeholder="https://study.ruc.dk/class/view/…" />
+            <button id="importCourseBtn">Hent kursusinfo</button>
+          </div>
+          <div id="importState" class="small"></div>
+        </div>
         <div class="row">
           <input id="courseTitle" type="text" placeholder="Kursustitel" />
         </div>
@@ -657,6 +673,12 @@
           badgeActive: "Aktivt",
           badgeLocked: "Låst",
           noCourseDescription: "Ingen beskrivelse endnu.",
+          importHint: "Hurtig start: indsæt et link til kurset på study.ruc.dk, så udfyldes titel og beskrivelse automatisk. Tjek altid teksten, før du gemmer.",
+          importUrlPlaceholder: "https://study.ruc.dk/class/view/…",
+          importBtn: "Hent kursusinfo",
+          importing: "Henter og læser kursussiden…",
+          importFilled: "Kursusinfo hentet. Tjek og ret titel og beskrivelse, og klik derefter \"Placer kursusbeskrivelse og titel i systemprompt\".",
+          importNeedsUrl: "Indsæt et study.ruc.dk-link først.",
           courseInfoTitle: "Information om kurset",
           courseTitlePlaceholder: "Kursustitel",
           courseDescPlaceholder: "Kursusbeskrivelse",
@@ -757,6 +779,12 @@
           badgeActive: "Active",
           badgeLocked: "Locked",
           noCourseDescription: "No description yet.",
+          importHint: "Quick start: paste a link to the course on study.ruc.dk to auto-fill title and description. Always check the text before saving.",
+          importUrlPlaceholder: "https://study.ruc.dk/class/view/…",
+          importBtn: "Fetch course info",
+          importing: "Fetching and reading the course page…",
+          importFilled: "Course info fetched. Review and edit the title and description, then click \"Place course description and title in system prompt\".",
+          importNeedsUrl: "Paste a study.ruc.dk link first.",
           courseInfoTitle: "Course information",
           courseTitlePlaceholder: "Course title",
           courseDescPlaceholder: "Course description",
@@ -864,6 +892,8 @@
           ["courseInfoTitle", "courseInfoTitle"],
           ["setCourseBtn", "setCourseBtn"],
           ["refreshCourseBtn", "refreshCourseBtn"],
+          ["importHint", "importHint"],
+          ["importCourseBtn", "importBtn"],
           ["promptTitle", "promptTitle"],
           ["promptSub", "promptSub"],
           ["savePromptBtn", "savePromptBtn"],
@@ -918,6 +948,8 @@
         if (usernameEl) usernameEl.placeholder = t("usernamePlaceholder");
         const passwordEl = document.getElementById("password");
         if (passwordEl) passwordEl.placeholder = t("passwordPlaceholder");
+        const impUrl = document.getElementById("importUrl");
+        if (impUrl) impUrl.placeholder = t("importUrlPlaceholder");
         const cTitle = document.getElementById("courseTitle");
         if (cTitle) cTitle.placeholder = t("courseTitlePlaceholder");
         const cDesc = document.getElementById("courseDesc");
@@ -1656,6 +1688,37 @@
         showGate("");
       });
 
+      const importCourseBtnEl = document.getElementById("importCourseBtn");
+      const importUrlEl = document.getElementById("importUrl");
+      const importStateEl = document.getElementById("importState");
+      importCourseBtnEl.addEventListener("click", async () => {
+        const url = importUrlEl.value.trim();
+        if (!url) {
+          importStateEl.innerHTML = `<span class="err">${escapeHtml(t("importNeedsUrl"))}</span>`;
+          return;
+        }
+        const busyTimer = startBusyButton(importCourseBtnEl, t("working"));
+        startThinking(importStateEl, t("importing"));
+        try {
+          const data = await api("/course/import", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ url }),
+          });
+          const c = data.course || {};
+          document.getElementById("courseTitle").value = c.title || "";
+          document.getElementById("courseDesc").value = c.description || "";
+          stopThinking(importStateEl);
+          importStateEl.innerHTML = `<span class="ok">${escapeHtml(t("importFilled"))}</span>`;
+          scheduleLiveSystemPromptPreview();
+        } catch (err) {
+          stopThinking(importStateEl);
+          importStateEl.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
+        } finally {
+          stopBusyButton(importCourseBtnEl, busyTimer);
+        }
+      });
+
       document.getElementById("setCourseBtn").addEventListener("click", async () => {
         try {
           const title = document.getElementById("courseTitle").value.trim();
@@ -1695,6 +1758,8 @@
         activeCourseLocked = false;
         document.getElementById("courseTitle").value = "";
         document.getElementById("courseDesc").value = "";
+        document.getElementById("importUrl").value = "";
+        document.getElementById("importState").innerHTML = "";
         promptEditableEl.value = "";
         showView("course");
         applyLockUI();

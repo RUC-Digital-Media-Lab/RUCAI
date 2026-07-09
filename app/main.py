@@ -38,6 +38,7 @@ from .chat import (
     select_source_first_contexts,
 )
 from .config import ensure_data_dirs, load_settings
+from .course_import import CourseImportError, import_course_from_url
 from .db import (
     course_belongs_to_owner,
     copy_course_chunks_to_instance,
@@ -152,6 +153,10 @@ class CourseRequest(BaseModel):
 
 class CourseLockRequest(BaseModel):
     locked: bool
+
+
+class CourseImportRequest(BaseModel):
+    url: str = Field(min_length=1, max_length=500)
 
 
 class ChatRequest(BaseModel):
@@ -694,6 +699,16 @@ def read_courses(username: str = Depends(require_auth)) -> dict[str, object]:
     with get_connection(settings) as conn:
         courses = list_courses(conn, username)
     return {"courses": courses}
+
+
+@app.post("/course/import")
+def import_course(req: CourseImportRequest, username: str = Depends(require_auth)) -> dict[str, object]:
+    settings = load_settings()
+    try:
+        extracted = import_course_from_url(req.url, settings)
+    except CourseImportError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return {"course": extracted}
 
 
 @app.put("/course/active/{course_id}")
