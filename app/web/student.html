@@ -1,0 +1,611 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>RUCAI Studerende</title>
+    <!-- UMAMI_BOOTSTRAP -->
+    <style>
+      body { margin: 0; font-family: "Avenir Next", "IBM Plex Sans", sans-serif; background: #f7f5f0; color: #1f1f1d; }
+      .wrap { width: min(1200px, 96vw); margin: 24px auto; }
+      .card { background: #fff; border: 1px solid #ddd8cf; border-radius: 12px; padding: 14px; margin-bottom: 12px; }
+      .student-layout { display: grid; grid-template-columns: 280px 1fr; gap: 12px; align-items: start; }
+      .student-sidebar { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; }
+      @media (max-width: 960px) { .student-layout { grid-template-columns: 1fr; } .student-sidebar { position: static; max-height: none; } }
+      .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+      input, textarea { width: 100%; border: 1px solid #cfc8bc; border-radius: 8px; padding: 10px; font: inherit; }
+      textarea { min-height: 100px; resize: vertical; }
+      button { border: none; border-radius: 8px; padding: 10px 14px; cursor: pointer; background: #0f8b8d; color: #fff; font-weight: 600; }
+      .warn { background: #d66b19; }
+      button.busy { animation: busyPulse 1s ease-in-out infinite; }
+      @keyframes busyPulse {
+        0%, 100% { transform: scale(1); }
+        50% { transform: scale(0.985); }
+      }
+      .small { font-size: 13px; color: #555; margin-top: 8px; }
+      .err { color: #b3261e; }
+      .ok { color: #1f7a45; }
+      .answer { margin-top: 10px; line-height: 1.5; }
+      .answer p { margin: 0 0 10px; }
+      .answer ul { margin: 0 0 10px 22px; padding: 0; }
+      .answer li { margin-bottom: 6px; }
+      .answer strong { font-weight: 700; }
+      .history { max-height: 320px; overflow: auto; border-top: 1px dashed #d8d3cb; margin-top: 10px; padding-top: 8px; }
+      .history-item { margin-bottom: 8px; padding: 8px; border: 1px solid #ddd8cf; border-radius: 10px; background: #fff; }
+      .history-role { font-weight: 700; font-size: 12px; color: #666; text-transform: uppercase; }
+      .history-time { font-size: 11px; color: #777; margin-top: 4px; }
+      .source { margin-top: 8px; border-top: 1px dashed #d8d3cb; padding-top: 8px; font-size: 13px; }
+      .citation-link { color: #0a6f71; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
+      .source:target { border-color: #0f8b8d; box-shadow: 0 0 0 2px rgba(15, 139, 141, 0.16); border-radius: 10px; padding: 8px; }
+      .source h4 { margin: 0 0 4px; font-size: 13px; }
+      .source-snippet { background: #faf9f5; border: 1px solid #e2ddd3; border-radius: 8px; padding: 8px; margin-top: 6px; }
+      .doc-item { border: 1px solid #ddd8cf; border-radius: 8px; padding: 8px; margin-bottom: 8px; background: #fff; }
+      .doc-item .mono { color: #666; font-size: 12px; }
+      .hidden { display: none !important; }
+      .student-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+      .student-head h3 { margin: 0; }
+      #studentLogoutBtn { margin-left: auto; }
+      .lang-toggle { display: inline-flex; border: 1px solid #ddd8cf; border-radius: 10px; overflow: hidden; background: #fff; }
+      button.lang-toggle-btn { border: 0; border-radius: 0; padding: 8px 12px; background: #fff !important; color: #1f1f1d !important; font-weight: 700; min-width: 48px; }
+      .lang-toggle-btn + .lang-toggle-btn { border-left: 1px solid #ddd8cf; }
+      button.lang-toggle-btn.active { background: linear-gradient(135deg, #0f8b8d, #0a6f71) !important; color: #fff !important; }
+      .thinking { display: inline-flex; align-items: center; gap: 4px; }
+      .thinking-dots { display: inline-flex; min-width: 22px; }
+      .thinking-dots span { opacity: 0.2; animation: thinkingBlink 1.2s infinite; }
+      .thinking-dots span:nth-child(2) { animation-delay: 0.2s; }
+      .thinking-dots span:nth-child(3) { animation-delay: 0.4s; }
+      @keyframes thinkingBlink {
+        0%, 80%, 100% { opacity: 0.2; }
+        40% { opacity: 1; }
+      }
+      .student-compose { margin-top: 12px; border-top: 1px dashed #d8d3cb; padding-top: 10px; }
+      .student-compose .row { margin-top: 8px; }
+      .student-compose textarea { min-height: 96px; }
+      @media (min-width: 961px) {
+        .student-compose .actions { justify-content: flex-end; }
+        .student-compose #studentTopK { max-width: 120px; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <section id="loginCard" class="card">
+        <h2 id="studentLoginTitle">RUCAI Studerende</h2>
+        <div id="studentLoginHint" class="small">Log ind med adgangskode fra underviserens invitationslink.</div>
+        <div class="row">
+          <input id="instancePassword" type="password" placeholder="adgangskode" />
+          <button id="studentLoginBtn">Log ind</button>
+        </div>
+        <div id="loginState" class="small"></div>
+      </section>
+
+      <section id="studentCard" class="hidden">
+        <div class="student-layout">
+          <aside class="card student-sidebar">
+            <h3 style="margin-top:0;">Materialer</h3>
+            <div class="small">Tekster i dette chatvindue.</div>
+            <div id="studentDocs" style="margin-top:10px;"></div>
+          </aside>
+          <section class="card">
+            <div class="student-head">
+              <h3 id="instanceTitle">Chatvindue</h3>
+              <div class="lang-toggle" role="group" aria-label="Language toggle">
+                <button id="studentUiLangDaBtn" type="button" class="lang-toggle-btn">DA</button>
+                <button id="studentUiLangEnBtn" type="button" class="lang-toggle-btn">EN</button>
+              </div>
+              <button id="studentLogoutBtn" class="warn">Log ud</button>
+            </div>
+            <div id="studentState" class="small"></div>
+            <div id="studentAnswer" class="answer"></div>
+            <div id="studentSources"></div>
+            <div class="small"><strong id="studentReferenceMentionsTitle">Nævnt i teksterne (ikke pensumkilder)</strong></div>
+            <div id="studentReferenceMentions"></div>
+            <div class="small"><strong id="studentHistoryTitle">Samtalehistorik</strong></div>
+            <div id="studentChatHistory" class="history"></div>
+            <div class="student-compose">
+              <div class="row">
+                <textarea id="studentQuestion" placeholder="Stil et spørgsmål til materialet..."></textarea>
+              </div>
+              <div class="row actions">
+                <select id="studentTopK" aria-label="Sources per answer" style="max-width:120px;">
+                  <option value="auto" selected>Auto</option>
+                  <option value="1">1</option>
+                  <option value="2">2</option>
+                  <option value="3">3</option>
+                  <option value="4">4</option>
+                  <option value="5">5</option>
+                  <option value="6">6</option>
+                  <option value="7">7</option>
+                  <option value="8">8</option>
+                  <option value="10">10</option>
+                </select>
+                <select id="studentAnswerLangSelect" style="max-width:180px;">
+                  <option value="auto">Auto (UI-sprog)</option>
+                  <option value="da">Dansk</option>
+                  <option value="en">English</option>
+                </select>
+                <button id="studentAskBtn">Spørg</button>
+                <button id="studentNewChatBtn" class="warn">Ny samtale</button>
+              </div>
+            </div>
+          </section>
+        </div>
+      </section>
+    </div>
+
+    <script>
+      let token = localStorage.getItem("rucai_student_token") || "";
+      const studentBrowserLang = (navigator.language || "da").toLowerCase().startsWith("da") ? "da" : "en";
+      let studentUiLang = localStorage.getItem("rucai_student_ui_lang") || studentBrowserLang;
+      let studentAnswerLang = localStorage.getItem("rucai_student_answer_lang") || "auto";
+      const loginCard = document.getElementById("loginCard");
+      const studentCard = document.getElementById("studentCard");
+      const loginState = document.getElementById("loginState");
+      const loginHint = document.getElementById("studentLoginHint");
+      const studentState = document.getElementById("studentState");
+      const instanceTitle = document.getElementById("instanceTitle");
+      const answerEl = document.getElementById("studentAnswer");
+      const sourcesEl = document.getElementById("studentSources");
+      const studentReferenceMentionsEl = document.getElementById("studentReferenceMentions");
+      const studentChatHistoryEl = document.getElementById("studentChatHistory");
+      const studentDocsEl = document.getElementById("studentDocs");
+      const studentUiLangDaBtn = document.getElementById("studentUiLangDaBtn");
+      const studentUiLangEnBtn = document.getElementById("studentUiLangEnBtn");
+      const studentAnswerLangSelect = document.getElementById("studentAnswerLangSelect");
+      const pathMatch = window.location.pathname.match(/^\/student\/i\/([^/]+)$/);
+      const defaultInstanceCode = pathMatch ? decodeURIComponent(pathMatch[1] || "").toUpperCase() : "";
+      const STUDENT_I18N = {
+        da: {
+          title: "RUCAI Studerende",
+          loginHint: "Log ind med adgangskode fra underviserens invitationslink.",
+          login: "Log ind",
+          passwordPlaceholder: "adgangskode",
+          invalidInvite: "Åbn via invitationslink fra underviser.",
+          materials: "Materialer",
+          materialsSub: "Tekster i dette chatvindue.",
+          chatWindow: "Chatvindue",
+          logout: "Log ud",
+          history: "Samtalehistorik",
+          referenceMentions: "Nævnt i teksterne (ikke pensumkilder)",
+          noReferenceMentions: "Ingen nævnte eksterne kilder fundet.",
+          askPlaceholder: "Stil et spørgsmål til materialet...",
+          ask: "Spørg",
+          newChat: "Ny samtale",
+          noMessages: "Ingen beskeder endnu.",
+          noDocs: "Ingen dokumenter fundet i denne instance.",
+          noCode: "Invitationslink mangler kode.",
+          fillPassword: "Udfyld password.",
+          loggedIn: "Logget ind.",
+          done: "Færdig",
+          sourceLabel: "kilder",
+          chunkLabel: "uddrag",
+          working: "Arbejder",
+          thinking: "Tænker",
+          writeQuestion: "Skriv et spørgsmål.",
+          autoAnswerLang: "Auto (UI-sprog)",
+        },
+        en: {
+          title: "RUCAI Student",
+          loginHint: "Log in with the password from the teacher invitation link.",
+          login: "Log in",
+          passwordPlaceholder: "password",
+          invalidInvite: "Open via the invitation link from your teacher.",
+          materials: "Materials",
+          materialsSub: "Texts in this chat window.",
+          chatWindow: "Chat window",
+          logout: "Log out",
+          history: "Chat history",
+          referenceMentions: "Mentioned in texts (not curriculum sources)",
+          noReferenceMentions: "No external references mentioned in retrieved text.",
+          askPlaceholder: "Ask a question about the material...",
+          ask: "Ask",
+          newChat: "New chat",
+          noMessages: "No messages yet.",
+          noDocs: "No documents found in this instance.",
+          noCode: "Invitation link is missing code.",
+          fillPassword: "Enter password.",
+          loggedIn: "Logged in.",
+          done: "Done",
+          sourceLabel: "sources",
+          chunkLabel: "chunks",
+          working: "Working",
+          thinking: "Thinking",
+          writeQuestion: "Enter a question.",
+          autoAnswerLang: "Auto (UI language)",
+        },
+      };
+
+      function st(key) {
+        const lang = studentUiLang === "en" ? "en" : "da";
+        return (STUDENT_I18N[lang] && STUDENT_I18N[lang][key]) || (STUDENT_I18N.da && STUDENT_I18N.da[key]) || key;
+      }
+
+      function applyStudentI18n() {
+        document.documentElement.lang = studentUiLang;
+        studentUiLangDaBtn.classList.toggle("active", studentUiLang === "da");
+        studentUiLangEnBtn.classList.toggle("active", studentUiLang === "en");
+        studentUiLangDaBtn.setAttribute("aria-pressed", studentUiLang === "da" ? "true" : "false");
+        studentUiLangEnBtn.setAttribute("aria-pressed", studentUiLang === "en" ? "true" : "false");
+        studentAnswerLangSelect.value = studentAnswerLang;
+        const t = (id, key) => {
+          const el = document.getElementById(id);
+          if (el) el.textContent = st(key);
+        };
+        t("studentLoginTitle", "title");
+        t("studentLoginBtn", "login");
+        t("studentLogoutBtn", "logout");
+        t("instanceTitle", "chatWindow");
+        const ip = document.getElementById("instancePassword");
+        if (ip) ip.placeholder = st("passwordPlaceholder");
+        const sq = document.getElementById("studentQuestion");
+        if (sq) sq.placeholder = st("askPlaceholder");
+        const histStrong = document.getElementById("studentHistoryTitle");
+        if (histStrong) histStrong.textContent = st("history");
+        const refStrong = document.getElementById("studentReferenceMentionsTitle");
+        if (refStrong) refStrong.textContent = st("referenceMentions");
+        const materialsH3 = document.querySelector(".student-sidebar h3");
+        if (materialsH3) materialsH3.textContent = st("materials");
+        const materialsSub = document.querySelector(".student-sidebar .small");
+        if (materialsSub) materialsSub.textContent = st("materialsSub");
+        const loginHintEl = document.getElementById("studentLoginHint");
+        if (loginHintEl) {
+          if (defaultInstanceCode) {
+            loginHintEl.textContent = st("loginHint");
+          } else {
+            loginHintEl.innerHTML = `<span class="err">${escapeHtml(st("invalidInvite"))}</span>`;
+          }
+        }
+        const askBtn = document.getElementById("studentAskBtn");
+        if (askBtn) askBtn.textContent = st("ask");
+        const newChatBtn = document.getElementById("studentNewChatBtn");
+        if (newChatBtn) newChatBtn.textContent = st("newChat");
+        const autoOpt = studentAnswerLangSelect.querySelector("option[value='auto']");
+        if (autoOpt) autoOpt.textContent = st("autoAnswerLang");
+      }
+
+      function escapeHtml(text) {
+        const d = document.createElement("div");
+        d.innerText = String(text ?? "");
+        return d.innerHTML;
+      }
+
+      function markdownToHtml(md, citationRefs = [], citationPrefix = "student-source-ref") {
+        const allowedRefs = new Set((citationRefs || []).map((r) => String(r)));
+        const lines = String(md || "").split("\n");
+        const out = [];
+        let inList = false;
+        const inline = (txt) => escapeHtml(txt)
+          .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+          .replace(/\*(.+?)\*/g, "<em>$1</em>")
+          .replace(/`([^`]+)`/g, "<code>$1</code>")
+          .replace(/\[((?:\d+\s*,\s*)*\d+)\]/g, (match, refs) => {
+            const parts = String(refs).split(",").map((x) => x.trim()).filter(Boolean);
+            if (!parts.length || parts.some((ref) => !allowedRefs.has(String(ref)))) return match;
+            const linked = parts.map((ref) => `<a class="citation-link" href="#${citationPrefix}-${ref}" title="${escapeHtml(studentUiLang === "en" ? "Show cited passage" : "Vis citeret tekstuddrag")}">${ref}</a>`).join(", ");
+            return `[${linked}]`;
+          });
+        for (const raw of lines) {
+          const line = raw.trim();
+          if (!line) {
+            if (inList) { out.push("</ul>"); inList = false; }
+            continue;
+          }
+          const bullet = line.match(/^[-*]\s+(.+)$/);
+          if (bullet) {
+            if (!inList) { out.push("<ul>"); inList = true; }
+            out.push(`<li>${inline(bullet[1])}</li>`);
+            continue;
+          }
+          if (inList) { out.push("</ul>"); inList = false; }
+          out.push(`<p>${inline(line)}</p>`);
+        }
+        if (inList) out.push("</ul>");
+        return out.join("");
+      }
+
+      function cleanDisplayFilename(name) {
+        const raw = String(name || "");
+        return raw.replace(/^\d{8}-\d{6}-/, "");
+      }
+
+      function citationRefsFromData(data) {
+        return (Array.isArray(data?.sources) ? data.sources : [])
+          .map((src) => src?.ref)
+          .filter((ref) => ref !== undefined && ref !== null)
+          .map((ref) => String(ref));
+      }
+
+      function renderGroupedSources(container, data) {
+        container.innerHTML = "";
+        const grouped = Array.isArray(data?.sources) ? data.sources : [];
+        if (!grouped.length) {
+          container.innerHTML = `<div class="small">${escapeHtml(studentUiLang === "en" ? "No sources found." : "Ingen kilder fundet.")}</div>`;
+          return;
+        }
+        const title = document.createElement("div");
+        title.className = "small";
+        title.innerHTML = `<strong>${escapeHtml(studentUiLang === "en" ? "Sources used in this answer" : "Kilder brugt i dette svar")}</strong>`;
+        container.appendChild(title);
+        grouped.forEach((src) => {
+          const ref = escapeHtml(String(src.ref ?? "?"));
+          const filename = escapeHtml(cleanDisplayFilename(String(src.filename || "Ukendt kilde")));
+          const snippets = Array.isArray(src.snippets) ? src.snippets : [];
+          const snippetHtml = snippets.map((sn) => {
+            const full = String(sn.content || "");
+            const short = full.length > 260 ? `${full.slice(0, 260)}...` : full;
+            const page = escapeHtml(String(sn.page_start ?? "?"));
+            const idx = escapeHtml(String(sn.chunk_index ?? "?"));
+            return `
+              <div class="source-snippet">
+                <div class="small">${escapeHtml(studentUiLang === "en" ? "Retrieved passage" : "Fremfundet tekstuddrag")} · ${escapeHtml(studentUiLang === "en" ? "page" : "side")} ${page} · ${escapeHtml(studentUiLang === "en" ? "excerpt" : "uddrag")} ${idx}</div>
+                <div>${escapeHtml(short)}</div>
+                <details><summary>${escapeHtml(studentUiLang === "en" ? "Show full excerpt" : "Vis hele uddraget")}</summary>${escapeHtml(full)}</details>
+              </div>
+            `;
+          }).join("");
+          const div = document.createElement("div");
+          div.className = "source";
+          div.id = `student-source-ref-${ref}`;
+          div.innerHTML = `<h4>[${ref}] ${filename}</h4>${snippetHtml}`;
+          container.appendChild(div);
+        });
+      }
+      // Backward compatibility for stale cached calls with misspelled name.
+      const enderGroupedSources = renderGroupedSources;
+
+      function renderStudentReferenceMentions(container, data) {
+        container.innerHTML = "";
+        const mentions = Array.isArray(data?.reference_mentions) ? data.reference_mentions : [];
+        if (!mentions.length) {
+          container.innerHTML = `<div class="small">${escapeHtml(st("noReferenceMentions"))}</div>`;
+          return;
+        }
+        mentions.forEach((m) => {
+          const div = document.createElement("div");
+          div.className = "source";
+          const filename = escapeHtml(cleanDisplayFilename(String(m.filename || "Ukendt kilde")));
+          const page = escapeHtml(String(m.page_start ?? "?"));
+          const full = String(m.content || "");
+          const short = full.length > 260 ? `${full.slice(0, 260)}...` : full;
+          div.innerHTML = `
+            <div class="small">${filename} · p${page}</div>
+            <div>${escapeHtml(short)}</div>
+            <details><summary>${escapeHtml(studentUiLang === "en" ? "Show full excerpt" : "Vis hele uddraget")}</summary>${escapeHtml(full)}</details>
+          `;
+          container.appendChild(div);
+        });
+      }
+
+      const thinkingIntervals = new Map();
+
+      function startThinking(el, label = st("thinking")) {
+        stopThinking(el);
+        el.innerHTML = `<span class="thinking"><span>${escapeHtml(label)}</span><span class="thinking-dots"><span>.</span><span>.</span><span>.</span></span></span>`;
+      }
+
+      function stopThinking(el) {
+        const timer = thinkingIntervals.get(el);
+        if (timer) {
+          clearInterval(timer);
+          thinkingIntervals.delete(el);
+        }
+      }
+
+      function startBusyButton(btn, label = st("working")) {
+        const original = btn.textContent || "";
+        btn.dataset.originalLabel = original;
+        btn.disabled = true;
+        btn.classList.add("busy");
+        let dots = 0;
+        btn.textContent = `${label}.`;
+        const timer = setInterval(() => {
+          dots = (dots + 1) % 4;
+          btn.textContent = `${label}${".".repeat(Math.max(1, dots))}`;
+        }, 260);
+        return timer;
+      }
+
+      function stopBusyButton(btn, timer) {
+        if (timer) clearInterval(timer);
+        btn.disabled = false;
+        btn.classList.remove("busy");
+        btn.textContent = btn.dataset.originalLabel || st("ask");
+      }
+
+      function selectedStudentAnswerLanguage() {
+        if (studentAnswerLang === "en") return "en";
+        if (studentAnswerLang === "da") return "da";
+        return null;
+      }
+
+      async function api(path, options = {}) {
+        const headers = options.headers || {};
+        if (token) headers["Authorization"] = `Bearer ${token}`;
+        const resp = await fetch(path, { ...options, headers });
+        const isJson = (resp.headers.get("content-type") || "").includes("application/json");
+        const data = isJson ? await resp.json() : await resp.text();
+        if (!resp.ok) {
+          let detail = typeof data === "object" && data ? (data.detail ?? data) : data;
+          if (Array.isArray(detail)) detail = detail.map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join("; ");
+          if (typeof detail === "object" && detail !== null) detail = JSON.stringify(detail);
+          throw new Error(String(detail || `HTTP ${resp.status}`));
+        }
+        return data;
+      }
+
+      async function refreshStudentMeta() {
+        try {
+          const data = await api("/student/instance");
+          instanceTitle.textContent = data.instance.name || st("chatWindow");
+          await refreshStudentDocuments();
+          await refreshStudentChatHistory();
+          loginCard.classList.add("hidden");
+          studentCard.classList.remove("hidden");
+          applyStudentI18n();
+        } catch (err) {
+          token = "";
+          localStorage.removeItem("rucai_student_token");
+          loginCard.classList.remove("hidden");
+          studentCard.classList.add("hidden");
+          loginState.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
+        }
+      }
+
+      async function refreshStudentDocuments() {
+        try {
+          const data = await api("/student/documents");
+          const docs = data.documents || [];
+          if (!docs.length) {
+            studentDocsEl.innerHTML = `<div class="small">${escapeHtml(st("noDocs"))}</div>`;
+            return;
+          }
+          studentDocsEl.innerHTML = docs.map((d) => `
+            <div class="doc-item">
+              <div><strong>${escapeHtml(cleanDisplayFilename(d.filename))}</strong></div>
+              <div class="mono">chunks: ${d.chunk_count}</div>
+            </div>
+          `).join("");
+        } catch (err) {
+          studentDocsEl.innerHTML = `<div class="small err">${escapeHtml(err.message)}</div>`;
+        }
+      }
+
+      async function refreshStudentChatHistory() {
+        try {
+          const data = await api("/student/chat/history?limit=100");
+          const items = data.messages || [];
+          if (!items.length) {
+            studentChatHistoryEl.innerHTML = `<div class="small">${escapeHtml(st("noMessages"))}</div>`;
+            return;
+          }
+          studentChatHistoryEl.innerHTML = items.map((m) => `
+            <div class="history-item">
+              <div class="history-role">${escapeHtml(m.role)}</div>
+              <div>${m.role === "assistant" ? markdownToHtml(m.content) : escapeHtml(m.content)}</div>
+              <div class="history-time">${escapeHtml(new Date(m.created_at).toLocaleString(studentUiLang === "en" ? "en-US" : "da-DK"))}</div>
+            </div>
+          `).join("");
+          studentChatHistoryEl.scrollTop = studentChatHistoryEl.scrollHeight;
+        } catch (err) {
+          studentChatHistoryEl.innerHTML = `<div class="small err">${escapeHtml(err.message)}</div>`;
+        }
+      }
+
+      document.getElementById("studentLoginBtn").addEventListener("click", async () => {
+        try {
+          const instance_code = defaultInstanceCode;
+          const password = document.getElementById("instancePassword").value.trim();
+          if (!instance_code) {
+            loginState.innerHTML = `<span class="err">${escapeHtml(st("noCode"))}</span>`;
+            return;
+          }
+          if (!password) {
+            loginState.innerHTML = `<span class="err">${escapeHtml(st("fillPassword"))}</span>`;
+            return;
+          }
+          const data = await api("/student/login", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ instance_code, password }),
+          });
+          token = data.token;
+          localStorage.setItem("rucai_student_token", token);
+          loginState.innerHTML = `<span class="ok">${escapeHtml(st("loggedIn"))}</span>`;
+          await refreshStudentMeta();
+        } catch (err) {
+          loginState.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
+        }
+      });
+
+      async function setStudentUiLang(nextLang) {
+        studentUiLang = nextLang === "en" ? "en" : "da";
+        localStorage.setItem("rucai_student_ui_lang", studentUiLang);
+        applyStudentI18n();
+        if (token) {
+          await refreshStudentChatHistory();
+          await refreshStudentDocuments();
+        }
+      }
+
+      studentUiLangDaBtn.addEventListener("click", async () => { await setStudentUiLang("da"); });
+      studentUiLangEnBtn.addEventListener("click", async () => { await setStudentUiLang("en"); });
+
+      studentAnswerLangSelect.addEventListener("change", () => {
+        studentAnswerLang = studentAnswerLangSelect.value;
+        localStorage.setItem("rucai_student_answer_lang", studentAnswerLang);
+      });
+
+      document.getElementById("studentLogoutBtn").addEventListener("click", () => {
+        token = "";
+        localStorage.removeItem("rucai_student_token");
+        loginCard.classList.remove("hidden");
+        studentCard.classList.add("hidden");
+        loginState.innerHTML = "";
+        studentChatHistoryEl.innerHTML = "";
+      });
+
+      document.getElementById("studentAskBtn").addEventListener("click", async () => {
+        const studentAskBtn = document.getElementById("studentAskBtn");
+        const busyTimer = startBusyButton(studentAskBtn, st("working"));
+        try {
+          const message = document.getElementById("studentQuestion").value.trim();
+          const selectedK = document.getElementById("studentTopK").value || "auto";
+          const k = selectedK === "auto" ? "auto" : Number(selectedK);
+          if (!message) {
+            studentState.innerHTML = `<span class="err">${escapeHtml(st("writeQuestion"))}</span>`;
+            return;
+          }
+          startThinking(studentState, st("thinking"));
+          answerEl.textContent = "";
+          sourcesEl.innerHTML = "";
+          studentReferenceMentionsEl.innerHTML = "";
+          const answerLanguage = selectedStudentAnswerLanguage();
+          const data = await api("/student/chat", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              message,
+              k,
+              ui_language: studentUiLang,
+              answer_language: answerLanguage,
+            }),
+          });
+          stopThinking(studentState);
+          studentState.innerHTML = `<span class="ok">${escapeHtml(st("done"))}</span> <span class="mono">${escapeHtml(st("sourceLabel"))}=${data.source_count ?? 0} | ${escapeHtml(st("chunkLabel"))}=${data.chunk_count ?? 0}</span>`;
+          renderGroupedSources(sourcesEl, data);
+          answerEl.innerHTML = markdownToHtml(data.answer || "", citationRefsFromData(data), "student-source-ref");
+          renderStudentReferenceMentions(studentReferenceMentionsEl, data);
+          document.getElementById("studentQuestion").value = "";
+          await refreshStudentChatHistory();
+        } catch (err) {
+          stopThinking(studentState);
+          studentState.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
+        } finally {
+          stopBusyButton(studentAskBtn, busyTimer);
+        }
+      });
+
+      document.getElementById("studentNewChatBtn").addEventListener("click", async () => {
+        const ok = confirm(studentUiLang === "en" ? "Are you sure? This deletes the current conversation history." : "Er du sikker? Det sletter den nuværende samtalehistorik.");
+        if (!ok) return;
+        try {
+          await api("/student/chat/history", { method: "DELETE" });
+          document.getElementById("studentQuestion").value = "";
+          answerEl.textContent = "";
+          sourcesEl.innerHTML = "";
+          studentReferenceMentionsEl.innerHTML = "";
+          studentState.innerHTML = `<span class="ok">${escapeHtml(st("newChat"))}</span>`;
+          await refreshStudentChatHistory();
+        } catch (err) {
+          studentState.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
+        }
+      });
+
+      (async () => {
+        applyStudentI18n();
+        if (!token) return;
+        await refreshStudentMeta();
+      })();
+    </script>
+  </body>
+</html>
