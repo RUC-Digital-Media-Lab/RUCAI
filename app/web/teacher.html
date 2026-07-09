@@ -253,6 +253,57 @@
         background: #fff;
         margin-top: 10px;
       }
+      .how-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 12px; }
+      .how-step {
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 14px;
+        background: rgba(255, 255, 255, 0.6);
+      }
+      .how-step .step-num {
+        display: inline-flex; align-items: center; justify-content: center;
+        width: 26px; height: 26px; border-radius: 999px;
+        background: linear-gradient(135deg, var(--accent), var(--accent-dark));
+        color: #fff; font-weight: 800; font-size: 14px; margin-bottom: 8px;
+      }
+      .how-step h4 { margin: 0 0 4px; font-size: 15px; }
+      .how-step p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.45; }
+      .course-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; margin-top: 12px; }
+      .course-card {
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 14px;
+        background: rgba(255, 255, 255, 0.72);
+        display: flex; flex-direction: column; gap: 8px;
+        min-height: 168px;
+      }
+      .course-card h4 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
+      .course-card .desc { font-size: 13px; color: var(--muted); flex: 1; overflow-wrap: anywhere; }
+      .course-card .badges { display: flex; gap: 6px; flex-wrap: wrap; }
+      .badge {
+        font-size: 11px; font-weight: 700; padding: 2px 9px; border-radius: 999px;
+        border: 1px solid var(--border); color: var(--muted); background: rgba(255,255,255,0.7);
+      }
+      .badge.is-active { color: var(--ok); border-color: rgba(31, 122, 69, 0.45); }
+      .badge.is-locked { color: var(--accent-dark); border-color: rgba(15, 139, 141, 0.45); }
+      .badge.is-example { color: var(--accent-2); border-color: rgba(255, 127, 17, 0.45); }
+      .course-card .card-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+      .course-card .card-actions button { padding: 8px 12px; font-size: 13px; }
+      .course-card.new-card {
+        align-items: center; justify-content: center; text-align: center;
+        border-style: dashed; cursor: pointer; color: var(--accent-dark); font-weight: 700;
+        min-height: 168px;
+      }
+      .course-card.new-card:hover { background: rgba(15, 139, 141, 0.06); }
+      .course-card.example-card { border-color: rgba(255, 127, 17, 0.4); background: rgba(255, 228, 191, 0.28); }
+      .workspace-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+      .active-course-chip {
+        font-size: 13px; font-weight: 700; color: var(--accent-dark);
+        border: 1px solid rgba(15, 139, 141, 0.35); border-radius: 999px; padding: 4px 12px;
+        background: rgba(255,255,255,0.75);
+      }
+      @media (max-width: 900px) { .course-grid, .how-steps { grid-template-columns: repeat(2, 1fr); } }
+      @media (max-width: 620px) { .course-grid, .how-steps { grid-template-columns: 1fr; } }
     </style>
   </head>
   <body>
@@ -284,15 +335,17 @@
             </div>
             <button id="logoutTopBtn" class="warn">Log ud</button>
           </div>
-          <nav class="top-nav" aria-label="Sider">
+          <nav id="workspaceNav" class="top-nav hidden" aria-label="Sider">
+            <button id="navOverviewBtn" class="nav-tab" data-view="landing">← Kurser</button>
+            <span id="activeCourseChip" class="active-course-chip hidden"></span>
             <button id="navCourseBtn" class="nav-tab active" data-view="course">1. Kursus</button>
             <button id="navChatBtn" class="nav-tab" data-view="chat">2. Chat &amp; publicering</button>
-            <button id="navStudentTestBtn" class="nav-tab" data-view="studenttest">3. Studentertest</button>
+            <button id="navStudentTestBtn" class="nav-tab" data-view="studenttest">3. Visning for studerende</button>
           </nav>
         </header>
       </div>
 
-      <div id="viewCourse" class="layout view">
+      <div id="viewLanding" class="layout single view">
 
       <section class="card">
         <h3 id="aboutTitle">Hvad er RUCAI?</h3>
@@ -302,17 +355,36 @@
           og så oprette ”chat” vinduer, som studerende så kan tilgå i forbindelse med undervisning.
           Chat-historik gemmes pr. kursusgang, så samtaler kan fortsætte over tid.
         </div>
+        <h3 id="howItWorksTitle" style="margin-top:18px;">Sådan virker det</h3>
+        <div class="how-steps">
+          <div class="how-step">
+            <span class="step-num">1</span>
+            <h4 id="howStep1Title">Opret kursus &amp; upload pensum</h4>
+            <p id="howStep1Body">Skriv kursusinfo og en kursusprompt, upload PDF/DOCX. RUCAI indekserer teksterne, så svar kan bygge på dit pensum.</p>
+          </div>
+          <div class="how-step">
+            <span class="step-num">2</span>
+            <h4 id="howStep2Title">Chat &amp; publicér</h4>
+            <p id="howStep2Body">Test kurset i chatten, lås det, og publicér låste chatvinduer, som studerende tilgår med kode og adgangskode.</p>
+          </div>
+          <div class="how-step">
+            <span class="step-num">3</span>
+            <h4 id="howStep3Title">Visning for studerende</h4>
+            <p id="howStep3Body">Oplev kurset præcis som de studerende ser det, før du deler det ud.</p>
+          </div>
+        </div>
       </section>
 
-      <section class="card sidebar">
-        <h3 id="coursesTitle">Kurser</h3>
-        <div class="small" id="coursesSub">Skift mellem dine kurser.</div>
-        <div class="row">
-          <button id="newCourseBtn" class="primary" style="width:100%;">Nyt kursus</button>
-        </div>
+      <section class="card">
+        <h3 id="coursesTitle">Dine kurser</h3>
+        <div class="small" id="coursesSub">Vælg et kursus for at åbne det, eller opret et nyt.</div>
         <div id="coursesState" class="small"></div>
-        <div id="coursesList" class="stack"></div>
+        <div id="coursesGrid" class="course-grid"></div>
       </section>
+
+      </div>
+
+      <div id="viewCourse" class="layout single view hidden">
 
       <section class="card" id="activeCourseCard">
         <h3 id="courseInfoTitle">Information om kurset</h3>
@@ -505,6 +577,7 @@
       const gate = document.getElementById("loginGate");
       const appShell = document.getElementById("appShell");
       const viewEls = {
+        landing: document.getElementById("viewLanding"),
         course: document.getElementById("viewCourse"),
         chat: document.getElementById("viewChat"),
         studenttest: document.getElementById("viewStudentTest"),
@@ -514,7 +587,12 @@
         chat: document.getElementById("navChatBtn"),
         studenttest: document.getElementById("navStudentTestBtn"),
       };
-      const VIEW_PATHS = { course: "/", chat: "/chat", studenttest: "/student-test" };
+      const VIEW_PATHS = { landing: "/", course: "/course", chat: "/chat", studenttest: "/student-test" };
+      const WORKSPACE_VIEWS = ["course", "chat", "studenttest"];
+      const workspaceNavEl = document.getElementById("workspaceNav");
+      const navOverviewBtnEl = document.getElementById("navOverviewBtn");
+      const activeCourseChipEl = document.getElementById("activeCourseChip");
+      const coursesGridEl = document.getElementById("coursesGrid");
       const lockPillEl = document.getElementById("lockPill");
       const lockCourseBtnEl = document.getElementById("lockCourseBtn");
       const lockStateEl = document.getElementById("lockState");
@@ -526,7 +604,6 @@
       const authState = document.getElementById("authState");
       const courseState = document.getElementById("courseState");
       const coursesState = document.getElementById("coursesState");
-      const coursesList = document.getElementById("coursesList");
       const ingestState = document.getElementById("ingestState");
       const scanModeList = document.getElementById("scanModeList");
       const chatStatus = document.getElementById("chatStatus");
@@ -564,9 +641,20 @@
           passwordPlaceholder: "adgangskode",
           aboutTitle: "Hvad er RUCAI?",
           aboutBody: "RUCAI er sat i verden til at understøtte kursusplanlægning og afvikling. Ideen er at underviser kan designe og tilrettelægge undervisning med udgangspunkt i kursusbeskrivelse og pensum og så oprette ”chat” vinduer, som studerende så kan tilgå i forbindelse med undervisning. Chat-historik gemmes pr. kursusgang, så samtaler kan fortsætte over tid.",
-          coursesTitle: "Kurser",
-          coursesSub: "Skift mellem dine kurser.",
+          coursesTitle: "Dine kurser",
+          coursesSub: "Vælg et kursus for at åbne det, eller opret et nyt.",
           newCourseBtn: "Nyt kursus",
+          howItWorksTitle: "Sådan virker det",
+          howStep1Title: "Opret kursus & upload pensum",
+          howStep1Body: "Skriv kursusinfo og en kursusprompt, upload PDF/DOCX. RUCAI indekserer teksterne, så svar kan bygge på dit pensum.",
+          howStep2Title: "Chat & publicér",
+          howStep2Body: "Test kurset i chatten, lås det, og publicér låste chatvinduer, som studerende tilgår med kode og adgangskode.",
+          howStep3Title: "Visning for studerende",
+          howStep3Body: "Oplev kurset præcis som de studerende ser det, før du deler det ud.",
+          openCourse: "Åbn",
+          badgeActive: "Aktivt",
+          badgeLocked: "Låst",
+          noCourseDescription: "Ingen beskrivelse endnu.",
           courseInfoTitle: "Information om kurset",
           courseTitlePlaceholder: "Kursustitel",
           courseDescPlaceholder: "Kursusbeskrivelse",
@@ -613,9 +701,10 @@
           deleteBtn: "Slet",
           fullPromptTitle: "Samlet systemprompt (live preview)",
           fullPromptSub: "Endelig systemprompt, som modellen modtager.",
+          navOverview: "← Kurser",
           navCourse: "1. Kursus",
           navChat: "2. Chat & publicering",
-          navStudentTest: "3. Studentertest",
+          navStudentTest: "3. Visning for studerende",
           lockBtn: "Lås kurset og gå til chat",
           unlockBtn: "Lås kurset op",
           lockHint: "Når kurset er låst, kan materialer og prompt ikke ændres, før du låser op igen.",
@@ -625,7 +714,7 @@
           lockStateUnlocked: "Kurset er åbent for redigering.",
           chatLockNoticeUnlocked: "Kurset er ikke låst endnu. Du kan chatte og teste, men lås kurset på Kursus-siden, når materialet er klar, før du publicerer til studerende.",
           chatLockNoticeLocked: "Kurset er låst og klar. Materialerne er fastfrosset — du kan nu publicere chatvinduer til studerende.",
-          studentTestTitle: "Studentertest",
+          studentTestTitle: "Visning for studerende",
           studentTestSub: "Oplev kurset præcis som de studerende ser det. Vælg et publiceret chatvindue og åbn forhåndsvisningen.",
           openPreviewBtn: "Åbn forhåndsvisning",
           noInstancesForPreview: "Ingen aktive chatvinduer endnu. Publicér et chatvindue på Chat-siden først.",
@@ -651,9 +740,20 @@
           passwordPlaceholder: "password",
           aboutTitle: "What is RUCAI?",
           aboutBody: "RUCAI supports course planning and delivery. Teachers can design course-specific assistants from course descriptions and readings, then publish chat windows that students can access in class. Chat history is stored per course session so conversations can continue over time.",
-          coursesTitle: "Courses",
-          coursesSub: "Switch between your courses.",
+          coursesTitle: "Your courses",
+          coursesSub: "Pick a course to open it, or create a new one.",
           newCourseBtn: "New course",
+          howItWorksTitle: "How it works",
+          howStep1Title: "Create course & upload readings",
+          howStep1Body: "Write course info and a course prompt, upload PDF/DOCX. RUCAI indexes the texts so answers can build on your curriculum.",
+          howStep2Title: "Chat & publish",
+          howStep2Body: "Test the course in chat, lock it, and publish locked chat windows that students access with a code and password.",
+          howStep3Title: "Student view",
+          howStep3Body: "Experience the course exactly as students see it before you hand it out.",
+          openCourse: "Open",
+          badgeActive: "Active",
+          badgeLocked: "Locked",
+          noCourseDescription: "No description yet.",
           courseInfoTitle: "Course information",
           courseTitlePlaceholder: "Course title",
           courseDescPlaceholder: "Course description",
@@ -700,9 +800,10 @@
           deleteBtn: "Delete",
           fullPromptTitle: "Full system prompt (live preview)",
           fullPromptSub: "Final system prompt received by the model.",
+          navOverview: "← Courses",
           navCourse: "1. Course",
           navChat: "2. Chat & publish",
-          navStudentTest: "3. Student test",
+          navStudentTest: "3. Student view",
           lockBtn: "Lock course and go to chat",
           unlockBtn: "Unlock course",
           lockHint: "While the course is locked, materials and the prompt cannot be changed until you unlock it again.",
@@ -712,7 +813,7 @@
           lockStateUnlocked: "The course is open for editing.",
           chatLockNoticeUnlocked: "The course is not locked yet. You can chat and test, but lock the course on the Course page when materials are ready, before publishing to students.",
           chatLockNoticeLocked: "The course is locked and ready. Materials are frozen — you can now publish chat windows to students.",
-          studentTestTitle: "Student test",
+          studentTestTitle: "Student view",
           studentTestSub: "Experience the course exactly as students see it. Pick a published chat window and open the preview.",
           openPreviewBtn: "Open preview",
           noInstancesForPreview: "No active chat windows yet. Publish a chat window on the Chat page first.",
@@ -748,7 +849,14 @@
           ["aboutBody", "aboutBody"],
           ["coursesTitle", "coursesTitle"],
           ["coursesSub", "coursesSub"],
-          ["newCourseBtn", "newCourseBtn"],
+          ["howItWorksTitle", "howItWorksTitle"],
+          ["howStep1Title", "howStep1Title"],
+          ["howStep1Body", "howStep1Body"],
+          ["howStep2Title", "howStep2Title"],
+          ["howStep2Body", "howStep2Body"],
+          ["howStep3Title", "howStep3Title"],
+          ["howStep3Body", "howStep3Body"],
+          ["navOverviewBtn", "navOverview"],
           ["courseInfoTitle", "courseInfoTitle"],
           ["setCourseBtn", "setCourseBtn"],
           ["refreshCourseBtn", "refreshCourseBtn"],
@@ -1028,22 +1136,33 @@
       }
 
       function viewFromPath(pathname) {
+        if (pathname === "/course") return "course";
         if (pathname === "/chat") return "chat";
         if (pathname === "/student-test") return "studenttest";
-        return "course";
+        return "landing";
       }
 
       function showView(name, push = true) {
-        const view = viewEls[name] ? name : "course";
+        let view = viewEls[name] ? name : "landing";
+        // Chat and student view require an active course; fall back otherwise.
+        if ((view === "chat" || view === "studenttest") && !activeCourseId) {
+          view = activeCourseId ? "course" : "landing";
+        }
         for (const key of Object.keys(viewEls)) {
           viewEls[key].classList.toggle("hidden", key !== view);
+        }
+        for (const key of Object.keys(navBtns)) {
           navBtns[key].classList.toggle("active", key === view);
         }
+        const inWorkspace = WORKSPACE_VIEWS.includes(view);
+        workspaceNavEl.classList.toggle("hidden", !inWorkspace);
         if (push && window.location.pathname !== VIEW_PATHS[view]) {
           history.pushState({ view }, "", VIEW_PATHS[view]);
         }
         window.scrollTo(0, 0);
-        if (view === "studenttest") {
+        if (view === "landing") {
+          refreshCourses();
+        } else if (view === "studenttest") {
           populatePreviewInstances();
         }
       }
@@ -1066,6 +1185,9 @@
           const el = document.getElementById(id);
           if (el) el.disabled = editingDisabled;
         }
+        const chipName = document.getElementById("courseTitle").value.trim();
+        activeCourseChipEl.classList.toggle("hidden", !activeCourseId);
+        activeCourseChipEl.textContent = chipName || "";
       }
 
       async function populatePreviewInstances() {
@@ -1194,20 +1316,69 @@
         applyLockUI();
       }
 
+      function courseCardHtml(c) {
+        const badges = [];
+        if (c.is_active) badges.push(`<span class="badge is-active">${escapeHtml(t("badgeActive"))}</span>`);
+        if (c.is_locked) badges.push(`<span class="badge is-locked">${escapeHtml(t("badgeLocked"))}</span>`);
+        const desc = (c.description || "").trim();
+        const descHtml = desc ? escapeHtml(desc) : `<em>${escapeHtml(t("noCourseDescription"))}</em>`;
+        return `
+          <div class="course-card" data-id="${c.id}">
+            <div class="badges">${badges.join("")}</div>
+            <h4>${escapeHtml(c.title)}</h4>
+            <div class="desc">${descHtml}</div>
+            <div class="card-actions">
+              <button class="primary" data-action="open-course" data-id="${c.id}">${escapeHtml(t("openCourse"))}</button>
+              <button class="warn" data-action="delete-course" data-id="${c.id}" data-title="${escapeHtml(c.title)}">${escapeHtml(t("deleteBtn"))}</button>
+            </div>
+          </div>`;
+      }
+
       async function refreshCourses() {
         try {
           const data = await api("/courses");
           const items = data.courses || [];
-          coursesState.innerHTML = `<span class="ok">${items.length} kurser</span>`;
-          coursesList.innerHTML = items.map((c) => `
-            <button class="course-item ${c.is_active ? "active" : ""}" data-action="switch-course" data-id="${c.id}">
-              <strong>${escapeHtml(c.title)}</strong><br>
-              <span class="mono">id=${c.id}</span>
-            </button>
-          `).join("");
+          coursesState.innerHTML = "";
+          const newCard = `<div class="course-card new-card" data-action="new-course">＋ ${escapeHtml(t("newCourseBtn"))}</div>`;
+          coursesGridEl.innerHTML = items.map(courseCardHtml).join("") + newCard;
         } catch (err) {
           coursesState.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
-          coursesList.innerHTML = "";
+          coursesGridEl.innerHTML = "";
+        }
+      }
+
+      async function openCourse(courseId) {
+        try {
+          await api(`/course/active/${courseId}`, { method: "PUT" });
+          await refreshActiveCourse();
+          await refreshPrompt();
+          await refreshModel();
+          await refreshDocuments();
+          await refreshChatHistory();
+          await refreshInstances();
+          await refreshLiveSystemPromptPreview();
+          applyI18n();
+          showView("course");
+        } catch (err) {
+          coursesState.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
+        }
+      }
+
+      async function deleteCourse(courseId, title) {
+        const msg = (uiLang === "en"
+          ? `Delete the course "${title}"? This removes its materials, prompt, and chat history. This cannot be undone.`
+          : `Slet kurset "${title}"? Det fjerner materialer, prompt og chat-historik. Handlingen kan ikke fortrydes.`);
+        if (!confirm(msg)) return;
+        try {
+          await api(`/course/${courseId}`, { method: "DELETE" });
+          if (activeCourseId === Number(courseId)) {
+            activeCourseId = null;
+            activeCourseLocked = false;
+          }
+          await refreshActiveCourse();
+          await refreshCourses();
+        } catch (err) {
+          coursesState.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
         }
       }
 
@@ -1440,7 +1611,6 @@
           token = data.token;
           localStorage.setItem("rucai_token", token);
           showApp();
-          showView(viewFromPath(window.location.pathname), false);
           await refreshActiveCourse();
           await refreshCourses();
           await refreshPrompt();
@@ -1450,6 +1620,8 @@
           await refreshInstances();
           await refreshLiveSystemPromptPreview();
           applyI18n();
+          applyLockUI();
+          showView("landing", false);
         } catch (err) {
           showGate(err.message);
         }
@@ -1460,6 +1632,7 @@
         localStorage.setItem("rucai_ui_lang", uiLang);
         applyI18n();
         if (!token) return;
+        await refreshCourses();
         await refreshPrompt();
         await refreshLiveSystemPromptPreview();
         await refreshChatHistory();
@@ -1513,13 +1686,30 @@
       document.getElementById("courseTitle").addEventListener("input", scheduleLiveSystemPromptPreview);
       document.getElementById("courseDesc").addEventListener("input", scheduleLiveSystemPromptPreview);
       promptEditableEl.addEventListener("input", scheduleLiveSystemPromptPreview);
-      document.getElementById("newCourseBtn").addEventListener("click", () => {
+      function startNewCourse() {
+        activeCourseId = null;
+        activeCourseLocked = false;
         document.getElementById("courseTitle").value = "";
         document.getElementById("courseDesc").value = "";
+        promptEditableEl.value = "";
+        showView("course");
+        applyLockUI();
         courseState.innerHTML = `<span class="ok">${escapeHtml(uiLang === "en" ? 'Fill title and description, then click "Place course description and title in system prompt".' : 'Udfyld titel og beskrivelse og klik "Placer kursusbeskrivelse og titel i systemprompt".')}</span>`;
         scheduleLiveSystemPromptPreview();
-        document.getElementById("activeCourseCard").scrollIntoView({ behavior: "smooth", block: "start" });
         document.getElementById("courseTitle").focus();
+      }
+
+      coursesGridEl.addEventListener("click", async (ev) => {
+        const target = ev.target.closest("[data-action]");
+        if (!target) return;
+        const action = target.getAttribute("data-action");
+        if (action === "new-course") {
+          startNewCourse();
+        } else if (action === "open-course") {
+          await openCourse(target.getAttribute("data-id"));
+        } else if (action === "delete-course") {
+          await deleteCourse(target.getAttribute("data-id"), target.getAttribute("data-title") || "");
+        }
       });
 
       document.getElementById("saveModelBtn").addEventListener("click", async () => {
@@ -1583,28 +1773,6 @@
           await refreshInstances();
         } catch (err) {
           instancesState.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
-        }
-      });
-
-      coursesList.addEventListener("click", async (ev) => {
-        const target = ev.target;
-        if (!(target instanceof HTMLElement)) return;
-        const button = target.closest("button[data-action='switch-course']");
-        if (!(button instanceof HTMLElement)) return;
-        const courseId = button.getAttribute("data-id");
-        if (!courseId) return;
-        try {
-          await api(`/course/active/${courseId}`, { method: "PUT" });
-          await refreshActiveCourse();
-          await refreshCourses();
-          await refreshPrompt();
-          await refreshModel();
-          await refreshDocuments();
-          await refreshChatHistory();
-          await refreshInstances();
-          await refreshLiveSystemPromptPreview();
-        } catch (err) {
-          coursesState.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
         }
       });
 
@@ -1820,6 +1988,7 @@
       for (const [name, btn] of Object.entries(navBtns)) {
         btn.addEventListener("click", () => showView(name));
       }
+      navOverviewBtnEl.addEventListener("click", () => showView("landing"));
       window.addEventListener("popstate", () => {
         showView(viewFromPath(window.location.pathname), false);
       });
@@ -1851,7 +2020,6 @@
         const valid = await validateSession();
         if (valid) {
           showApp();
-          showView(viewFromPath(window.location.pathname), false);
           await refreshActiveCourse();
           await refreshCourses();
           await refreshPrompt();
@@ -1861,6 +2029,7 @@
           await refreshLiveSystemPromptPreview();
           applyI18n();
           applyLockUI();
+          showView(viewFromPath(window.location.pathname), false);
         } else {
           showGate("");
         }

@@ -576,6 +576,35 @@ def set_course_locked(
     return _course_row_to_dict(row) if row else None
 
 
+def count_active_instances_for_course(conn: psycopg.Connection, course_id: int) -> int:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT COUNT(*)
+            FROM bot_instances
+            WHERE source_course_id = %s
+              AND is_active = TRUE;
+            """,
+            (course_id,),
+        )
+        return int(cur.fetchone()[0])
+
+
+def delete_course(conn: psycopg.Connection, owner_username: str, course_id: int) -> bool:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            DELETE FROM courses
+            WHERE id = %s
+              AND owner_username = %s
+            RETURNING id;
+            """,
+            (course_id, owner_username),
+        )
+        row = cur.fetchone()
+    return bool(row)
+
+
 def course_belongs_to_owner(conn: psycopg.Connection, course_id: int, owner_username: str) -> bool:
     with conn.cursor() as cur:
         cur.execute(

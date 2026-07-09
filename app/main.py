@@ -44,6 +44,8 @@ from .db import (
     create_bot_instance,
     create_ingest_job,
     create_or_activate_course,
+    count_active_instances_for_course,
+    delete_course,
     delete_chat_messages_for_course,
     delete_document,
     delete_bot_instance,
@@ -703,6 +705,28 @@ def set_existing_course_active(course_id: int, username: str = Depends(require_a
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Course not found.")
         conn.commit()
     return {"course": course}
+
+
+@app.delete("/course/{course_id}")
+def remove_course(course_id: int, username: str = Depends(require_auth)) -> dict[str, object]:
+    settings = load_settings()
+    with get_connection(settings) as conn:
+        if not course_belongs_to_owner(conn, course_id, username):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Course not found.")
+        active_instances = count_active_instances_for_course(conn, course_id)
+        if active_instances > 0:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    f"Course has {active_instances} active student window(s). "
+                    "Deactivate or delete them before deleting the course."
+                ),
+            )
+        deleted = delete_course(conn, username, course_id)
+        if not deleted:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Course not found.")
+        conn.commit()
+    return {"ok": True, "course_id": course_id}
 
 
 @app.put("/course/lock")
