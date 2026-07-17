@@ -304,6 +304,14 @@
         margin-bottom: 12px;
       }
       .import-box .small:first-child { margin-top: 0; }
+      .field-label {
+        font-size: 13px;
+        font-weight: 700;
+        color: var(--ink);
+        margin-top: 12px;
+      }
+      .field-label .field-help { font-weight: 400; color: var(--muted); }
+      .field-label + .row { margin-top: 4px; }
       .workspace-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
       .active-course-chip {
         font-size: 13px; font-weight: 700; color: var(--accent-dark);
@@ -405,14 +413,16 @@
           </div>
           <div id="importState" class="small"></div>
         </div>
+        <div class="field-label"><label for="courseTitle" id="courseTitleLabel">Kursustitel</label></div>
         <div class="row">
-          <input id="courseTitle" type="text" placeholder="Kursustitel" />
+          <input id="courseTitle" type="text" placeholder="Fx 'Politisk kommunikation, E2025'" />
+        </div>
+        <div class="field-label"><label for="courseDesc" id="courseDescLabel">Kursusbeskrivelse</label> <span class="field-help" id="courseDescHelp">— AI'en bruger den som baggrundsviden om kurset, når den svarer og designer øvelser.</span></div>
+        <div class="row">
+          <textarea id="courseDesc" placeholder="Kursets formål, indhold og læringsmål – udfyldes automatisk, hvis du henter fra study.ruc.dk"></textarea>
         </div>
         <div class="row">
-          <textarea id="courseDesc" placeholder="Kursusbeskrivelse"></textarea>
-        </div>
-        <div class="row">
-          <button id="setCourseBtn" class="primary">Placer kursusbeskrivelse og titel i systemprompt</button>
+          <button id="setCourseBtn" class="primary">Gem kursusinformation</button>
           <button id="refreshCourseBtn">Genindlæs visning</button>
         </div>
         <div id="courseState" class="small"></div>
@@ -507,22 +517,27 @@
             <option value="advanced" id="exLevelAdvanced">Øvet</option>
           </select>
         </div>
+        <div class="field-label"><label for="exTopic" id="exTopicFieldLabel">Hvad skal øvelsen handle om?</label> <span class="field-help" id="exTopicHelp">— skriv emnet med dine egne ord; AI finder de relevante steder i teksterne.</span></div>
         <div class="row">
-          <input id="exTopic" type="text" placeholder="Emne eller fokus (fx 'framing i politisk kommunikation')" />
+          <input id="exTopic" type="text" placeholder="Fx 'framing i politisk kommunikation'" />
         </div>
-        <div class="small" id="exDocsLabel">Byg på disse tekster (vælg mindst én, eller lad alle stå fravalgt for hele pensum):</div>
+        <div class="field-label"><span id="exDocsLabel">Byg på disse tekster</span> <span class="field-help" id="exDocsHelp">— vælg mindst én, eller lad alle stå fravalgt for at bruge hele pensum.</span></div>
         <div id="exDocsList" class="stack"></div>
+        <div class="field-label"><label for="exWishes" id="exWishesFieldLabel">Særlige ønsker (valgfrit)</label></div>
         <div class="row">
-          <textarea id="exWishes" placeholder="Særlige ønsker (valgfrit) – fx 'inddrag et aktuelt dansk eksempel'" style="min-height:70px;"></textarea>
+          <textarea id="exWishes" placeholder="Fx 'inddrag et aktuelt dansk eksempel' eller 'afslut med refleksionsspørgsmål'" style="min-height:70px;"></textarea>
         </div>
         <div class="row">
           <button id="exGenerateBtn" class="primary">Generér udkast</button>
         </div>
         <div id="exState" class="small"></div>
         <div id="exDraft" class="answer"></div>
-        <div id="exSaveRow" class="row hidden">
-          <input id="exSaveTitle" type="text" placeholder="Titel til øvelsen (fx 'Uge 46: Framing-øvelse')" />
-          <button id="exSaveBtn" class="primary">Gem øvelse</button>
+        <div id="exSaveBlock" class="hidden">
+          <div class="field-label"><label for="exSaveTitle" id="exSaveLabel">Gem udkastet i kurset</label> <span class="field-help" id="exSaveHelp">— giv øvelsen en titel, du kan genkende, fx med ugenummer.</span></div>
+          <div class="row">
+            <input id="exSaveTitle" type="text" placeholder="Fx 'Uge 46: Framing-øvelse'" />
+            <button id="exSaveBtn" class="primary">Gem øvelse</button>
+          </div>
         </div>
         <div class="small"><strong id="savedExercisesTitle">Gemte øvelser</strong></div>
         <div id="exSavedState" class="small"></div>
@@ -728,7 +743,7 @@
           importUrlPlaceholder: "https://study.ruc.dk/class/view/…",
           importBtn: "Hent kursusinfo",
           importing: "Henter og læser kursussiden…",
-          importFilled: "Kursusinfo hentet. Tjek og ret titel og beskrivelse, og klik derefter \"Placer kursusbeskrivelse og titel i systemprompt\".",
+          importFilled: "Kursusinfo hentet. Tjek og ret titel og beskrivelse, og klik derefter \"Gem kursusinformation\".",
           importNeedsUrl: "Indsæt et study.ruc.dk-link først.",
           workshopTitle: "Øvelsesværksted",
           workshopSub: "Design en øvelse til en undervisningsgang med afsæt i dit pensum. Vælg rammerne, så skriver AI et udkast, du kan redigere og gemme.",
@@ -745,14 +760,23 @@
           exLevelLabel: "Niveau",
           exLevelIntro: "Introducerende",
           exLevelAdvanced: "Øvet",
-          exTopicPlaceholder: "Emne eller fokus (fx 'framing i politisk kommunikation')",
-          exDocsLabel: "Byg på disse tekster (vælg mindst én, eller lad alle stå fravalgt for hele pensum):",
-          exWishesPlaceholder: "Særlige ønsker (valgfrit) – fx 'inddrag et aktuelt dansk eksempel'",
+          exTopicPlaceholder: "Fx 'framing i politisk kommunikation'",
+          exDocsLabel: "Byg på disse tekster",
+          exWishesPlaceholder: "Fx 'inddrag et aktuelt dansk eksempel' eller 'afslut med refleksionsspørgsmål'",
+          courseTitleLabel: "Kursustitel",
+          courseDescLabel: "Kursusbeskrivelse",
+          courseDescHelp: "— AI'en bruger den som baggrundsviden om kurset, når den svarer og designer øvelser.",
+          exTopicFieldLabel: "Hvad skal øvelsen handle om?",
+          exTopicHelp: "— skriv emnet med dine egne ord; AI finder de relevante steder i teksterne.",
+          exDocsHelp: "— vælg mindst én, eller lad alle stå fravalgt for at bruge hele pensum.",
+          exWishesFieldLabel: "Særlige ønsker (valgfrit)",
+          exSaveLabel: "Gem udkastet i kurset",
+          exSaveHelp: "— giv øvelsen en titel, du kan genkende, fx med ugenummer.",
           exGenerateBtn: "Generér udkast",
-          exGenerating: "Skriver udkast med afsæt i pensum",
+          exGenerating: "Skriver udkast med afsæt i pensum – det kan tage et par minutter",
           exDraftReady: "Udkast klar – redigér frit, og gem når du er tilfreds.",
           exGroundedIn: "Bygget på:",
-          exSaveTitlePlaceholder: "Titel til øvelsen (fx 'Uge 46: Framing-øvelse')",
+          exSaveTitlePlaceholder: "Fx 'Uge 46: Framing-øvelse'",
           exSaveBtn: "Gem øvelse",
           exNeedsTitle: "Giv øvelsen en titel, før du gemmer.",
           exSaved: "Øvelsen er gemt.",
@@ -762,9 +786,9 @@
           exCopied: "Øvelsen er kopieret.",
           exDeleteConfirm: "Slet denne øvelse?",
           courseInfoTitle: "Information om kurset",
-          courseTitlePlaceholder: "Kursustitel",
-          courseDescPlaceholder: "Kursusbeskrivelse",
-          setCourseBtn: "Placer kursusbeskrivelse og titel i systemprompt",
+          courseTitlePlaceholder: "Fx 'Politisk kommunikation, E2025'",
+          courseDescPlaceholder: "Kursets formål, indhold og læringsmål – udfyldes automatisk, hvis du henter fra study.ruc.dk",
+          setCourseBtn: "Gem kursusinformation",
           refreshCourseBtn: "Genindlæs visning",
           promptTitle: "Avanceret: Kursusprompt",
           promptTipAria: "Tips til prompt-teknik",
@@ -865,7 +889,7 @@
           importUrlPlaceholder: "https://study.ruc.dk/class/view/…",
           importBtn: "Fetch course info",
           importing: "Fetching and reading the course page…",
-          importFilled: "Course info fetched. Review and edit the title and description, then click \"Place course description and title in system prompt\".",
+          importFilled: "Course info fetched. Review and edit the title and description, then click \"Save course information\".",
           importNeedsUrl: "Paste a study.ruc.dk link first.",
           workshopTitle: "Exercise workshop",
           workshopSub: "Design an exercise for a class session grounded in your readings. Set the frame and AI drafts an exercise you can edit and save.",
@@ -882,14 +906,23 @@
           exLevelLabel: "Level",
           exLevelIntro: "Introductory",
           exLevelAdvanced: "Advanced",
-          exTopicPlaceholder: "Topic or focus (e.g. 'framing in political communication')",
-          exDocsLabel: "Build on these texts (pick at least one, or leave all unchecked to use the whole curriculum):",
-          exWishesPlaceholder: "Special wishes (optional) – e.g. 'include a current example'",
+          exTopicPlaceholder: "E.g. 'framing in political communication'",
+          exDocsLabel: "Build on these texts",
+          exWishesPlaceholder: "E.g. 'include a current example' or 'end with reflection questions'",
+          courseTitleLabel: "Course title",
+          courseDescLabel: "Course description",
+          courseDescHelp: "— the AI uses it as background knowledge about the course when answering and designing exercises.",
+          exTopicFieldLabel: "What should the exercise be about?",
+          exTopicHelp: "— describe the topic in your own words; the AI finds the relevant passages in the texts.",
+          exDocsHelp: "— pick at least one, or leave all unchecked to use the whole curriculum.",
+          exWishesFieldLabel: "Special wishes (optional)",
+          exSaveLabel: "Save the draft to the course",
+          exSaveHelp: "— give the exercise a title you will recognise, e.g. with a week number.",
           exGenerateBtn: "Generate draft",
-          exGenerating: "Drafting from your readings",
+          exGenerating: "Drafting from your readings – this can take a couple of minutes",
           exDraftReady: "Draft ready – edit freely and save when satisfied.",
           exGroundedIn: "Grounded in:",
-          exSaveTitlePlaceholder: "Exercise title (e.g. 'Week 46: Framing exercise')",
+          exSaveTitlePlaceholder: "E.g. 'Week 46: Framing exercise'",
           exSaveBtn: "Save exercise",
           exNeedsTitle: "Give the exercise a title before saving.",
           exSaved: "Exercise saved.",
@@ -899,9 +932,9 @@
           exCopied: "Exercise copied.",
           exDeleteConfirm: "Delete this exercise?",
           courseInfoTitle: "Course information",
-          courseTitlePlaceholder: "Course title",
-          courseDescPlaceholder: "Course description",
-          setCourseBtn: "Place course description and title in system prompt",
+          courseTitlePlaceholder: "E.g. 'Political Communication, F2025'",
+          courseDescPlaceholder: "The course aims, content and learning goals – auto-filled if you fetch from study.ruc.dk",
+          setCourseBtn: "Save course information",
           refreshCourseBtn: "Refresh view",
           promptTitle: "Advanced: Course prompt",
           promptTipAria: "Prompt writing tips",
@@ -1023,6 +1056,15 @@
           ["exLevelIntro", "exLevelIntro"],
           ["exLevelAdvanced", "exLevelAdvanced"],
           ["exDocsLabel", "exDocsLabel"],
+          ["exDocsHelp", "exDocsHelp"],
+          ["courseTitleLabel", "courseTitleLabel"],
+          ["courseDescLabel", "courseDescLabel"],
+          ["courseDescHelp", "courseDescHelp"],
+          ["exTopicFieldLabel", "exTopicFieldLabel"],
+          ["exTopicHelp", "exTopicHelp"],
+          ["exWishesFieldLabel", "exWishesFieldLabel"],
+          ["exSaveLabel", "exSaveLabel"],
+          ["exSaveHelp", "exSaveHelp"],
           ["exGenerateBtn", "exGenerateBtn"],
           ["exSaveBtn", "exSaveBtn"],
           ["savedExercisesTitle", "savedExercisesTitle"],
@@ -1788,7 +1830,7 @@
 
       const exStateEl = document.getElementById("exState");
       const exDraftEl = document.getElementById("exDraft");
-      const exSaveRowEl = document.getElementById("exSaveRow");
+      const exSaveRowEl = document.getElementById("exSaveBlock");
       const exSavedStateEl = document.getElementById("exSavedState");
       const exSavedListEl = document.getElementById("exSavedList");
       let exDraftText = "";
@@ -2031,11 +2073,11 @@
         document.getElementById("importState").innerHTML = "";
         document.getElementById("exDraft").innerHTML = "";
         document.getElementById("exState").innerHTML = "";
-        document.getElementById("exSaveRow").classList.add("hidden");
+        document.getElementById("exSaveBlock").classList.add("hidden");
         promptEditableEl.value = "";
         showView("course");
         applyLockUI();
-        courseState.innerHTML = `<span class="ok">${escapeHtml(uiLang === "en" ? 'Fill title and description, then click "Place course description and title in system prompt".' : 'Udfyld titel og beskrivelse og klik "Placer kursusbeskrivelse og titel i systemprompt".')}</span>`;
+        courseState.innerHTML = `<span class="ok">${escapeHtml(uiLang === "en" ? 'Fill title and description, then click "Save course information".' : 'Udfyld titel og beskrivelse og klik "Gem kursusinformation".')}</span>`;
         scheduleLiveSystemPromptPreview();
         document.getElementById("courseTitle").focus();
       }

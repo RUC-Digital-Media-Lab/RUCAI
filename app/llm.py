@@ -15,6 +15,17 @@ def _chat_num_ctx() -> int:
     return value if value > 0 else 8192
 
 
+def _chat_timeout_seconds() -> int:
+    # Long-form generation (e.g. exercise drafting) with a 12B local model can
+    # exceed two minutes, especially when Ollama must first load the model.
+    raw = os.getenv("CHAT_TIMEOUT_SECONDS", "480").strip()
+    try:
+        value = int(raw)
+    except ValueError:
+        return 480
+    return value if value > 0 else 480
+
+
 def generate_answer(prompt: str, settings: Settings) -> str:
     url = f"{settings.ollama_base_url}/api/generate"
     keep_alive = os.getenv("CHAT_KEEP_ALIVE", "60s").strip() or "60s"
@@ -28,7 +39,7 @@ def generate_answer(prompt: str, settings: Settings) -> str:
             "num_ctx": num_ctx,
         },
     }
-    with httpx.Client(timeout=120) as client:
+    with httpx.Client(timeout=_chat_timeout_seconds()) as client:
         resp = client.post(url, json=payload)
         resp.raise_for_status()
         data = resp.json()

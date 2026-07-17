@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import os
+
+import httpx
 from datetime import datetime
 from secrets import choice
 from typing import List, Literal, Optional, Union
@@ -669,7 +671,10 @@ def student_chat(req: StudentChatRequest, instance_id: int = Depends(require_stu
                 prompt = _build_student_prompt(req.message, sources, system_prompt, history, language=language)
             else:
                 prompt = _build_student_prompt(req.message, sources, system_prompt, history, language=language)
-                answer = generate_answer(prompt, settings)
+                try:
+                    answer = generate_answer(prompt, settings)
+                except httpx.HTTPError as exc:
+                    raise _llm_http_error(exc, language) from exc
         insert_student_chat_message(conn, instance_id, "user", req.message)
         insert_student_chat_message(conn, instance_id, "assistant", str(answer))
         conn.commit()
@@ -740,19 +745,22 @@ def generate_exercise_draft(
     settings = load_settings()
     course = _active_course_for_request(username)
     exercise_type = req.exercise_type if req.exercise_type in EXERCISE_TYPES else "group_exercise"
-    result = generate_exercise(
-        settings,
-        course_id=int(course["id"]),
-        course_title=str(course.get("title") or ""),
-        exercise_type=exercise_type,
-        topic=req.topic,
-        filenames=[f for f in req.filenames if f.strip()][:20],
-        work_format=req.work_format,
-        duration_minutes=req.duration_minutes,
-        level=req.level,
-        extra_wishes=req.extra_wishes,
-        language=req.ui_language,
-    )
+    try:
+        result = generate_exercise(
+            settings,
+            course_id=int(course["id"]),
+            course_title=str(course.get("title") or ""),
+            exercise_type=exercise_type,
+            topic=req.topic,
+            filenames=[f for f in req.filenames if f.strip()][:20],
+            work_format=req.work_format,
+            duration_minutes=req.duration_minutes,
+            level=req.level,
+            extra_wishes=req.extra_wishes,
+            language=req.ui_language,
+        )
+    except httpx.HTTPError as exc:
+        raise _llm_http_error(exc, req.ui_language) from exc
     return {
         "exercise_type": exercise_type,
         "content": result["content"],
@@ -996,6 +1004,22 @@ def _active_course_for_request(username: str) -> dict[str, object]:
     except TypeError:
         # Backward compatibility for tests monkeypatching legacy zero-arg helper.
         return _active_course_or_404()  # type: ignore[misc]
+
+
+def _llm_http_error(exc: Exception, language: str) -> HTTPException:
+    if isinstance(exc, httpx.TimeoutException):
+        detail = (
+            "AI-modellen svarede ikke i tide. Prøv igen – første forsøg efter en pause kan tage længere tid, mens modellen indlæses."
+            if language == "da"
+            else "The AI model timed out. Try again — the first attempt after a pause can take longer while the model loads."
+        )
+        return HTTPException(status_code=status.HTTP_504_GATEWAY_TIMEOUT, detail=detail)
+    detail = (
+        "Kunne ikke nå AI-modellen (Ollama). Tjek at modellen kører, og prøv igen."
+        if language == "da"
+        else "Could not reach the AI model (Ollama). Check that it is running and try again."
+    )
+    return HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=detail)
 
 
 def _reject_if_course_locked(course: dict[str, object]) -> None:
@@ -1434,26 +1458,29 @@ def chat(req: ChatRequest, username: str = Depends(require_auth)) -> dict[str, o
         except Exception:
             history = []
     try:
-        response = chat_response(
-            req.message,
-            settings,
-            req.k,
-            course_id,
-            editable_instructions=editable,
-            course_title=str(course.get("title") or ""),
-            course_description=str(course.get("description") or ""),
-            history=history,
-            language=language,
-        )
-    except TypeError:
-        response = chat_response(
-            req.message,
-            settings,
-            req.k,
-            course_id,
-            editable_instructions=editable,
-            language=language,
-        )
+        try:
+            response = chat_response(
+                req.message,
+                settings,
+                req.k,
+                course_id,
+                editable_instructions=editable,
+                course_title=str(course.get("title") or ""),
+                course_description=str(course.get("description") or ""),
+                history=history,
+                language=language,
+            )
+        except TypeError:
+            response = chat_response(
+                req.message,
+                settings,
+                req.k,
+                course_id,
+                editable_instructions=editable,
+                language=language,
+            )
+    except httpx.HTTPError as exc:
+        raise _llm_http_error(exc, language) from exc
     response["course_id"] = course_id
     with get_connection(settings) as conn:
         try:

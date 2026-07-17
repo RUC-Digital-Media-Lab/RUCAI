@@ -152,3 +152,47 @@ def test_save_list_delete_exercise(client: TestClient, auth_headers, monkeypatch
 
     resp = client.delete("/exercises/1", headers=auth_headers)
     assert resp.status_code == 404
+
+
+def test_generate_maps_llm_timeout_to_504(client: TestClient, auth_headers, monkeypatch):
+    import httpx
+
+    monkeypatch.setattr(main, "get_active_course", lambda conn, username: _course())
+    monkeypatch.setattr(
+        exercises_module, "gather_exercise_context", lambda settings, course_id, filenames, topic: []
+    )
+
+    def timeout_generate(prompt, settings):
+        raise httpx.ReadTimeout("timed out")
+
+    monkeypatch.setattr(exercises_module, "generate_answer", timeout_generate)
+
+    resp = client.post(
+        "/exercises/generate",
+        json={"exercise_type": "quiz", "ui_language": "da"},
+        headers=auth_headers,
+    )
+    assert resp.status_code == 504
+    assert "svarede ikke i tide" in resp.json()["detail"]
+
+
+def test_generate_maps_llm_connect_error_to_502(client: TestClient, auth_headers, monkeypatch):
+    import httpx
+
+    monkeypatch.setattr(main, "get_active_course", lambda conn, username: _course())
+    monkeypatch.setattr(
+        exercises_module, "gather_exercise_context", lambda settings, course_id, filenames, topic: []
+    )
+
+    def broken_generate(prompt, settings):
+        raise httpx.ConnectError("refused")
+
+    monkeypatch.setattr(exercises_module, "generate_answer", broken_generate)
+
+    resp = client.post(
+        "/exercises/generate",
+        json={"exercise_type": "quiz", "ui_language": "en"},
+        headers=auth_headers,
+    )
+    assert resp.status_code == 502
+    assert "Could not reach" in resp.json()["detail"]
