@@ -7,8 +7,33 @@ from app.course_import import (
     CourseImportError,
     _parse_llm_json,
     html_to_text,
+    parse_structured_fields,
     validate_import_url,
 )
+
+
+def _row(label: str, value: str) -> str:
+    return f'<tr><td>{label}</td><td><div class="classtext">{value}</div></td></tr>'
+
+
+STRUCTURED_EN = "<table>" + "".join([
+    _row("Title", "<p>Elective course: Political Communication in a Hybrid Media System</p>"),
+    _row("Semester", "E2025"),
+    _row("Teaching language", "English"),
+    _row("ECTS", "10"),
+    _row("Overall objective", "<p>The purpose of the course is to explore political communication.</p>"),
+    _row("Detailed description of content", "<p>Digital media changed politics.</p><p>The course introduces theory.</p>"),
+    _row("Overall learning outcomes", "<p>Acquire in-depth knowledge.</p>"),
+]) + "</table>"
+
+STRUCTURED_DA = "<table>" + "".join([
+    _row("Titel", "Journalistisk innovation"),
+    _row("Semester", "E2025"),
+    _row("Undervisningssprog", "Dansk"),
+    _row("ECTS", "15"),
+    _row("Overordnet form&aring;l", "<p>Projektet kobler praktik og teori.</p>"),
+    _row("Uddybende beskrivelse", "<p>Kurset giver kompetencer i innovation.</p>"),
+]) + "</table>"
 
 
 def test_validate_url_allows_study_ruc():
@@ -53,6 +78,76 @@ def test_parse_llm_json_handles_surrounding_prose():
 def test_parse_llm_json_rejects_garbage():
     with pytest.raises(CourseImportError):
         _parse_llm_json("no json here")
+
+
+def test_parse_structured_fields_en():
+    fields = parse_structured_fields(STRUCTURED_EN)
+    assert fields["title"].startswith("Elective course: Political")
+    assert fields["language"] == "English"
+    assert "Digital media changed politics." in fields["description"]
+
+
+def test_structured_extract_en_strips_prefix_and_detects_language():
+    data = course_import._structured_extract(STRUCTURED_EN)
+    assert data["title"] == "Political Communication in a Hybrid Media System"
+    assert data["language"] == "en"
+    assert "explore political communication" in data["description"]
+    assert "Learning outcomes:" in data["description"]
+    assert "E2025 · 10 ECTS" in data["description"]
+
+
+def test_structured_extract_da():
+    data = course_import._structured_extract(STRUCTURED_DA)
+    assert data["title"] == "Journalistisk innovation"
+    assert data["language"] == "da"
+    assert "Projektet kobler praktik og teori." in data["description"]
+
+
+def test_structured_extract_returns_none_without_table():
+    assert course_import._structured_extract("<html><p>No table here</p></html>") is None
+
+
+def test_import_uses_structured_path_without_llm(client: TestClient, auth_headers, monkeypatch):
+    monkeypatch.setattr(course_import, "fetch_course_page", lambda url: STRUCTURED_EN)
+
+    def _fail(prompt, settings):  # pragma: no cover - must not be called
+        raise AssertionError("LLM should not be called when structured parsing succeeds")
+
+    monkeypatch.setattr(course_import, "generate_answer", _fail)
+
+    resp = client.post(
+        "/course/import",
+        json={"url": "https://study.ruc.dk/class/view/37314"},
+        headers=auth_headers,
+    )
+    assert resp.status_code == 200
+    course = resp.json()["course"]
+    assert course["method"] == "structured"
+    assert course["title"] == "Political Communication in a Hybrid Media System"
+    assert course["language"] == "en"
+
+
+def test_import_falls_back_to_llm_without_table(client: TestClient, auth_headers, monkeypatch):
+    monkeypatch.setattr(
+        course_import,
+        "fetch_course_page",
+        lambda url: "<h1>Kursus i AI</h1><p>Dette kursus handler om kunstig intelligens i undervisningen.</p>",
+    )
+    monkeypatch.setattr(
+        course_import,
+        "generate_answer",
+        lambda prompt, settings: '{"title": "Kursus i AI", "description": "Om AI.", "language": "da"}',
+    )
+
+    resp = client.post(
+        "/course/import",
+        json={"url": "https://study.ruc.dk/class/view/999"},
+        headers=auth_headers,
+    )
+    assert resp.status_code == 200
+    course = resp.json()["course"]
+    assert course["method"] == "llm"
+    assert course["title"] == "Kursus i AI"
 
 
 def test_import_endpoint_requires_auth(client: TestClient):

@@ -102,13 +102,92 @@ def _parse_llm_json(raw: str) -> dict:
     return data
 
 
-def import_course_from_url(url: str, settings: Settings) -> dict:
-    safe_url = validate_import_url(url)
-    html = fetch_course_page(safe_url)
-    page_text = html_to_text(html)
-    if len(page_text) < 40:
-        raise CourseImportError("The page did not contain readable course text.")
+# study.ruc.dk renders course pages as a two-column table:
+#   <tr><td>LABEL</td><td><div class="classtext">VALUE</div></td></tr>
+# with fixed Danish/English label pairs. Structured parsing is therefore the
+# primary extraction path (instant, deterministic, language always correct);
+# the LLM is only a fallback in case the portal's markup changes.
 
+_ROW_RE = re.compile(
+    r"<tr>\s*<td>\s*(.*?)\s*</td>\s*<td>\s*<div class=\"classtext\">(.*?)</div>",
+    re.S,
+)
+
+# Known label pairs (lowercased): field name -> {da label, en label}
+_FIELD_LABELS = {
+    "title": {"titel", "title"},
+    "translated_title": {"oversat titel", "translated title"},
+    "semester": {"semester"},
+    "ects": {"ects"},
+    "language": {"undervisningssprog", "teaching language"},
+    "objective": {"overordnet formål", "overall objective"},
+    "description": {"uddybende beskrivelse", "detailed description of content"},
+    "learning_outcomes": {"læringsmål", "overall learning outcomes"},
+}
+
+# Activity-type prefixes the portal prepends to titles, e.g.
+# "Elective course: Political Communication ...".
+_TITLE_PREFIX_RE = re.compile(
+    r"^(elective course|mandatory course|course|project|projekt|valgfag|valgkursus|obligatorisk kursus)\s*:\s*",
+    re.I,
+)
+
+
+def _clean_cell(raw_html: str) -> str:
+    # Keep paragraph boundaries readable before stripping tags.
+    text = re.sub(r"</p>\s*<p>", "\n", raw_html)
+    text = re.sub(r"<br\s*/?>", "\n", text)
+    text = re.sub(r"<[^>]+>", " ", text)
+    text = unescape(text)
+    text = re.sub(r"[ \t]+", " ", text)
+    text = re.sub(r"\s*\n\s*", "\n", text)
+    return text.strip()
+
+
+def parse_structured_fields(html: str) -> dict[str, str]:
+    fields: dict[str, str] = {}
+    for label_html, value_html in _ROW_RE.findall(html):
+        label = _clean_cell(label_html).lower()
+        value = _clean_cell(value_html)
+        if not value:
+            continue
+        for field, names in _FIELD_LABELS.items():
+            if label in names and field not in fields:
+                fields[field] = value
+    return fields
+
+
+def _structured_extract(html: str) -> dict | None:
+    fields = parse_structured_fields(html)
+    title = _TITLE_PREFIX_RE.sub("", fields.get("title", "")).strip()
+    if not title:
+        return None
+
+    lang_raw = fields.get("language", "").lower()
+    if "english" in lang_raw or "engelsk" in lang_raw:
+        language = "en"
+    elif "dansk" in lang_raw or "danish" in lang_raw:
+        language = "da"
+    else:
+        language = "da"
+
+    # Compose the course background from the substantive prose fields.
+    parts = [fields.get("objective", ""), fields.get("description", "")]
+    outcomes = fields.get("learning_outcomes", "")
+    if outcomes:
+        heading = "Læringsmål:" if language == "da" else "Learning outcomes:"
+        parts.append(f"{heading}\n{outcomes}")
+    meta_bits = [b for b in (fields.get("semester"), f"{fields['ects']} ECTS" if fields.get("ects") else None) if b]
+    if meta_bits:
+        parts.append(" · ".join(meta_bits))
+    description = "\n\n".join(p for p in parts if p).strip()
+    if not description:
+        return None
+
+    return {"title": title, "description": description, "language": language}
+
+
+def _llm_extract(page_text: str, settings: Settings) -> dict:
     prompt = _build_extraction_prompt(page_text)
     raw = generate_answer(prompt, settings)
     data = _parse_llm_json(raw)
@@ -120,10 +199,21 @@ def import_course_from_url(url: str, settings: Settings) -> dict:
         language = "da"
     if not title:
         raise CourseImportError("Could not determine a course title from the page.")
+    return {"title": title, "description": description, "language": language}
 
-    return {
-        "title": title,
-        "description": description,
-        "language": language,
-        "source_url": safe_url,
-    }
+
+def import_course_from_url(url: str, settings: Settings) -> dict:
+    safe_url = validate_import_url(url)
+    html = fetch_course_page(safe_url)
+
+    extracted = _structured_extract(html)
+    method = "structured"
+    if extracted is None:
+        # Portal markup changed or page is atypical: fall back to the LLM.
+        page_text = html_to_text(html)
+        if len(page_text) < 40:
+            raise CourseImportError("The page did not contain readable course text.")
+        extracted = _llm_extract(page_text, settings)
+        method = "llm"
+
+    return {**extracted, "source_url": safe_url, "method": method}
