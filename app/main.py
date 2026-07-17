@@ -39,6 +39,7 @@ from .chat import (
 )
 from .config import ensure_data_dirs, load_settings
 from .course_import import CourseImportError, import_course_from_url
+from .exercises import EXERCISE_TYPES, generate_exercise
 from .db import (
     course_belongs_to_owner,
     copy_course_chunks_to_instance,
@@ -46,7 +47,10 @@ from .db import (
     create_ingest_job,
     create_or_activate_course,
     count_active_instances_for_course,
+    create_exercise,
     delete_course,
+    delete_exercise,
+    list_exercises_for_course,
     delete_chat_messages_for_course,
     delete_document,
     delete_bot_instance,
@@ -157,6 +161,24 @@ class CourseLockRequest(BaseModel):
 
 class CourseImportRequest(BaseModel):
     url: str = Field(min_length=1, max_length=500)
+
+
+class ExerciseGenerateRequest(BaseModel):
+    exercise_type: str = Field(default="group_exercise", max_length=40)
+    topic: str = Field(default="", max_length=500)
+    filenames: List[str] = Field(default_factory=list)
+    work_format: Literal["groups", "individual", "plenary"] = "groups"
+    duration_minutes: int = Field(default=30, ge=5, le=240)
+    level: Literal["intro", "advanced"] = "intro"
+    extra_wishes: str = Field(default="", max_length=2000)
+    ui_language: Literal["da", "en"] = "da"
+
+
+class ExerciseSaveRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    exercise_type: str = Field(default="group_exercise", max_length=40)
+    content: str = Field(min_length=1)
+    params: Optional[dict] = None
 
 
 class ChatRequest(BaseModel):
@@ -709,6 +731,73 @@ def import_course(req: CourseImportRequest, username: str = Depends(require_auth
     except CourseImportError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     return {"course": extracted}
+
+
+@app.post("/exercises/generate")
+def generate_exercise_draft(
+    req: ExerciseGenerateRequest, username: str = Depends(require_auth)
+) -> dict[str, object]:
+    settings = load_settings()
+    course = _active_course_for_request(username)
+    exercise_type = req.exercise_type if req.exercise_type in EXERCISE_TYPES else "group_exercise"
+    result = generate_exercise(
+        settings,
+        course_id=int(course["id"]),
+        course_title=str(course.get("title") or ""),
+        exercise_type=exercise_type,
+        topic=req.topic,
+        filenames=[f for f in req.filenames if f.strip()][:20],
+        work_format=req.work_format,
+        duration_minutes=req.duration_minutes,
+        level=req.level,
+        extra_wishes=req.extra_wishes,
+        language=req.ui_language,
+    )
+    return {
+        "exercise_type": exercise_type,
+        "content": result["content"],
+        "context_filenames": result["context_filenames"],
+        "context_count": result["context_count"],
+    }
+
+
+@app.post("/exercises")
+def save_exercise(req: ExerciseSaveRequest, username: str = Depends(require_auth)) -> dict[str, object]:
+    settings = load_settings()
+    course = _active_course_for_request(username)
+    exercise_type = req.exercise_type if req.exercise_type in EXERCISE_TYPES else "group_exercise"
+    with get_connection(settings) as conn:
+        item = create_exercise(
+            conn,
+            int(course["id"]),
+            req.title.strip(),
+            exercise_type,
+            req.params,
+            req.content,
+        )
+        conn.commit()
+    return {"exercise": item}
+
+
+@app.get("/exercises")
+def read_exercises(username: str = Depends(require_auth)) -> dict[str, object]:
+    settings = load_settings()
+    course = _active_course_for_request(username)
+    with get_connection(settings) as conn:
+        items = list_exercises_for_course(conn, int(course["id"]))
+    return {"course_id": int(course["id"]), "exercises": items}
+
+
+@app.delete("/exercises/{exercise_id}")
+def remove_exercise(exercise_id: int, username: str = Depends(require_auth)) -> dict[str, object]:
+    settings = load_settings()
+    course = _active_course_for_request(username)
+    with get_connection(settings) as conn:
+        deleted = delete_exercise(conn, int(course["id"]), exercise_id)
+        if not deleted:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Exercise not found.")
+        conn.commit()
+    return {"ok": True, "exercise_id": exercise_id}
 
 
 @app.put("/course/active/{course_id}")

@@ -424,13 +424,16 @@
       </section>
 
       <section class="card">
-        <h3 id="promptTitle">Kursusprompt
+        <details id="advancedPromptDetails">
+        <summary style="cursor:pointer;">
+        <h3 id="promptTitle" style="display:inline;">Avanceret: Kursusprompt
           <span class="tip-wrap">
             <span id="promptTipIcon" class="tip-icon" tabindex="0" aria-label="Tips til prompt-teknik">I</span>
             <span id="promptTipText" class="tip-text">God prompt-teknik: Vær konkret om målgruppe, læringsmål, ønsket svarformat og længde. Bed om kildehenvisninger, og sig tydeligt hvad modellen skal gøre ved usikkerhed.</span>
           </span>
         </h3>
-        <div id="promptSub" class="small">Du kan redigere undervisningsinstruktionen. Nogle grundregler er faste for at sikre kildebaserede og ansvarlige svar.</div>
+        </summary>
+        <div id="promptSub" class="small">Prompten sammensættes automatisk af kursusinfo og faste grundregler. De fleste behøver ikke at ændre den – men du kan finjustere undervisningsinstruktionen her.</div>
         <div class="row">
           <textarea id="promptEditable" placeholder="Redigerbar kursusinstruktion"></textarea>
         </div>
@@ -455,6 +458,7 @@
           <pre id="promptStudentPreview"></pre>
         </details>
         <div id="promptState" class="small"></div>
+        </details>
       </section>
 
       <section class="split-two">
@@ -476,6 +480,53 @@
           <div id="docsState" class="small"></div>
           <div id="docsList" class="stack"></div>
         </section>
+      </section>
+
+      <section class="card">
+        <h3 id="workshopTitle">Øvelsesværksted</h3>
+        <div class="small" id="workshopSub">Design en øvelse til en undervisningsgang med afsæt i dit pensum. Vælg rammerne, så skriver AI et udkast, du kan redigere og gemme.</div>
+        <div class="row">
+          <label id="exTypeLabel" for="exTypeSelect" class="small">Øvelsestype</label>
+          <select id="exTypeSelect" style="max-width:260px;">
+            <option value="group_exercise" id="exTypeGroup" selected>Gruppeøvelse</option>
+            <option value="discussion_questions" id="exTypeDiscussion">Diskussionsspørgsmål</option>
+            <option value="quiz" id="exTypeQuiz">Quiz med svarnøgle</option>
+            <option value="case" id="exTypeCase">Case-øvelse</option>
+          </select>
+          <label id="exFormatLabel" for="exFormatSelect" class="small">Arbejdsform</label>
+          <select id="exFormatSelect" style="max-width:180px;">
+            <option value="groups" id="exFormatGroups" selected>Grupper</option>
+            <option value="individual" id="exFormatIndividual">Individuelt</option>
+            <option value="plenary" id="exFormatPlenary">Plenum</option>
+          </select>
+          <label id="exDurationLabel" for="exDuration" class="small">Varighed (min)</label>
+          <input id="exDuration" type="number" min="5" max="240" value="30" style="max-width:110px;flex:0 0 auto;" />
+          <label id="exLevelLabel" for="exLevelSelect" class="small">Niveau</label>
+          <select id="exLevelSelect" style="max-width:180px;">
+            <option value="intro" id="exLevelIntro" selected>Introducerende</option>
+            <option value="advanced" id="exLevelAdvanced">Øvet</option>
+          </select>
+        </div>
+        <div class="row">
+          <input id="exTopic" type="text" placeholder="Emne eller fokus (fx 'framing i politisk kommunikation')" />
+        </div>
+        <div class="small" id="exDocsLabel">Byg på disse tekster (vælg mindst én, eller lad alle stå fravalgt for hele pensum):</div>
+        <div id="exDocsList" class="stack"></div>
+        <div class="row">
+          <textarea id="exWishes" placeholder="Særlige ønsker (valgfrit) – fx 'inddrag et aktuelt dansk eksempel'" style="min-height:70px;"></textarea>
+        </div>
+        <div class="row">
+          <button id="exGenerateBtn" class="primary">Generér udkast</button>
+        </div>
+        <div id="exState" class="small"></div>
+        <div id="exDraft" class="answer"></div>
+        <div id="exSaveRow" class="row hidden">
+          <input id="exSaveTitle" type="text" placeholder="Titel til øvelsen (fx 'Uge 46: Framing-øvelse')" />
+          <button id="exSaveBtn" class="primary">Gem øvelse</button>
+        </div>
+        <div class="small"><strong id="savedExercisesTitle">Gemte øvelser</strong></div>
+        <div id="exSavedState" class="small"></div>
+        <div id="exSavedList" class="stack"></div>
       </section>
 
       </div>
@@ -679,12 +730,43 @@
           importing: "Henter og læser kursussiden…",
           importFilled: "Kursusinfo hentet. Tjek og ret titel og beskrivelse, og klik derefter \"Placer kursusbeskrivelse og titel i systemprompt\".",
           importNeedsUrl: "Indsæt et study.ruc.dk-link først.",
+          workshopTitle: "Øvelsesværksted",
+          workshopSub: "Design en øvelse til en undervisningsgang med afsæt i dit pensum. Vælg rammerne, så skriver AI et udkast, du kan redigere og gemme.",
+          exTypeLabel: "Øvelsestype",
+          exTypeGroup: "Gruppeøvelse",
+          exTypeDiscussion: "Diskussionsspørgsmål",
+          exTypeQuiz: "Quiz med svarnøgle",
+          exTypeCase: "Case-øvelse",
+          exFormatLabel: "Arbejdsform",
+          exFormatGroups: "Grupper",
+          exFormatIndividual: "Individuelt",
+          exFormatPlenary: "Plenum",
+          exDurationLabel: "Varighed (min)",
+          exLevelLabel: "Niveau",
+          exLevelIntro: "Introducerende",
+          exLevelAdvanced: "Øvet",
+          exTopicPlaceholder: "Emne eller fokus (fx 'framing i politisk kommunikation')",
+          exDocsLabel: "Byg på disse tekster (vælg mindst én, eller lad alle stå fravalgt for hele pensum):",
+          exWishesPlaceholder: "Særlige ønsker (valgfrit) – fx 'inddrag et aktuelt dansk eksempel'",
+          exGenerateBtn: "Generér udkast",
+          exGenerating: "Skriver udkast med afsæt i pensum",
+          exDraftReady: "Udkast klar – redigér frit, og gem når du er tilfreds.",
+          exGroundedIn: "Bygget på:",
+          exSaveTitlePlaceholder: "Titel til øvelsen (fx 'Uge 46: Framing-øvelse')",
+          exSaveBtn: "Gem øvelse",
+          exNeedsTitle: "Giv øvelsen en titel, før du gemmer.",
+          exSaved: "Øvelsen er gemt.",
+          savedExercisesTitle: "Gemte øvelser",
+          noSavedExercises: "Ingen gemte øvelser endnu.",
+          copyExerciseBtn: "Kopiér tekst",
+          exCopied: "Øvelsen er kopieret.",
+          exDeleteConfirm: "Slet denne øvelse?",
           courseInfoTitle: "Information om kurset",
           courseTitlePlaceholder: "Kursustitel",
           courseDescPlaceholder: "Kursusbeskrivelse",
           setCourseBtn: "Placer kursusbeskrivelse og titel i systemprompt",
           refreshCourseBtn: "Genindlæs visning",
-          promptTitle: "Kursusprompt",
+          promptTitle: "Avanceret: Kursusprompt",
           promptTipAria: "Tips til prompt-teknik",
           promptTipText: "God prompt-teknik: Vær konkret om målgruppe, læringsmål, ønsket svarformat og længde. Bed om kildehenvisninger, og sig tydeligt hvad modellen skal gøre ved usikkerhed.",
           promptSub: "Du kan redigere undervisningsinstruktionen. Nogle grundregler er faste for at sikre kildebaserede og ansvarlige svar.",
@@ -785,12 +867,43 @@
           importing: "Fetching and reading the course page…",
           importFilled: "Course info fetched. Review and edit the title and description, then click \"Place course description and title in system prompt\".",
           importNeedsUrl: "Paste a study.ruc.dk link first.",
+          workshopTitle: "Exercise workshop",
+          workshopSub: "Design an exercise for a class session grounded in your readings. Set the frame and AI drafts an exercise you can edit and save.",
+          exTypeLabel: "Exercise type",
+          exTypeGroup: "Group exercise",
+          exTypeDiscussion: "Discussion questions",
+          exTypeQuiz: "Quiz with answer key",
+          exTypeCase: "Case exercise",
+          exFormatLabel: "Work format",
+          exFormatGroups: "Groups",
+          exFormatIndividual: "Individual",
+          exFormatPlenary: "Plenary",
+          exDurationLabel: "Duration (min)",
+          exLevelLabel: "Level",
+          exLevelIntro: "Introductory",
+          exLevelAdvanced: "Advanced",
+          exTopicPlaceholder: "Topic or focus (e.g. 'framing in political communication')",
+          exDocsLabel: "Build on these texts (pick at least one, or leave all unchecked to use the whole curriculum):",
+          exWishesPlaceholder: "Special wishes (optional) – e.g. 'include a current example'",
+          exGenerateBtn: "Generate draft",
+          exGenerating: "Drafting from your readings",
+          exDraftReady: "Draft ready – edit freely and save when satisfied.",
+          exGroundedIn: "Grounded in:",
+          exSaveTitlePlaceholder: "Exercise title (e.g. 'Week 46: Framing exercise')",
+          exSaveBtn: "Save exercise",
+          exNeedsTitle: "Give the exercise a title before saving.",
+          exSaved: "Exercise saved.",
+          savedExercisesTitle: "Saved exercises",
+          noSavedExercises: "No saved exercises yet.",
+          copyExerciseBtn: "Copy text",
+          exCopied: "Exercise copied.",
+          exDeleteConfirm: "Delete this exercise?",
           courseInfoTitle: "Course information",
           courseTitlePlaceholder: "Course title",
           courseDescPlaceholder: "Course description",
           setCourseBtn: "Place course description and title in system prompt",
           refreshCourseBtn: "Refresh view",
-          promptTitle: "Course prompt",
+          promptTitle: "Advanced: Course prompt",
           promptTipAria: "Prompt writing tips",
           promptTipText: "Good prompt practice: be specific about audience, learning goals, response format, and length. Ask for citations and tell the model how to handle uncertainty.",
           promptSub: "You can edit the instructional prompt. Core safety rules are fixed to ensure grounded responses.",
@@ -894,6 +1007,25 @@
           ["refreshCourseBtn", "refreshCourseBtn"],
           ["importHint", "importHint"],
           ["importCourseBtn", "importBtn"],
+          ["workshopTitle", "workshopTitle"],
+          ["workshopSub", "workshopSub"],
+          ["exTypeLabel", "exTypeLabel"],
+          ["exTypeGroup", "exTypeGroup"],
+          ["exTypeDiscussion", "exTypeDiscussion"],
+          ["exTypeQuiz", "exTypeQuiz"],
+          ["exTypeCase", "exTypeCase"],
+          ["exFormatLabel", "exFormatLabel"],
+          ["exFormatGroups", "exFormatGroups"],
+          ["exFormatIndividual", "exFormatIndividual"],
+          ["exFormatPlenary", "exFormatPlenary"],
+          ["exDurationLabel", "exDurationLabel"],
+          ["exLevelLabel", "exLevelLabel"],
+          ["exLevelIntro", "exLevelIntro"],
+          ["exLevelAdvanced", "exLevelAdvanced"],
+          ["exDocsLabel", "exDocsLabel"],
+          ["exGenerateBtn", "exGenerateBtn"],
+          ["exSaveBtn", "exSaveBtn"],
+          ["savedExercisesTitle", "savedExercisesTitle"],
           ["promptTitle", "promptTitle"],
           ["promptSub", "promptSub"],
           ["savePromptBtn", "savePromptBtn"],
@@ -950,6 +1082,12 @@
         if (passwordEl) passwordEl.placeholder = t("passwordPlaceholder");
         const impUrl = document.getElementById("importUrl");
         if (impUrl) impUrl.placeholder = t("importUrlPlaceholder");
+        const exTopicEl = document.getElementById("exTopic");
+        if (exTopicEl) exTopicEl.placeholder = t("exTopicPlaceholder");
+        const exWishesEl = document.getElementById("exWishes");
+        if (exWishesEl) exWishesEl.placeholder = t("exWishesPlaceholder");
+        const exSaveTitleEl = document.getElementById("exSaveTitle");
+        if (exSaveTitleEl) exSaveTitleEl.placeholder = t("exSaveTitlePlaceholder");
         const cTitle = document.getElementById("courseTitle");
         if (cTitle) cTitle.placeholder = t("courseTitlePlaceholder");
         const cDesc = document.getElementById("courseDesc");
@@ -1392,6 +1530,7 @@
           await refreshDocuments();
           await refreshChatHistory();
           await refreshInstances();
+          await refreshSavedExercises();
           await refreshLiveSystemPromptPreview();
           applyI18n();
           showView("course");
@@ -1577,10 +1716,22 @@
         }
       }
 
+      function renderExerciseDocChoices(items) {
+        const list = document.getElementById("exDocsList");
+        if (!list) return;
+        list.innerHTML = items.map((d) => `
+          <label class="small" style="display:flex;align-items:center;gap:8px;margin-top:2px;">
+            <input type="checkbox" class="ex-doc-check" value="${escapeHtml(d.filename)}" />
+            <span>${escapeHtml(cleanDisplayFilename(d.filename))}</span>
+          </label>
+        `).join("");
+      }
+
       async function refreshDocuments() {
         try {
           const data = await api("/documents");
           const items = data.documents || [];
+          renderExerciseDocChoices(items);
           docsState.innerHTML = `<span class="ok">${items.length} dokument(er)</span>`;
           docsList.innerHTML = items.map((d) => `
             <div class="small">
@@ -1635,6 +1786,123 @@
 
       document.getElementById("docFile").addEventListener("change", renderScanModeSelectors);
 
+      const exStateEl = document.getElementById("exState");
+      const exDraftEl = document.getElementById("exDraft");
+      const exSaveRowEl = document.getElementById("exSaveRow");
+      const exSavedStateEl = document.getElementById("exSavedState");
+      const exSavedListEl = document.getElementById("exSavedList");
+      let exDraftText = "";
+      let exDraftType = "group_exercise";
+
+      async function refreshSavedExercises() {
+        try {
+          const data = await api("/exercises");
+          const items = data.exercises || [];
+          exSavedStateEl.innerHTML = items.length ? "" : `<span>${escapeHtml(t("noSavedExercises"))}</span>`;
+          exSavedListEl.innerHTML = items.map((e) => `
+            <details class="small" style="border:1px solid var(--border);border-radius:10px;padding:8px;">
+              <summary style="cursor:pointer;"><strong>${escapeHtml(e.title)}</strong> <span class="mono">${escapeHtml(e.exercise_type)}</span></summary>
+              <div class="answer">${markdownToHtml(e.content || "")}</div>
+              <div class="row">
+                <button data-action="copy-exercise" data-id="${e.id}">${escapeHtml(t("copyExerciseBtn"))}</button>
+                <button data-action="delete-exercise" data-id="${e.id}" class="warn">${escapeHtml(t("deleteBtn"))}</button>
+              </div>
+            </details>
+          `).join("");
+          exSavedListEl.dataset.items = JSON.stringify(Object.fromEntries(items.map((e) => [String(e.id), e.content || ""])));
+        } catch (err) {
+          if (!isNoCourseError(err.message)) {
+            exSavedStateEl.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
+          } else {
+            exSavedStateEl.innerHTML = "";
+            exSavedListEl.innerHTML = "";
+          }
+        }
+      }
+
+      document.getElementById("exGenerateBtn").addEventListener("click", async () => {
+        const btn = document.getElementById("exGenerateBtn");
+        const chosenDocs = Array.from(document.querySelectorAll(".ex-doc-check:checked")).map((c) => c.value);
+        const busyTimer = startBusyButton(btn, t("working"));
+        startThinking(exStateEl, t("exGenerating"));
+        exDraftEl.innerHTML = "";
+        exSaveRowEl.classList.add("hidden");
+        try {
+          const payload = {
+            exercise_type: document.getElementById("exTypeSelect").value,
+            topic: document.getElementById("exTopic").value.trim(),
+            filenames: chosenDocs,
+            work_format: document.getElementById("exFormatSelect").value,
+            duration_minutes: Number(document.getElementById("exDuration").value) || 30,
+            level: document.getElementById("exLevelSelect").value,
+            extra_wishes: document.getElementById("exWishes").value.trim(),
+            ui_language: uiLang,
+          };
+          const data = await api("/exercises/generate", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+          stopThinking(exStateEl);
+          exDraftText = data.content || "";
+          exDraftType = data.exercise_type || payload.exercise_type;
+          exDraftEl.innerHTML = markdownToHtml(exDraftText);
+          const grounded = (data.context_filenames || []).map(cleanDisplayFilename).join(", ");
+          exStateEl.innerHTML = `<span class="ok">${escapeHtml(t("exDraftReady"))}${grounded ? " " + escapeHtml(t("exGroundedIn")) + " " + escapeHtml(grounded) : ""}</span>`;
+          exSaveRowEl.classList.remove("hidden");
+        } catch (err) {
+          stopThinking(exStateEl);
+          exStateEl.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
+        } finally {
+          stopBusyButton(btn, busyTimer);
+        }
+      });
+
+      document.getElementById("exSaveBtn").addEventListener("click", async () => {
+        const title = document.getElementById("exSaveTitle").value.trim();
+        if (!title) {
+          exStateEl.innerHTML = `<span class="err">${escapeHtml(t("exNeedsTitle"))}</span>`;
+          return;
+        }
+        if (!exDraftText) return;
+        try {
+          await api("/exercises", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ title, exercise_type: exDraftType, content: exDraftText }),
+          });
+          exStateEl.innerHTML = `<span class="ok">${escapeHtml(t("exSaved"))}</span>`;
+          document.getElementById("exSaveTitle").value = "";
+          await refreshSavedExercises();
+        } catch (err) {
+          exStateEl.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
+        }
+      });
+
+      exSavedListEl.addEventListener("click", async (ev) => {
+        const target = ev.target.closest("[data-action]");
+        if (!target) return;
+        const id = target.getAttribute("data-id");
+        const action = target.getAttribute("data-action");
+        if (action === "delete-exercise") {
+          if (!confirm(t("exDeleteConfirm"))) return;
+          try {
+            await api(`/exercises/${id}`, { method: "DELETE" });
+            await refreshSavedExercises();
+          } catch (err) {
+            exSavedStateEl.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
+          }
+        } else if (action === "copy-exercise") {
+          try {
+            const items = JSON.parse(exSavedListEl.dataset.items || "{}");
+            await copyToClipboard(items[id] || "");
+            exSavedStateEl.innerHTML = `<span class="ok">${escapeHtml(t("exCopied"))}</span>`;
+          } catch (err) {
+            exSavedStateEl.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
+          }
+        }
+      });
+
       document.getElementById("loginBtn").addEventListener("click", async () => {
         try {
           const username = document.getElementById("username").value;
@@ -1654,6 +1922,7 @@
           await refreshDocuments();
           await refreshChatHistory();
           await refreshInstances();
+          await refreshSavedExercises();
           await refreshLiveSystemPromptPreview();
           applyI18n();
           applyLockUI();
@@ -1760,6 +2029,9 @@
         document.getElementById("courseDesc").value = "";
         document.getElementById("importUrl").value = "";
         document.getElementById("importState").innerHTML = "";
+        document.getElementById("exDraft").innerHTML = "";
+        document.getElementById("exState").innerHTML = "";
+        document.getElementById("exSaveRow").classList.add("hidden");
         promptEditableEl.value = "";
         showView("course");
         applyLockUI();
@@ -2095,6 +2367,7 @@
           await refreshDocuments();
           await refreshChatHistory();
           await refreshInstances();
+          await refreshSavedExercises();
           await refreshLiveSystemPromptPreview();
           applyI18n();
           applyLockUI();

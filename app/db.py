@@ -241,6 +241,25 @@ def ensure_schema(settings: Settings) -> None:
             )
             cur.execute(
                 """
+                CREATE TABLE IF NOT EXISTS exercises (
+                    id BIGSERIAL PRIMARY KEY,
+                    course_id BIGINT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+                    title TEXT NOT NULL,
+                    exercise_type TEXT NOT NULL,
+                    params JSONB,
+                    content TEXT NOT NULL,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                );
+                """
+            )
+            cur.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_exercises_course_id
+                ON exercises(course_id);
+                """
+            )
+            cur.execute(
+                """
                 CREATE TABLE IF NOT EXISTS bot_instances (
                     id BIGSERIAL PRIMARY KEY,
                     owner_username TEXT NOT NULL,
@@ -1376,3 +1395,73 @@ def list_bot_instance_documents(conn: psycopg.Connection, instance_id: int) -> l
         )
         rows = cur.fetchall()
     return [{"filename": row[0], "chunk_count": row[1]} for row in rows]
+
+
+def create_exercise(
+    conn: psycopg.Connection,
+    course_id: int,
+    title: str,
+    exercise_type: str,
+    params: Optional[dict[str, Any]],
+    content: str,
+) -> dict[str, Any]:
+    import json as _json
+
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO exercises (course_id, title, exercise_type, params, content)
+            VALUES (%s, %s, %s, %s, %s)
+            RETURNING id, course_id, title, exercise_type, content, created_at;
+            """,
+            (course_id, title, exercise_type, _json.dumps(params or {}), content),
+        )
+        row = cur.fetchone()
+    return {
+        "id": row[0],
+        "course_id": row[1],
+        "title": row[2],
+        "exercise_type": row[3],
+        "content": row[4],
+        "created_at": row[5].isoformat() if isinstance(row[5], datetime) else row[5],
+    }
+
+
+def list_exercises_for_course(conn: psycopg.Connection, course_id: int) -> list[dict[str, Any]]:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT id, course_id, title, exercise_type, content, created_at
+            FROM exercises
+            WHERE course_id = %s
+            ORDER BY created_at DESC;
+            """,
+            (course_id,),
+        )
+        rows = cur.fetchall()
+    return [
+        {
+            "id": row[0],
+            "course_id": row[1],
+            "title": row[2],
+            "exercise_type": row[3],
+            "content": row[4],
+            "created_at": row[5].isoformat() if isinstance(row[5], datetime) else row[5],
+        }
+        for row in rows
+    ]
+
+
+def delete_exercise(conn: psycopg.Connection, course_id: int, exercise_id: int) -> bool:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            DELETE FROM exercises
+            WHERE id = %s
+              AND course_id = %s
+            RETURNING id;
+            """,
+            (exercise_id, course_id),
+        )
+        row = cur.fetchone()
+    return bool(row)
