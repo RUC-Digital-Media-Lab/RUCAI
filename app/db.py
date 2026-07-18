@@ -134,6 +134,18 @@ def ensure_schema(settings: Settings) -> None:
             has_language = cur.fetchone()[0]
             if not has_language:
                 cur.execute("ALTER TABLE documents ADD COLUMN language TEXT;")
+            cur.execute(
+                """
+                SELECT EXISTS (
+                    SELECT 1
+                    FROM information_schema.columns
+                    WHERE table_name = 'documents'
+                      AND column_name = 'display_name'
+                );
+                """
+            )
+            if not cur.fetchone()[0]:
+                cur.execute("ALTER TABLE documents ADD COLUMN display_name TEXT;")
 
             cur.execute(
                 """
@@ -707,7 +719,8 @@ def list_documents_for_course(
             """
             SELECT d.id, d.filename, d.path, d.language, d.created_at,
                    COALESCE(cn.chunk_count, 0) AS chunk_count,
-                   ij.scan_mode
+                   ij.scan_mode,
+                   d.display_name
             FROM documents d
             LEFT JOIN (
                 SELECT document_id, COUNT(*) AS chunk_count
@@ -737,6 +750,7 @@ def list_documents_for_course(
             "created_at": row[4].isoformat() if isinstance(row[4], datetime) else row[4],
             "chunk_count": row[5],
             "scan_mode": row[6] or "digital",
+            "display_name": row[7],
         }
         for row in rows
     ]
@@ -1104,6 +1118,27 @@ def create_bot_instance(
     }
 
 
+def update_document_display_name(
+    conn: psycopg.Connection,
+    course_id: int,
+    document_id: int,
+    display_name: Optional[str],
+) -> bool:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            UPDATE documents
+            SET display_name = %s
+            WHERE id = %s
+              AND course_id = %s
+            RETURNING id;
+            """,
+            (display_name, document_id, course_id),
+        )
+        row = cur.fetchone()
+    return bool(row)
+
+
 def copy_course_chunks_to_instance(
     conn: psycopg.Connection,
     source_course_id: int,
@@ -1125,7 +1160,7 @@ def copy_course_chunks_to_instance(
             SELECT
                 %s,
                 d.id,
-                d.filename,
+                COALESCE(NULLIF(d.display_name, ''), d.filename),
                 c.page_start,
                 c.chunk_index,
                 c.chunk_role,

@@ -78,9 +78,10 @@ from .db import (
     set_bot_instance_status,
     insert_student_chat_message,
     set_course_locked,
+    update_document_display_name,
     upsert_course_prompt,
 )
-from .ingest import process_ingest_job
+from .ingest import detect_scan_mode, process_ingest_job
 from .llm import generate_answer
 from .prompts import (
     DEFAULT_EDITABLE_INSTRUCTIONS,
@@ -202,6 +203,15 @@ class PromptPreviewRequest(BaseModel):
 
 class ReingestRequest(BaseModel):
     scan_mode: str = Field(default="digital")
+
+
+class UploadConfirmRequest(BaseModel):
+    path: str = Field(min_length=1, max_length=1000)
+    scan_mode: str = Field(min_length=1, max_length=40)
+
+
+class DocumentRenameRequest(BaseModel):
+    display_name: str = Field(min_length=1, max_length=200)
 
 
 class InstanceCreateRequest(BaseModel):
@@ -1080,11 +1090,11 @@ def _validate_upload_extension(filename: str) -> None:
 
 def _validate_scan_mode(scan_mode: str) -> str:
     normalized = scan_mode.strip().lower()
-    if normalized in {"digital", "hand_scanned"}:
+    if normalized in {"digital", "hand_scanned", "auto"}:
         return normalized
     raise HTTPException(
         status_code=status.HTTP_400_BAD_REQUEST,
-        detail="scan_mode must be 'digital' or 'hand_scanned'.",
+        detail="scan_mode must be 'digital', 'hand_scanned', or 'auto'.",
     )
 
 
@@ -1321,6 +1331,29 @@ def upload_document(
     for upload in upload_items:
         selected_scan_mode = per_file_mode.get(upload.filename or "", default_scan_mode)
         saved_path = _save_upload(course_id, upload, settings.upload_root)
+
+        detected_mode: Optional[str] = None
+        detection_confidence: Optional[str] = None
+        if selected_scan_mode == "auto":
+            detected_mode, detection_confidence = detect_scan_mode(saved_path)
+            if detection_confidence != "high":
+                # Uncertain: keep the file on disk but let the teacher decide
+                # before ingestion starts.
+                queued.append(
+                    {
+                        "course_id": course_id,
+                        "filename": saved_path.name,
+                        "path": str(saved_path),
+                        "job_id": None,
+                        "scan_mode": detected_mode,
+                        "detected_scan_mode": detected_mode,
+                        "detection_confidence": detection_confidence,
+                        "status": "needs_confirmation",
+                    }
+                )
+                continue
+            selected_scan_mode = detected_mode
+
         with get_connection(settings) as conn:
             job_id = create_ingest_job(
                 conn,
@@ -1337,6 +1370,8 @@ def upload_document(
                 "path": str(saved_path),
                 "job_id": job_id,
                 "scan_mode": selected_scan_mode,
+                "detected_scan_mode": detected_mode,
+                "detection_confidence": detection_confidence,
                 "status": "queued",
             }
         )
@@ -1344,6 +1379,57 @@ def upload_document(
     if len(queued) == 1:
         return queued[0]
     return {"course_id": course_id, "items": queued}
+
+
+@app.post("/upload/confirm")
+def confirm_upload(req: UploadConfirmRequest, username: str = Depends(require_auth)) -> dict[str, object]:
+    settings = load_settings()
+    course = _active_course_for_request(username)
+    _reject_if_course_locked(course)
+    course_id = int(course["id"])
+    if req.scan_mode == "auto":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Choose 'digital' or 'hand_scanned' when confirming.",
+        )
+    scan_mode = _validate_scan_mode(req.scan_mode)
+
+    # The path must be a file we saved for this course during upload.
+    course_dir = (settings.upload_root / f"course-{course_id}").resolve()
+    candidate = Path(req.path).resolve()
+    if not candidate.is_file() or course_dir not in candidate.parents:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Uploaded file not found for this course.")
+
+    with get_connection(settings) as conn:
+        job_id = create_ingest_job(conn, course_id, str(candidate), scan_mode=scan_mode)
+        conn.commit()
+    _start_ingest_thread(settings, job_id, course_id, candidate, scan_mode)
+    return {
+        "course_id": course_id,
+        "filename": candidate.name,
+        "path": str(candidate),
+        "job_id": job_id,
+        "scan_mode": scan_mode,
+        "status": "queued",
+    }
+
+
+@app.put("/documents/{document_id}/name")
+def rename_document(
+    document_id: int,
+    req: DocumentRenameRequest,
+    username: str = Depends(require_auth),
+) -> dict[str, object]:
+    settings = load_settings()
+    course = _active_course_for_request(username)
+    _reject_if_course_locked(course)
+    course_id = int(course["id"])
+    with get_connection(settings) as conn:
+        updated = update_document_display_name(conn, course_id, document_id, req.display_name.strip())
+        if not updated:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
+        conn.commit()
+    return {"ok": True, "document_id": document_id, "display_name": req.display_name.strip()}
 
 
 @app.get("/documents")

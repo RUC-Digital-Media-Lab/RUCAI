@@ -745,6 +745,15 @@
           importing: "Henter og læser kursussiden…",
           importFilled: "Kursusinfo hentet. Tjek og ret titel og beskrivelse, og klik derefter \"Gem kursusinformation\".",
           importNeedsUrl: "Indsæt et study.ruc.dk-link først.",
+          scanAutoNote: "Formatet (digitaliseret/håndscannet) registreres automatisk ved upload.",
+          scanConfirmQuestion: "Er denne fil digitaliseret eller håndscannet?",
+          scanConfirmPrompt: "En eller flere filer kræver din bekræftelse, før de indlæses.",
+          scanGuess: "bedste gæt",
+          scanDigital: "Digitaliseret",
+          scanHand: "Håndscannet",
+          scanAutoTag: "auto-registreret",
+          renameDocBtn: "Omdøb",
+          renamePrompt: "Nyt navn til teksten (vises i kilder, chat og øvelser):",
           workshopTitle: "Øvelsesværksted",
           workshopSub: "Design en øvelse til en undervisningsgang med afsæt i dit pensum. Vælg rammerne, så skriver AI et udkast, du kan redigere og gemme.",
           exTypeLabel: "Øvelsestype",
@@ -891,6 +900,15 @@
           importing: "Fetching and reading the course page…",
           importFilled: "Course info fetched. Review and edit the title and description, then click \"Save course information\".",
           importNeedsUrl: "Paste a study.ruc.dk link first.",
+          scanAutoNote: "The format (digital/hand-scanned) is detected automatically on upload.",
+          scanConfirmQuestion: "Is this file digital or hand-scanned?",
+          scanConfirmPrompt: "One or more files need your confirmation before ingestion.",
+          scanGuess: "best guess",
+          scanDigital: "Digital",
+          scanHand: "Hand-scanned",
+          scanAutoTag: "auto-detected",
+          renameDocBtn: "Rename",
+          renamePrompt: "New name for the text (shown in sources, chat, and exercises):",
           workshopTitle: "Exercise workshop",
           workshopSub: "Design an exercise for a class session grounded in your readings. Set the frame and AI drafts an exercise you can edit and save.",
           exTypeLabel: "Exercise type",
@@ -1758,13 +1776,17 @@
         }
       }
 
+      function docDisplayName(d) {
+        return (d.display_name || "").trim() || cleanDisplayFilename(d.filename);
+      }
+
       function renderExerciseDocChoices(items) {
         const list = document.getElementById("exDocsList");
         if (!list) return;
         list.innerHTML = items.map((d) => `
           <label class="small" style="display:flex;align-items:center;gap:8px;margin-top:2px;">
-            <input type="checkbox" class="ex-doc-check" value="${escapeHtml(d.filename)}" />
-            <span>${escapeHtml(cleanDisplayFilename(d.filename))}</span>
+            <input type="checkbox" class="ex-doc-check" value="${escapeHtml((d.display_name || "").trim() || d.filename)}" />
+            <span>${escapeHtml(docDisplayName(d))}</span>
           </label>
         `).join("");
       }
@@ -1777,9 +1799,11 @@
           docsState.innerHTML = `<span class="ok">${items.length} dokument(er)</span>`;
           docsList.innerHTML = items.map((d) => `
             <div class="small">
-              <strong>${escapeHtml(cleanDisplayFilename(d.filename))}</strong>
+              <strong>${escapeHtml(docDisplayName(d))}</strong>
+              ${d.display_name ? `<span class="mono">(${escapeHtml(cleanDisplayFilename(d.filename))})</span>` : ""}
               <div class="mono">id=${d.id} | tilstand=${escapeHtml(scanModeLabel(d.scan_mode))} | sprog=${escapeHtml(d.language || "ukendt")} | tekstuddrag=${d.chunk_count}</div>
               <div class="row">
+                <button data-action="rename-doc" data-id="${d.id}" data-current="${escapeHtml(docDisplayName(d))}">${escapeHtml(t("renameDocBtn"))}</button>
                 <button data-action="reingest-digital" data-id="${d.id}">Genindlæs digitalt</button>
                 <button data-action="reingest-scanned" data-id="${d.id}">Genindlæs håndscannet</button>
                 <button data-action="delete-doc" data-id="${d.id}" class="warn">Slet</button>
@@ -1807,6 +1831,7 @@
       }
 
       function renderScanModeSelectors() {
+        // Scan mode is auto-detected on upload; just show the chosen files.
         const fileInput = document.getElementById("docFile");
         const files = fileInput.files ? Array.from(fileInput.files) : [];
         if (!files.length) {
@@ -1814,16 +1839,8 @@
           return;
         }
         scanModeList.innerHTML = files
-          .map((f, idx) => `
-            <div class="row">
-              <span class="mono">${escapeHtml(f.name)}</span>
-              <select id="scanMode-${idx}">
-                <option value="digital">Digitaliseret</option>
-                <option value="hand_scanned">Håndscannet</option>
-              </select>
-            </div>
-          `)
-          .join("");
+          .map((f) => `<div class="mono">${escapeHtml(f.name)}</div>`)
+          .join("") + `<div>${escapeHtml(t("scanAutoNote"))}</div>`;
       }
 
       document.getElementById("docFile").addEventListener("change", renderScanModeSelectors);
@@ -2176,6 +2193,53 @@
         }
       });
 
+      function scanModeText(mode) {
+        return mode === "hand_scanned" ? t("scanHand") : t("scanDigital");
+      }
+
+      function renderConfirmations(pending) {
+        if (!pending.length) {
+          scanModeList.innerHTML = "";
+          return;
+        }
+        scanModeList.innerHTML = pending.map((p) => `
+          <div class="view-notice" data-confirm-path="${escapeHtml(p.path)}">
+            <strong>${escapeHtml(cleanDisplayFilename(p.filename))}</strong>: ${escapeHtml(t("scanConfirmQuestion"))}
+            <span class="mono">(${escapeHtml(t("scanGuess"))}: ${escapeHtml(scanModeText(p.detected_scan_mode))})</span>
+            <div class="row">
+              <button data-action="confirm-scan" data-path="${escapeHtml(p.path)}" data-mode="digital" class="primary">${escapeHtml(t("scanDigital"))}</button>
+              <button data-action="confirm-scan" data-path="${escapeHtml(p.path)}" data-mode="hand_scanned">${escapeHtml(t("scanHand"))}</button>
+            </div>
+          </div>
+        `).join("");
+      }
+
+      async function pollIngestJobs(uploads) {
+        for (let round = 0; round < 120; round += 1) {
+          let done = 0;
+          for (const u of uploads) {
+            const job = await checkJob(u.job_id);
+            if (!job) {
+              u.status = "unknown";
+              continue;
+            }
+            const langTag = job.document_language ? ` [sprog: ${job.document_language}]` : "";
+            const chunkTag = job.chunk_count ? ` [chunks: ${job.chunk_count}]` : "";
+            u.status = `${job.status} (${job.progress}%)${langTag}${chunkTag}${job.error ? ` - ${job.error}` : ""}`;
+            if (job.status === "done" || job.status === "failed") done += 1;
+          }
+          ingestState.innerHTML = uploads.map((u) => {
+            const failed = u.status.startsWith("failed");
+            const cls = failed ? "err" : "ok";
+            const autoTag = u.auto ? ` (${escapeHtml(t("scanAutoTag"))}: ${escapeHtml(scanModeText(u.scan_mode))})` : ` (${escapeHtml(scanModeText(u.scan_mode))})`;
+            return `<div><span class="${cls}">${escapeHtml(cleanDisplayFilename(u.filename))}${autoTag}: ${escapeHtml(u.status)}</span> <span class="mono">job ${u.job_id}</span></div>`;
+          }).join("");
+          if (done === uploads.length) break;
+          await new Promise((r) => setTimeout(r, 2000));
+        }
+        await refreshDocuments();
+      }
+
       document.getElementById("uploadBtn").addEventListener("click", async () => {
         const uploadBtn = document.getElementById("uploadBtn");
         const busyTimer = startBusyButton(uploadBtn, "Arbejder");
@@ -2186,44 +2250,49 @@
             return;
           }
           const uploads = [];
+          const pendingConfirm = [];
           const files = Array.from(fileInput.files);
-          for (let idx = 0; idx < files.length; idx += 1) {
-            const f = files[idx];
-            const selectedMode = document.getElementById(`scanMode-${idx}`)?.value || "digital";
+          for (const f of files) {
             const form = new FormData();
             form.append("file", f);
-            form.append("scan_mode", selectedMode);
+            form.append("scan_mode", "auto");
             const data = await api("/upload/document", { method: "POST", body: form });
-            uploads.push({ filename: data.filename, job_id: data.job_id, scan_mode: selectedMode, status: "queued" });
-          }
-          ingestState.innerHTML = `<span class="ok">${uploads.length} fil(er) uploadet. Følger indlæsning...</span>`;
-
-          for (let round = 0; round < 120; round += 1) {
-            let done = 0;
-            for (const u of uploads) {
-              const job = await checkJob(u.job_id);
-              if (!job) {
-                u.status = "unknown";
-                continue;
-              }
-              const langTag = job.document_language ? ` [sprog: ${job.document_language}]` : "";
-              const chunkTag = job.chunk_count ? ` [chunks: ${job.chunk_count}]` : "";
-              u.status = `${job.status} (${job.progress}%)${langTag}${chunkTag}${job.error ? ` - ${job.error}` : ""}`;
-              if (job.status === "done" || job.status === "failed") done += 1;
+            if (data.status === "needs_confirmation") {
+              pendingConfirm.push(data);
+            } else {
+              uploads.push({ filename: data.filename, job_id: data.job_id, scan_mode: data.scan_mode, auto: true, status: "queued" });
             }
-          ingestState.innerHTML = uploads.map((u) => {
-              const failed = u.status.startsWith("failed");
-              const cls = failed ? "err" : "ok";
-              return `<div><span class="${cls}">${escapeHtml(cleanDisplayFilename(u.filename))} (${escapeHtml(u.scan_mode)}): ${escapeHtml(u.status)}</span> <span class="mono">job ${u.job_id}</span></div>`;
-            }).join("");
-            if (done === uploads.length) break;
-            await new Promise((r) => setTimeout(r, 2000));
           }
-          await refreshDocuments();
+          renderConfirmations(pendingConfirm);
+          if (pendingConfirm.length) {
+            ingestState.innerHTML = `<span class="ok">${escapeHtml(t("scanConfirmPrompt"))}</span>`;
+          }
+          if (uploads.length) {
+            await pollIngestJobs(uploads);
+          }
         } catch (err) {
           ingestState.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
         } finally {
           stopBusyButton(uploadBtn, busyTimer);
+        }
+      });
+
+      scanModeList.addEventListener("click", async (ev) => {
+        const button = ev.target.closest("button[data-action='confirm-scan']");
+        if (!button) return;
+        const path = button.getAttribute("data-path");
+        const mode = button.getAttribute("data-mode");
+        try {
+          const data = await api("/upload/confirm", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ path, scan_mode: mode }),
+          });
+          const block = scanModeList.querySelector(`[data-confirm-path="${CSS.escape(path)}"]`);
+          if (block) block.remove();
+          await pollIngestJobs([{ filename: data.filename, job_id: data.job_id, scan_mode: data.scan_mode, auto: false, status: "queued" }]);
+        } catch (err) {
+          ingestState.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
         }
       });
 
@@ -2237,6 +2306,20 @@
         if (!action || !docId) return;
         try {
           let queuedJobId = null;
+          if (action === "rename-doc") {
+            const current = button.getAttribute("data-current") || "";
+            const newName = prompt(t("renamePrompt"), current);
+            if (newName === null) return;
+            const trimmed = newName.trim();
+            if (!trimmed) return;
+            await api(`/documents/${docId}/name`, {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ display_name: trimmed }),
+            });
+            await refreshDocuments();
+            return;
+          }
           if (action === "delete-doc") {
             await api(`/documents/${docId}`, { method: "DELETE" });
           } else if (action === "reingest-digital") {

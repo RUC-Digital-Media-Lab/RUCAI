@@ -55,21 +55,22 @@ def _representative_chunks_for_documents(
                 """
                 SELECT filename, page_start, chunk_index, content
                 FROM (
-                    SELECT d.filename, c.page_start, c.chunk_index, c.content,
+                    SELECT COALESCE(NULLIF(d.display_name, ''), d.filename) AS filename,
+                           c.page_start, c.chunk_index, c.content,
                            ROW_NUMBER() OVER (
                                PARTITION BY c.document_id ORDER BY c.chunk_index
                            ) AS rn
                     FROM chunks c
                     JOIN documents d ON d.id = c.document_id
                     WHERE d.course_id = %s
-                      AND d.filename = ANY(%s)
+                      AND (d.filename = ANY(%s) OR d.display_name = ANY(%s))
                       AND c.chunk_role = 'content'
                       AND length(trim(c.content)) > 0
                 ) ranked
                 WHERE rn <= %s
                 ORDER BY filename, chunk_index;
                 """,
-                (course_id, filenames, max(1, per_doc)),
+                (course_id, filenames, filenames, max(1, per_doc)),
             )
             rows = cur.fetchall()
     return [

@@ -33,6 +33,45 @@ def extract_page_text_pypdf(reader: PdfReader, page_number: int) -> str:
     return page.extract_text() or ""
 
 
+def detect_scan_mode(path: Path) -> tuple[str, str]:
+    """Guess whether a document is digitally produced or hand-scanned.
+
+    Returns (mode, confidence) where mode is 'digital' or 'hand_scanned' and
+    confidence is 'high' or 'low'. Digital PDFs carry an embedded text layer
+    (hundreds of characters per page); hand-scanned PDFs are images with
+    little or no extractable text. The ambiguous middle band (e.g. partially
+    OCR'd scans) is returned with low confidence so the teacher can confirm.
+    """
+    suffix = path.suffix.lower()
+    if suffix == ".docx":
+        return "digital", "high"
+
+    try:
+        reader = PdfReader(str(path))
+        page_count = len(reader.pages)
+        if page_count == 0:
+            return "hand_scanned", "low"
+        sample_pages = min(page_count, 5)
+        char_counts = []
+        for page_number in range(1, sample_pages + 1):
+            try:
+                text = extract_page_text_pypdf(reader, page_number)
+            except Exception:
+                text = ""
+            char_counts.append(len("".join(text.split())))
+        avg_chars = sum(char_counts) / len(char_counts)
+        pages_with_text = sum(1 for c in char_counts if c >= 100)
+    except Exception:
+        # Unreadable with pypdf: treat as a scan, but let the teacher confirm.
+        return "hand_scanned", "low"
+
+    if avg_chars >= 200 and pages_with_text >= max(1, len(char_counts) - 1):
+        return "digital", "high"
+    if avg_chars <= 20:
+        return "hand_scanned", "high"
+    return ("digital" if avg_chars >= 100 else "hand_scanned"), "low"
+
+
 def extract_page_text_docling(
     converter: DocumentConverter, pdf_path: Path, page_number: int
 ) -> str:

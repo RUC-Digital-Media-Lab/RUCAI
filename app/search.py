@@ -32,8 +32,8 @@ def search_chunks(
     if filename_tokens:
         clauses = []
         for token in filename_tokens:
-            clauses.append("LOWER(d.filename) LIKE %s")
-            filename_filter_params.append(f"%{token}%")
+            clauses.append("(LOWER(d.filename) LIKE %s OR LOWER(COALESCE(d.display_name, '')) LIKE %s)")
+            filename_filter_params.extend([f"%{token}%", f"%{token}%"])
         filename_filter_sql = " AND (" + " OR ".join(clauses) + ")"
 
     with get_connection(settings) as conn:
@@ -41,7 +41,7 @@ def search_chunks(
             cur.execute(
                 f"""
                 SELECT
-                    d.filename,
+                    COALESCE(NULLIF(d.display_name, ''), d.filename) AS filename,
                     d.path,
                     c.page_start,
                     c.page_end,
