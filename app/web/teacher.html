@@ -1733,7 +1733,7 @@
           const finalModels = models.length ? models : fallbackModels;
           const modelLabel = (m) => {
             const key = String(m || "").toLowerCase();
-            if (key.includes("gemma4:12b") || key === "gemma4") return uiLang === "en" ? "gemma4:12b (12B, 256,000 context, stronger reasoning)" : "gemma4:12b (12B, 256.000 kontekst, stærkere ræsonnering)";
+            if (key.includes("gemma4:12b") || key === "gemma4") return uiLang === "en" ? "gemma4:12b (12B, 256,000 context)" : "gemma4:12b (12B, 256.000 kontekst)";
             return String(m);
           };
           select.innerHTML = finalModels.map((m) => `<option value="${escapeHtml(String(m))}">${escapeHtml(modelLabel(String(m)))}</option>`).join("");
@@ -1750,7 +1750,7 @@
           const select = document.getElementById("chatModelSelect");
           const fallbackModels = ["gemma4:12b"];
           select.innerHTML = fallbackModels.map((m) => {
-            const label = uiLang === "en" ? "gemma4:12b (12B, 256,000 context, stronger reasoning)" : "gemma4:12b (12B, 256.000 kontekst, stærkere ræsonnering)";
+            const label = uiLang === "en" ? "gemma4:12b (12B, 256,000 context)" : "gemma4:12b (12B, 256.000 kontekst)";
             return `<option value="${escapeHtml(String(m))}">${escapeHtml(label)}</option>`;
           }).join("");
           select.value = "gemma4:12b";

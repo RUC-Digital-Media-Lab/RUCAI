@@ -275,11 +275,18 @@ def _runtime_model_options(settings: object) -> list[str]:
         ).split(",")
     ]
     options = [x for x in configured if x]
-    active_raw = str(getattr(settings, "chat_model", "") or "").strip()
-    active = "gemma4:12b" if active_raw in {"", "gemma3", "gemma3:12b", "mistral-nemo"} else active_raw
+    active = _normalize_chat_model(str(getattr(settings, "chat_model", "") or ""))
     if active and active not in options:
         options.insert(0, active)
     return options
+
+
+def _normalize_chat_model(raw: str) -> str:
+    # Map legacy config aliases to the current default model tag.
+    value = raw.strip()
+    if value in {"", "gemma3", "gemma3:12b", "mistral-nemo"}:
+        return "gemma4:12b"
+    return value
 
 
 def _effective_language(ui_language: Optional[str], answer_language: Optional[str]) -> Literal["da", "en"]:
@@ -348,8 +355,7 @@ def _detect_message_language(message: str) -> Optional[Literal["da", "en"]]:
 def get_runtime_model(username: str = Depends(require_auth)) -> dict[str, object]:
     settings = load_settings()
     options = _runtime_model_options(settings)
-    active_raw = str(settings.chat_model or "").strip()
-    active = "gemma4:12b" if active_raw in {"", "gemma3", "gemma3:12b", "mistral-nemo"} else active_raw
+    active = _normalize_chat_model(str(settings.chat_model or ""))
     return {
         "active_model": active,
         "options": options,
