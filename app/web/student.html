@@ -182,7 +182,7 @@
           loggedIn: "Logget ind.",
           done: "Færdig",
           sourceLabel: "kilder",
-          chunkLabel: "uddrag",
+          chunkLabel: "tekstuddrag",
           working: "Arbejder",
           thinking: "Tænker",
           writeQuestion: "Skriv et spørgsmål.",
@@ -211,7 +211,7 @@
           loggedIn: "Logged in.",
           done: "Done",
           sourceLabel: "sources",
-          chunkLabel: "chunks",
+          chunkLabel: "text excerpts",
           working: "Working",
           thinking: "Thinking",
           writeQuestion: "Enter a question.",
@@ -466,7 +466,7 @@
           studentDocsEl.innerHTML = docs.map((d) => `
             <div class="doc-item">
               <div><strong>${escapeHtml(cleanDisplayFilename(d.filename))}</strong></div>
-              <div class="mono">chunks: ${d.chunk_count}</div>
+              <div class="mono">${escapeHtml(st("chunkLabel"))}: ${d.chunk_count}</div>
             </div>
           `).join("");
         } catch (err) {

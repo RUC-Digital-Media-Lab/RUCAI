@@ -312,6 +312,26 @@
       }
       .field-label .field-help { font-weight: 400; color: var(--muted); }
       .field-label + .row { margin-top: 4px; }
+      .info-tag {
+        display: inline-block;
+        font-size: 11px;
+        font-weight: 700;
+        padding: 1px 8px;
+        border-radius: 999px;
+        margin-left: 6px;
+        vertical-align: middle;
+        white-space: nowrap;
+      }
+      .tag-lang {
+        background: rgba(15, 139, 141, 0.14);
+        color: var(--accent-dark);
+        border: 1px solid rgba(15, 139, 141, 0.35);
+      }
+      .tag-excerpts {
+        background: rgba(255, 127, 17, 0.12);
+        color: #a35410;
+        border: 1px solid rgba(255, 127, 17, 0.35);
+      }
       .workspace-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
       .active-course-chip {
         font-size: 13px; font-weight: 700; color: var(--accent-dark);
@@ -752,6 +772,8 @@
           scanDigital: "Digitaliseret",
           scanHand: "Håndscannet",
           scanAutoTag: "auto-registreret",
+          langTagLabel: "sprog",
+          excerptsTagLabel: "tekstuddrag",
           renameDocBtn: "Omdøb",
           renamePrompt: "Nyt navn til teksten (vises i kilder, chat og øvelser):",
           workshopTitle: "Øvelsesværksted",
@@ -865,7 +887,7 @@
           writeCoursePrompt: "Vælg eller opret et kursus for at redigere course prompt.",
           noMessages: "Ingen beskeder endnu.",
           sourceLabel: "kilder",
-          chunkLabel: "uddrag",
+          chunkLabel: "tekstuddrag",
           roundsLabel: "retrieval_runde(r)",
           done: "Færdig",
           activeModel: "Aktiv model",
@@ -907,6 +929,8 @@
           scanDigital: "Digital",
           scanHand: "Hand-scanned",
           scanAutoTag: "auto-detected",
+          langTagLabel: "language",
+          excerptsTagLabel: "text excerpts",
           renameDocBtn: "Rename",
           renamePrompt: "New name for the text (shown in sources, chat, and exercises):",
           workshopTitle: "Exercise workshop",
@@ -1020,7 +1044,7 @@
           writeCoursePrompt: "Select or create a course to edit the course prompt.",
           noMessages: "No messages yet.",
           sourceLabel: "sources",
-          chunkLabel: "chunks",
+          chunkLabel: "text excerpts",
           roundsLabel: "retrieval_round(s)",
           done: "Done",
           activeModel: "Active model",
@@ -1801,7 +1825,7 @@
             <div class="small">
               <strong>${escapeHtml(docDisplayName(d))}</strong>
               ${d.display_name ? `<span class="mono">(${escapeHtml(cleanDisplayFilename(d.filename))})</span>` : ""}
-              <div class="mono">id=${d.id} | tilstand=${escapeHtml(scanModeLabel(d.scan_mode))} | sprog=${escapeHtml(d.language || "ukendt")} | tekstuddrag=${d.chunk_count}</div>
+              <div class="mono">id=${d.id} | tilstand=${escapeHtml(scanModeLabel(d.scan_mode))}${infoBadges(d.language, d.chunk_count)}</div>
               <div class="row">
                 <button data-action="rename-doc" data-id="${d.id}" data-current="${escapeHtml(docDisplayName(d))}">${escapeHtml(t("renameDocBtn"))}</button>
                 <button data-action="reingest-digital" data-id="${d.id}">Genindlæs digitalt</button>
@@ -2197,6 +2221,16 @@
         return mode === "hand_scanned" ? t("scanHand") : t("scanDigital");
       }
 
+      function infoBadges(language, excerptCount) {
+        const langBadge = language
+          ? `<span class="info-tag tag-lang">${escapeHtml(t("langTagLabel"))}: ${escapeHtml(String(language))}</span>`
+          : "";
+        const exBadge = excerptCount
+          ? `<span class="info-tag tag-excerpts">${escapeHtml(t("excerptsTagLabel"))}: ${escapeHtml(String(excerptCount))}</span>`
+          : "";
+        return langBadge + exBadge;
+      }
+
       function renderConfirmations(pending) {
         if (!pending.length) {
           scanModeList.innerHTML = "";
@@ -2223,16 +2257,17 @@
               u.status = "unknown";
               continue;
             }
-            const langTag = job.document_language ? ` [sprog: ${job.document_language}]` : "";
-            const chunkTag = job.chunk_count ? ` [chunks: ${job.chunk_count}]` : "";
-            u.status = `${job.status} (${job.progress}%)${langTag}${chunkTag}${job.error ? ` - ${job.error}` : ""}`;
+            u.jobState = job.status;
+            u.status = `${job.status} (${job.progress}%)${job.error ? ` - ${job.error}` : ""}`;
+            u.language = job.document_language || "";
+            u.excerpts = job.chunk_count || 0;
             if (job.status === "done" || job.status === "failed") done += 1;
           }
           ingestState.innerHTML = uploads.map((u) => {
-            const failed = u.status.startsWith("failed");
+            const failed = u.jobState === "failed";
             const cls = failed ? "err" : "ok";
             const autoTag = u.auto ? ` (${escapeHtml(t("scanAutoTag"))}: ${escapeHtml(scanModeText(u.scan_mode))})` : ` (${escapeHtml(scanModeText(u.scan_mode))})`;
-            return `<div><span class="${cls}">${escapeHtml(cleanDisplayFilename(u.filename))}${autoTag}: ${escapeHtml(u.status)}</span> <span class="mono">job ${u.job_id}</span></div>`;
+            return `<div><span class="${cls}">${escapeHtml(cleanDisplayFilename(u.filename))}${autoTag}: ${escapeHtml(u.status)}</span>${infoBadges(u.language, u.excerpts)} <span class="mono">job ${u.job_id}</span></div>`;
           }).join("");
           if (done === uploads.length) break;
           await new Promise((r) => setTimeout(r, 2000));
@@ -2342,11 +2377,9 @@
             for (let round = 0; round < 120; round += 1) {
               const job = await checkJob(queuedJobId);
               if (!job) break;
-              const langTag = job.document_language ? ` [sprog: ${job.document_language}]` : "";
-              const chunkTag = job.chunk_count ? ` [chunks: ${job.chunk_count}]` : "";
-              const statusText = `${job.status} (${job.progress}%)${langTag}${chunkTag}${job.error ? ` - ${job.error}` : ""}`;
+              const statusText = `${job.status} (${job.progress}%)${job.error ? ` - ${job.error}` : ""}`;
               const statusClass = job.status === "failed" ? "err" : "ok";
-              docsState.innerHTML = `<span class="${statusClass}">Job ${escapeHtml(String(queuedJobId))}: ${escapeHtml(statusText)}</span>`;
+              docsState.innerHTML = `<span class="${statusClass}">Job ${escapeHtml(String(queuedJobId))}: ${escapeHtml(statusText)}</span>${infoBadges(job.document_language, job.chunk_count)}`;
               if (job.status === "done" || job.status === "failed") break;
               await new Promise((r) => setTimeout(r, 1500));
             }
