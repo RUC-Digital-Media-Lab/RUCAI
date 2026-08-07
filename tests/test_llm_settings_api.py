@@ -1,0 +1,227 @@
+import pytest
+from fastapi.testclient import TestClient
+
+import app.llm as llm
+import app.main as main
+from app.config import Settings
+from app.secrets_store import (
+    SecretsError,
+    decrypt_secret,
+    encrypt_secret,
+    mask_secret,
+    reset_fernet_cache,
+)
+
+
+REAL_KEY = "sk-or-v1-abcdef0123456789abcdef0123456789"
+
+
+@pytest.fixture(autouse=True)
+def _isolated_secret_key(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_ROOT", str(tmp_path))
+    monkeypatch.delenv("RUCAI_SECRET_KEY", raising=False)
+    reset_fernet_cache()
+    yield
+    reset_fernet_cache()
+
+
+def test_encrypt_roundtrip_and_masking():
+    token = encrypt_secret(REAL_KEY)
+    assert token != REAL_KEY
+    assert REAL_KEY not in token
+    assert decrypt_secret(token) == REAL_KEY
+
+    masked = mask_secret(REAL_KEY)
+    assert masked.startswith("sk-or-v")
+    assert masked.endswith(REAL_KEY[-4:])
+    assert REAL_KEY not in masked
+
+
+def test_encrypt_rejects_empty():
+    with pytest.raises(SecretsError):
+        encrypt_secret("")
+
+
+def test_secret_key_file_is_owner_only(tmp_path):
+    encrypt_secret("x")
+    key_file = tmp_path / "secret.key"
+    assert key_file.exists()
+    assert oct(key_file.stat().st_mode)[-3:] == "600"
+
+
+def test_llm_settings_requires_auth(client: TestClient):
+    assert client.get("/settings/llm").status_code == 401
+    assert client.put("/settings/llm", json={"provider": "ollama"}).status_code == 401
+    assert client.post("/settings/llm/test").status_code == 401
+    assert client.delete("/settings/llm/key").status_code == 401
+
+
+def test_get_settings_defaults_to_ollama(client: TestClient, auth_headers, monkeypatch):
+    monkeypatch.setattr(main, "get_llm_settings", lambda conn: None)
+
+    resp = client.get("/settings/llm", headers=auth_headers)
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["provider"] == "ollama"
+    assert body["has_api_key"] is False
+    assert any(m["id"] == "deepseek/deepseek-v4-flash-0731" for m in body["openrouter_models"])
+
+
+def test_save_openrouter_key_encrypts_and_never_returns_it(client: TestClient, auth_headers, monkeypatch):
+    saved = {}
+
+    def fake_upsert(conn, provider, chat_model, updated_by, api_key_encrypted=None, api_key_hint=None, replace_key=False):
+        saved.update(
+            provider=provider,
+            chat_model=chat_model,
+            api_key_encrypted=api_key_encrypted,
+            api_key_hint=api_key_hint,
+            replace_key=replace_key,
+        )
+        return {"provider": provider, "chat_model": chat_model, "api_key_hint": api_key_hint}
+
+    monkeypatch.setattr(main, "get_llm_settings", lambda conn: None)
+    monkeypatch.setattr(main, "upsert_llm_settings", fake_upsert)
+
+    resp = client.put(
+        "/settings/llm",
+        json={"provider": "openrouter", "chat_model": "deepseek/deepseek-v4-flash-0731", "api_key": REAL_KEY},
+        headers=auth_headers,
+    )
+    assert resp.status_code == 200
+
+    # Stored ciphertext must not contain the raw key, and the response must not leak it.
+    assert saved["replace_key"] is True
+    assert REAL_KEY not in saved["api_key_encrypted"]
+    assert decrypt_secret(saved["api_key_encrypted"]) == REAL_KEY
+    assert REAL_KEY not in resp.text
+    assert saved["api_key_hint"] == mask_secret(REAL_KEY)
+
+
+def test_openrouter_without_key_is_rejected(client: TestClient, auth_headers, monkeypatch):
+    monkeypatch.setattr(main, "get_llm_settings", lambda conn: None)
+    monkeypatch.setattr(main, "upsert_llm_settings", lambda *a, **k: {})
+
+    resp = client.put("/settings/llm", json={"provider": "openrouter"}, headers=auth_headers)
+    assert resp.status_code == 400
+    assert "api-nøgle" in resp.json()["detail"].lower()
+
+
+def test_saving_model_only_keeps_existing_key(client: TestClient, auth_headers, monkeypatch):
+    saved = {}
+
+    def fake_upsert(conn, provider, chat_model, updated_by, api_key_encrypted=None, api_key_hint=None, replace_key=False):
+        saved.update(replace_key=replace_key, chat_model=chat_model)
+        return {}
+
+    monkeypatch.setattr(
+        main, "get_llm_settings", lambda conn: {"provider": "openrouter", "api_key_encrypted": "existing-token"}
+    )
+    monkeypatch.setattr(main, "upsert_llm_settings", fake_upsert)
+
+    resp = client.put(
+        "/settings/llm",
+        json={"provider": "openrouter", "chat_model": "deepseek/deepseek-v4-pro"},
+        headers=auth_headers,
+    )
+    assert resp.status_code == 200
+    assert saved["replace_key"] is False
+    assert saved["chat_model"] == "deepseek/deepseek-v4-pro"
+
+
+def _settings() -> Settings:
+    from pathlib import Path
+
+    return Settings(
+        data_root=Path("/tmp"),
+        upload_root=Path("/tmp"),
+        db_host="localhost",
+        db_port=5432,
+        db_name="test",
+        db_user="test",
+        db_password="test",
+        ollama_base_url="http://localhost:11434",
+        embed_model="bge-m3",
+        chat_model="gemma4:12b",
+        auth_username="t",
+        auth_password="p",
+        auth_users_file=Path("/tmp/u.json"),
+        auth_ttl_seconds=3600,
+    )
+
+
+def test_resolve_config_falls_back_to_ollama_when_db_unavailable(monkeypatch):
+    def boom(_settings):
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr("app.db.get_connection", boom)
+    config = llm.resolve_llm_config(_settings())
+    assert config.provider == "ollama"
+    assert config.model == "gemma4:12b"
+
+
+def test_openrouter_dispatch_sends_bearer_and_parses_content(monkeypatch):
+    captured = {}
+
+    class FakeResponse:
+        status_code = 200
+
+        def json(self):
+            return {"choices": [{"message": {"content": "  Hello from DeepSeek  "}}]}
+
+    class FakeClient:
+        def __init__(self, *a, **k):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def post(self, url, json=None, headers=None):
+            captured["url"] = url
+            captured["json"] = json
+            captured["headers"] = headers
+            return FakeResponse()
+
+    monkeypatch.setattr(llm.httpx, "Client", FakeClient)
+    out = llm._generate_openrouter("Hi", "deepseek/deepseek-v4-flash-0731", REAL_KEY)
+
+    assert out == "Hello from DeepSeek"
+    assert captured["url"].endswith("/chat/completions")
+    assert captured["headers"]["Authorization"] == f"Bearer {REAL_KEY}"
+    assert captured["json"]["model"] == "deepseek/deepseek-v4-flash-0731"
+    assert captured["json"]["messages"][0]["content"] == "Hi"
+
+
+@pytest.mark.parametrize(
+    "code,fragment",
+    [(401, "rejected the API key"), (402, "insufficient credit"), (429, "rate limit")],
+)
+def test_openrouter_error_codes_map_to_readable_messages(monkeypatch, code, fragment):
+    class FakeResponse:
+        status_code = code
+
+        def json(self):
+            return {"error": {"message": "boom"}}
+
+        text = "boom"
+
+    class FakeClient:
+        def __init__(self, *a, **k):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def post(self, *a, **k):
+            return FakeResponse()
+
+    monkeypatch.setattr(llm.httpx, "Client", FakeClient)
+    with pytest.raises(llm.LlmError) as exc:
+        llm._generate_openrouter("Hi", "m", REAL_KEY)
+    assert fragment in str(exc.value)

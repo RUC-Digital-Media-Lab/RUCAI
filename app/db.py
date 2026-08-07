@@ -266,6 +266,20 @@ def ensure_schema(settings: Settings) -> None:
             )
             cur.execute(
                 """
+                CREATE TABLE IF NOT EXISTS llm_settings (
+                    id INTEGER PRIMARY KEY DEFAULT 1,
+                    provider TEXT NOT NULL DEFAULT 'ollama',
+                    chat_model TEXT,
+                    api_key_encrypted TEXT,
+                    api_key_hint TEXT,
+                    updated_by TEXT,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    CONSTRAINT llm_settings_single_row CHECK (id = 1)
+                );
+                """
+            )
+            cur.execute(
+                """
                 CREATE INDEX IF NOT EXISTS idx_exercises_course_id
                 ON exercises(course_id);
                 """
@@ -1497,6 +1511,98 @@ def delete_exercise(conn: psycopg.Connection, course_id: int, exercise_id: int) 
             RETURNING id;
             """,
             (exercise_id, course_id),
+        )
+        row = cur.fetchone()
+    return bool(row)
+
+
+def get_llm_settings(conn: psycopg.Connection) -> Optional[dict[str, Any]]:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT provider, chat_model, api_key_encrypted, api_key_hint, updated_by, updated_at
+            FROM llm_settings
+            WHERE id = 1;
+            """
+        )
+        row = cur.fetchone()
+    if not row:
+        return None
+    return {
+        "provider": row[0],
+        "chat_model": row[1],
+        "api_key_encrypted": row[2],
+        "api_key_hint": row[3],
+        "updated_by": row[4],
+        "updated_at": row[5].isoformat() if isinstance(row[5], datetime) else row[5],
+    }
+
+
+def upsert_llm_settings(
+    conn: psycopg.Connection,
+    provider: str,
+    chat_model: Optional[str],
+    updated_by: str,
+    api_key_encrypted: Optional[str] = None,
+    api_key_hint: Optional[str] = None,
+    replace_key: bool = False,
+) -> dict[str, Any]:
+    """Persist provider selection. The stored key is only overwritten when
+    replace_key is True, so saving a model change keeps the existing key."""
+    with conn.cursor() as cur:
+        if replace_key:
+            cur.execute(
+                """
+                INSERT INTO llm_settings (id, provider, chat_model, api_key_encrypted, api_key_hint, updated_by, updated_at)
+                VALUES (1, %s, %s, %s, %s, %s, NOW())
+                ON CONFLICT (id) DO UPDATE SET
+                    provider = EXCLUDED.provider,
+                    chat_model = EXCLUDED.chat_model,
+                    api_key_encrypted = EXCLUDED.api_key_encrypted,
+                    api_key_hint = EXCLUDED.api_key_hint,
+                    updated_by = EXCLUDED.updated_by,
+                    updated_at = NOW()
+                RETURNING provider, chat_model, api_key_encrypted, api_key_hint, updated_by, updated_at;
+                """,
+                (provider, chat_model, api_key_encrypted, api_key_hint, updated_by),
+            )
+        else:
+            cur.execute(
+                """
+                INSERT INTO llm_settings (id, provider, chat_model, updated_by, updated_at)
+                VALUES (1, %s, %s, %s, NOW())
+                ON CONFLICT (id) DO UPDATE SET
+                    provider = EXCLUDED.provider,
+                    chat_model = EXCLUDED.chat_model,
+                    updated_by = EXCLUDED.updated_by,
+                    updated_at = NOW()
+                RETURNING provider, chat_model, api_key_encrypted, api_key_hint, updated_by, updated_at;
+                """,
+                (provider, chat_model, updated_by),
+            )
+        row = cur.fetchone()
+    return {
+        "provider": row[0],
+        "chat_model": row[1],
+        "api_key_encrypted": row[2],
+        "api_key_hint": row[3],
+        "updated_by": row[4],
+        "updated_at": row[5].isoformat() if isinstance(row[5], datetime) else row[5],
+    }
+
+
+def clear_llm_api_key(conn: psycopg.Connection) -> bool:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            UPDATE llm_settings
+            SET api_key_encrypted = NULL,
+                api_key_hint = NULL,
+                provider = 'ollama',
+                updated_at = NOW()
+            WHERE id = 1
+            RETURNING id;
+            """
         )
         row = cur.fetchone()
     return bool(row)

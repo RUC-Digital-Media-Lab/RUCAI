@@ -419,6 +419,60 @@
         <div id="coursesGrid" class="course-grid"></div>
       </section>
 
+      <section class="card">
+        <details id="llmSettingsDetails">
+          <summary id="llmSettingsSummary" style="cursor:pointer;font-weight:700;">AI-model og API-nøgle (avanceret)</summary>
+          <div id="llmSettingsSub" class="small">Vælg hvilken AI-model platformen bruger til chat og øvelser. Standard er den lokale model på Digital Media Lab.</div>
+
+          <div class="field-label" id="llmProviderLabel">Udbyder</div>
+          <div class="row">
+            <label style="display:flex;align-items:center;gap:6px;">
+              <input type="radio" name="llmProvider" id="llmProviderOllama" value="ollama" checked />
+              <span id="llmProviderOllamaLabel">Lokal model (Digital Media Lab)</span>
+            </label>
+            <label style="display:flex;align-items:center;gap:6px;">
+              <input type="radio" name="llmProvider" id="llmProviderOpenrouter" value="openrouter" />
+              <span id="llmProviderOpenrouterLabel">OpenRouter (ekstern udbyder)</span>
+            </label>
+          </div>
+
+          <div id="llmOllamaBox">
+            <div class="field-label" id="llmOllamaModelLabel">Lokal model</div>
+            <div class="row">
+              <select id="llmOllamaModel" style="min-width:260px;"></select>
+            </div>
+          </div>
+
+          <div id="llmOpenrouterBox" class="hidden">
+            <div id="llmPrivacyWarning" class="view-notice" style="margin-top:10px;">
+              Bemærk: med OpenRouter sendes spørgsmål og uddrag af pensum til en ekstern udbyder. Pensumfiler og embeddings forbliver lokale, men chat-indhold forlader serveren. Overvej dette i forhold til kursets data.
+            </div>
+            <div class="field-label" id="llmApiKeyLabel">OpenRouter API-nøgle</div>
+            <div class="small" id="llmApiKeyHelp">Opret en nøgle på openrouter.ai/keys og indsæt den her. Nøglen gemmes krypteret og vises aldrig igen.</div>
+            <div class="row">
+              <input id="llmApiKey" type="password" autocomplete="off" placeholder="sk-or-v1-..." />
+              <button id="llmClearKeyBtn" class="warn">Fjern nøgle</button>
+            </div>
+            <div id="llmKeyState" class="small"></div>
+            <div class="field-label" id="llmOpenrouterModelLabel">Model</div>
+            <div class="row">
+              <select id="llmOpenrouterModel" style="min-width:320px;"></select>
+            </div>
+            <div class="small" id="llmCustomModelHelp">Eller indtast et vilkårligt model-id fra openrouter.ai/models:</div>
+            <div class="row">
+              <input id="llmCustomModel" type="text" placeholder="fx deepseek/deepseek-v4-flash-0731" />
+            </div>
+          </div>
+
+          <div class="row" style="margin-top:12px;">
+            <button id="llmSaveBtn" class="primary">Gem indstillinger</button>
+            <button id="llmTestBtn">Test forbindelse</button>
+          </div>
+          <div id="llmSettingsState" class="small"></div>
+          <div class="small" id="llmEmbeddingNote"></div>
+        </details>
+      </section>
+
       </div>
 
       <div id="viewCourse" class="layout single view hidden">
@@ -772,6 +826,26 @@
           scanDigital: "Digitaliseret",
           scanHand: "Håndscannet",
           scanAutoTag: "auto-registreret",
+          llmSettingsSummary: "AI-model og API-nøgle (avanceret)",
+          llmSettingsSub: "Vælg hvilken AI-model platformen bruger til chat og øvelser. Standard er den lokale model på Digital Media Lab.",
+          llmProviderLabel: "Udbyder",
+          llmProviderOllamaLabel: "Lokal model (Digital Media Lab)",
+          llmProviderOpenrouterLabel: "OpenRouter (ekstern udbyder)",
+          llmOllamaModelLabel: "Lokal model",
+          llmOpenrouterModelLabel: "Model",
+          llmApiKeyLabel: "OpenRouter API-nøgle",
+          llmApiKeyHelp: "Opret en nøgle på openrouter.ai/keys og indsæt den her. Nøglen gemmes krypteret og vises aldrig igen.",
+          llmCustomModelHelp: "Eller indtast et vilkårligt model-id fra openrouter.ai/models:",
+          llmSaveBtn: "Gem indstillinger",
+          llmTestBtn: "Test forbindelse",
+          llmClearKeyBtn: "Fjern nøgle",
+          llmKeyStored: "Nøgle gemt:",
+          llmKeyMissing: "Ingen nøgle gemt endnu.",
+          llmKeyRemoved: "Nøgle fjernet. Platformen bruger nu den lokale model.",
+          llmSaved: "Indstillinger gemt.",
+          llmTesting: "Tester forbindelsen",
+          llmTestOk: "Forbindelse OK:",
+          llmPrivacyWarning: "Bemærk: med OpenRouter sendes spørgsmål og uddrag af pensum til en ekstern udbyder. Pensumfiler og embeddings forbliver lokale, men chat-indhold forlader serveren. Overvej dette i forhold til kursets data.",
           langTagLabel: "sprog",
           excerptsTagLabel: "tekstuddrag",
           renameDocBtn: "Omdøb",
@@ -929,6 +1003,26 @@
           scanDigital: "Digital",
           scanHand: "Hand-scanned",
           scanAutoTag: "auto-detected",
+          llmSettingsSummary: "AI model and API key (advanced)",
+          llmSettingsSub: "Choose which AI model the platform uses for chat and exercises. The default is the local model at Digital Media Lab.",
+          llmProviderLabel: "Provider",
+          llmProviderOllamaLabel: "Local model (Digital Media Lab)",
+          llmProviderOpenrouterLabel: "OpenRouter (external provider)",
+          llmOllamaModelLabel: "Local model",
+          llmOpenrouterModelLabel: "Model",
+          llmApiKeyLabel: "OpenRouter API key",
+          llmApiKeyHelp: "Create a key at openrouter.ai/keys and paste it here. The key is stored encrypted and never shown again.",
+          llmCustomModelHelp: "Or enter any model id from openrouter.ai/models:",
+          llmSaveBtn: "Save settings",
+          llmTestBtn: "Test connection",
+          llmClearKeyBtn: "Remove key",
+          llmKeyStored: "Key stored:",
+          llmKeyMissing: "No key stored yet.",
+          llmKeyRemoved: "Key removed. The platform now uses the local model.",
+          llmSaved: "Settings saved.",
+          llmTesting: "Testing the connection",
+          llmTestOk: "Connection OK:",
+          llmPrivacyWarning: "Note: with OpenRouter, questions and excerpts from the curriculum are sent to an external provider. Curriculum files and embeddings stay local, but chat content leaves the server. Consider this in relation to your course data.",
           langTagLabel: "language",
           excerptsTagLabel: "text excerpts",
           renameDocBtn: "Rename",
@@ -1069,6 +1163,20 @@
           ["aboutBody2", "aboutBody2"],
           ["coursesTitle", "coursesTitle"],
           ["coursesSub", "coursesSub"],
+          ["llmSettingsSummary", "llmSettingsSummary"],
+          ["llmSettingsSub", "llmSettingsSub"],
+          ["llmProviderLabel", "llmProviderLabel"],
+          ["llmProviderOllamaLabel", "llmProviderOllamaLabel"],
+          ["llmProviderOpenrouterLabel", "llmProviderOpenrouterLabel"],
+          ["llmOllamaModelLabel", "llmOllamaModelLabel"],
+          ["llmOpenrouterModelLabel", "llmOpenrouterModelLabel"],
+          ["llmApiKeyLabel", "llmApiKeyLabel"],
+          ["llmApiKeyHelp", "llmApiKeyHelp"],
+          ["llmCustomModelHelp", "llmCustomModelHelp"],
+          ["llmSaveBtn", "llmSaveBtn"],
+          ["llmTestBtn", "llmTestBtn"],
+          ["llmClearKeyBtn", "llmClearKeyBtn"],
+          ["llmPrivacyWarning", "llmPrivacyWarning"],
           ["howItWorksTitle", "howItWorksTitle"],
           ["howStep1Title", "howStep1Title"],
           ["howStep1Body", "howStep1Body"],
@@ -1766,6 +1874,54 @@
         }
       }
 
+      function llmSelectedProvider() {
+        return document.getElementById("llmProviderOpenrouter").checked ? "openrouter" : "ollama";
+      }
+
+      function applyLlmProviderVisibility() {
+        const isOpenrouter = llmSelectedProvider() === "openrouter";
+        document.getElementById("llmOpenrouterBox").classList.toggle("hidden", !isOpenrouter);
+        document.getElementById("llmOllamaBox").classList.toggle("hidden", isOpenrouter);
+      }
+
+      async function refreshLlmSettings() {
+        try {
+          const data = await api("/settings/llm");
+          const provider = data.provider === "openrouter" ? "openrouter" : "ollama";
+          document.getElementById("llmProviderOllama").checked = provider === "ollama";
+          document.getElementById("llmProviderOpenrouter").checked = provider === "openrouter";
+
+          const ollamaSelect = document.getElementById("llmOllamaModel");
+          ollamaSelect.innerHTML = (data.ollama_models || [])
+            .map((m) => `<option value="${escapeHtml(String(m))}">${escapeHtml(String(m))}</option>`)
+            .join("");
+          if (provider === "ollama" && data.chat_model) ollamaSelect.value = data.chat_model;
+
+          const orSelect = document.getElementById("llmOpenrouterModel");
+          orSelect.innerHTML = (data.openrouter_models || [])
+            .map((m) => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.label)} — ${escapeHtml(m.price_hint || "")}</option>`)
+            .join("");
+          if (provider === "openrouter" && data.chat_model) {
+            const known = (data.openrouter_models || []).some((m) => m.id === data.chat_model);
+            if (known) {
+              orSelect.value = data.chat_model;
+              document.getElementById("llmCustomModel").value = "";
+            } else {
+              document.getElementById("llmCustomModel").value = data.chat_model;
+            }
+          }
+
+          const keyState = document.getElementById("llmKeyState");
+          keyState.innerHTML = data.has_api_key
+            ? `<span class="ok">${escapeHtml(t("llmKeyStored"))} ${escapeHtml(data.api_key_hint || "")}</span>`
+            : `<span class="small">${escapeHtml(t("llmKeyMissing"))}</span>`;
+          document.getElementById("llmEmbeddingNote").textContent = data.embedding_note || "";
+          applyLlmProviderVisibility();
+        } catch (err) {
+          document.getElementById("llmSettingsState").innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
+        }
+      }
+
       async function refreshModel() {
         try {
           const data = await api("/runtime/model");
@@ -2007,6 +2163,7 @@
           await refreshInstances();
           await refreshSavedExercises();
           await refreshLiveSystemPromptPreview();
+          await refreshLlmSettings();
           applyI18n();
           applyLockUI();
           showView("landing", false);
@@ -2514,6 +2671,74 @@
 
       openPreviewBtnEl.addEventListener("click", openStudentPreview);
 
+      document.getElementById("llmProviderOllama").addEventListener("change", applyLlmProviderVisibility);
+      document.getElementById("llmProviderOpenrouter").addEventListener("change", applyLlmProviderVisibility);
+
+      document.getElementById("llmSaveBtn").addEventListener("click", async () => {
+        const btn = document.getElementById("llmSaveBtn");
+        const stateEl = document.getElementById("llmSettingsState");
+        const provider = llmSelectedProvider();
+        const keyEl = document.getElementById("llmApiKey");
+        const apiKey = keyEl.value.trim();
+        let chatModel = "";
+        if (provider === "openrouter") {
+          chatModel = document.getElementById("llmCustomModel").value.trim()
+            || document.getElementById("llmOpenrouterModel").value;
+        } else {
+          chatModel = document.getElementById("llmOllamaModel").value;
+        }
+        const timer = startBusyButton(btn, t("working"));
+        try {
+          const body = { provider, chat_model: chatModel };
+          if (apiKey) body.api_key = apiKey;
+          await api("/settings/llm", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          });
+          keyEl.value = "";
+          stateEl.innerHTML = `<span class="ok">${escapeHtml(t("llmSaved"))}</span>`;
+          await refreshLlmSettings();
+          await refreshModel();
+        } catch (err) {
+          stateEl.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
+        } finally {
+          stopBusyButton(btn, timer);
+        }
+      });
+
+      document.getElementById("llmTestBtn").addEventListener("click", async () => {
+        const btn = document.getElementById("llmTestBtn");
+        const stateEl = document.getElementById("llmSettingsState");
+        const timer = startBusyButton(btn, t("working"));
+        startThinking(stateEl, t("llmTesting"));
+        try {
+          const data = await api("/settings/llm/test", { method: "POST" });
+          stopThinking(stateEl);
+          stateEl.innerHTML = `<span class="ok">${escapeHtml(t("llmTestOk"))} ${escapeHtml(String(data.model))} — ${escapeHtml(String(data.elapsed_seconds))}s</span>`;
+        } catch (err) {
+          stopThinking(stateEl);
+          stateEl.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
+        } finally {
+          stopBusyButton(btn, timer);
+        }
+      });
+
+      document.getElementById("llmClearKeyBtn").addEventListener("click", async () => {
+        if (!confirm(uiLang === "en"
+          ? "Remove the stored API key and switch back to the local model?"
+          : "Fjern den gemte API-nøgle og skift tilbage til den lokale model?")) return;
+        const stateEl = document.getElementById("llmSettingsState");
+        try {
+          await api("/settings/llm/key", { method: "DELETE" });
+          document.getElementById("llmApiKey").value = "";
+          stateEl.innerHTML = `<span class="ok">${escapeHtml(t("llmKeyRemoved"))}</span>`;
+          await refreshLlmSettings();
+        } catch (err) {
+          stateEl.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
+        }
+      });
+
       (async () => {
         applyI18n();
         const valid = await validateSession();
@@ -2527,6 +2752,7 @@
           await refreshInstances();
           await refreshSavedExercises();
           await refreshLiveSystemPromptPreview();
+          await refreshLlmSettings();
           applyI18n();
           applyLockUI();
           showView(viewFromPath(window.location.pathname), false);

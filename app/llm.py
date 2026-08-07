@@ -1,9 +1,43 @@
+from __future__ import annotations
+
 import os
-from typing import Dict
+from dataclasses import dataclass
+from typing import Dict, Optional
 
 import httpx
 
 from .config import Settings
+
+
+OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+
+# Curated shortlist shown in the teacher UI. Prices are per million tokens and
+# are only labels for the dropdown; OpenRouter remains the source of truth.
+OPENROUTER_RECOMMENDED_MODELS: list[dict[str, str]] = [
+    {
+        "id": "deepseek/deepseek-v4-flash-0731",
+        "label": "DeepSeek V4 Flash (billig, 1M kontekst)",
+        "price_hint": "~$0.09 / $0.18 pr. mio. tokens",
+    },
+    {
+        "id": "deepseek/deepseek-v4-pro",
+        "label": "DeepSeek V4 Pro (stærkere, dyrere)",
+        "price_hint": "~$0.44 / $0.87 pr. mio. tokens",
+    },
+]
+
+VALID_PROVIDERS = {"ollama", "openrouter"}
+
+
+class LlmError(Exception):
+    """Raised when the configured provider cannot produce an answer."""
+
+
+@dataclass(frozen=True)
+class LlmConfig:
+    provider: str
+    model: str
+    api_key: Optional[str] = None
 
 
 def _chat_num_ctx() -> int:
@@ -26,17 +60,59 @@ def _chat_timeout_seconds() -> int:
     return value if value > 0 else 480
 
 
-def generate_answer(prompt: str, settings: Settings) -> str:
+def resolve_llm_config(settings: Settings) -> LlmConfig:
+    """Resolve the active provider from the database, falling back to env.
+
+    The database is the runtime source of truth so a teacher can switch
+    provider without a restart; env values remain the bootstrap default.
+    """
+    # Imported lazily to avoid a circular import (db -> config -> llm).
+    from .db import get_connection, get_llm_settings
+    from .secrets_store import SecretsError, decrypt_secret
+
+    stored = None
+    try:
+        with get_connection(settings) as conn:
+            stored = get_llm_settings(conn)
+    except Exception:
+        # A database hiccup must not take chat down: fall back to local Ollama.
+        stored = None
+
+    if not stored:
+        return LlmConfig(provider="ollama", model=settings.chat_model)
+
+    provider = str(stored.get("provider") or "ollama").strip().lower()
+    if provider not in VALID_PROVIDERS:
+        provider = "ollama"
+    model = str(stored.get("chat_model") or "").strip()
+
+    if provider == "ollama":
+        return LlmConfig(provider="ollama", model=model or settings.chat_model)
+
+    encrypted = stored.get("api_key_encrypted")
+    if not encrypted:
+        raise LlmError(
+            "OpenRouter is selected but no API key is stored. Add a key under AI-model settings."
+        )
+    try:
+        api_key = decrypt_secret(str(encrypted))
+    except SecretsError as exc:
+        raise LlmError(str(exc)) from exc
+    if not model:
+        model = OPENROUTER_RECOMMENDED_MODELS[0]["id"]
+    return LlmConfig(provider="openrouter", model=model, api_key=api_key)
+
+
+def _generate_ollama(prompt: str, settings: Settings, model: str) -> str:
     url = f"{settings.ollama_base_url}/api/generate"
     keep_alive = os.getenv("CHAT_KEEP_ALIVE", "60s").strip() or "60s"
-    num_ctx = _chat_num_ctx()
     payload: Dict[str, object] = {
-        "model": settings.chat_model,
+        "model": model,
         "prompt": prompt,
         "stream": False,
         "keep_alive": keep_alive,
         "options": {
-            "num_ctx": num_ctx,
+            "num_ctx": _chat_num_ctx(),
         },
     }
     with httpx.Client(timeout=_chat_timeout_seconds()) as client:
@@ -45,5 +121,69 @@ def generate_answer(prompt: str, settings: Settings) -> str:
         data = resp.json()
     response = data.get("response")
     if not isinstance(response, str):
-        raise RuntimeError("Ollama response missing response.")
+        raise LlmError("Ollama response missing response.")
     return response.strip()
+
+
+def _openrouter_headers(api_key: str) -> Dict[str, str]:
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+    }
+    # Optional attribution headers used by OpenRouter's dashboard.
+    referer = os.getenv("PUBLIC_BASE_URL", "").strip()
+    if referer:
+        headers["HTTP-Referer"] = referer
+    headers["X-Title"] = os.getenv("OPENROUTER_APP_TITLE", "RUCAI").strip() or "RUCAI"
+    return headers
+
+
+def _generate_openrouter(prompt: str, model: str, api_key: str) -> str:
+    payload: Dict[str, object] = {
+        "model": model,
+        "messages": [{"role": "user", "content": prompt}],
+        "stream": False,
+    }
+    with httpx.Client(timeout=_chat_timeout_seconds()) as client:
+        resp = client.post(
+            f"{OPENROUTER_BASE_URL}/chat/completions",
+            json=payload,
+            headers=_openrouter_headers(api_key),
+        )
+    if resp.status_code == 401:
+        raise LlmError("OpenRouter rejected the API key (401). Check the key under AI-model settings.")
+    if resp.status_code == 402:
+        raise LlmError("OpenRouter reports insufficient credit (402). Top up the account balance.")
+    if resp.status_code == 429:
+        raise LlmError("OpenRouter rate limit reached (429). Wait a moment and try again.")
+    if resp.status_code >= 400:
+        detail = ""
+        try:
+            body = resp.json()
+            detail = str(body.get("error", {}).get("message") or "")[:300]
+        except Exception:
+            detail = resp.text[:200]
+        raise LlmError(f"OpenRouter error {resp.status_code}: {detail}")
+
+    data = resp.json()
+    choices = data.get("choices") or []
+    if not choices:
+        raise LlmError("OpenRouter returned no choices.")
+    content = (choices[0].get("message") or {}).get("content")
+    if not isinstance(content, str) or not content.strip():
+        raise LlmError("OpenRouter returned an empty message.")
+    return content.strip()
+
+
+def generate_with_config(prompt: str, settings: Settings, config: LlmConfig) -> str:
+    if config.provider == "openrouter":
+        if not config.api_key:
+            raise LlmError("Missing OpenRouter API key.")
+        return _generate_openrouter(prompt, config.model, config.api_key)
+    return _generate_ollama(prompt, settings, config.model)
+
+
+def generate_answer(prompt: str, settings: Settings) -> str:
+    """Single entry point used by chat, exercises, and course import."""
+    config = resolve_llm_config(settings)
+    return generate_with_config(prompt, settings, config)

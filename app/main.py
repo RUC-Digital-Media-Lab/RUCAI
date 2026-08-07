@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 
 import httpx
 from datetime import datetime
@@ -49,6 +50,9 @@ from .db import (
     create_ingest_job,
     create_or_activate_course,
     count_active_instances_for_course,
+    clear_llm_api_key,
+    get_llm_settings,
+    upsert_llm_settings,
     create_exercise,
     delete_course,
     delete_exercise,
@@ -82,7 +86,14 @@ from .db import (
     upsert_course_prompt,
 )
 from .ingest import detect_scan_mode, process_ingest_job
-from .llm import generate_answer
+from .llm import (
+    OPENROUTER_RECOMMENDED_MODELS,
+    LlmError,
+    generate_answer,
+    generate_with_config,
+    resolve_llm_config,
+)
+from .secrets_store import SecretsError, encrypt_secret, mask_secret
 from .prompts import (
     DEFAULT_EDITABLE_INSTRUCTIONS,
     LOCKED_SAFETY_BLOCK,
@@ -242,6 +253,12 @@ class RuntimeModelRequest(BaseModel):
     chat_model: str = Field(min_length=1, max_length=120)
 
 
+class LlmSettingsRequest(BaseModel):
+    provider: Literal["ollama", "openrouter"] = "ollama"
+    chat_model: str = Field(default="", max_length=200)
+    api_key: Optional[str] = Field(default=None, max_length=400)
+
+
 @app.on_event("startup")
 def startup() -> None:
     settings = load_settings()
@@ -388,6 +405,119 @@ def set_runtime_model(req: RuntimeModelRequest, username: str = Depends(require_
         "active_model": requested,
         "options": options,
         "scope": "global_runtime",
+    }
+
+
+def _llm_settings_payload(settings) -> dict[str, object]:
+    stored = None
+    try:
+        with get_connection(settings) as conn:
+            stored = get_llm_settings(conn)
+    except Exception:
+        stored = None
+
+    provider = str((stored or {}).get("provider") or "ollama")
+    chat_model = str((stored or {}).get("chat_model") or "")
+    hint = str((stored or {}).get("api_key_hint") or "")
+    return {
+        "provider": provider,
+        "chat_model": chat_model or (settings.chat_model if provider == "ollama" else ""),
+        "has_api_key": bool((stored or {}).get("api_key_encrypted")),
+        "api_key_hint": hint,
+        "updated_by": (stored or {}).get("updated_by"),
+        "updated_at": (stored or {}).get("updated_at"),
+        "ollama_models": _runtime_model_options(settings),
+        "openrouter_models": OPENROUTER_RECOMMENDED_MODELS,
+        "embedding_note": (
+            "Embeddings køres altid lokalt (bge-m3). Kun chat-svar sendes til den valgte udbyder."
+        ),
+    }
+
+
+@app.get("/settings/llm")
+def read_llm_settings(username: str = Depends(require_auth)) -> dict[str, object]:
+    return _llm_settings_payload(load_settings())
+
+
+@app.put("/settings/llm")
+def update_llm_settings(req: LlmSettingsRequest, username: str = Depends(require_auth)) -> dict[str, object]:
+    settings = load_settings()
+    provider = req.provider
+    model = (req.chat_model or "").strip()
+    raw_key = (req.api_key or "").strip()
+
+    encrypted = None
+    hint = None
+    replace_key = False
+    if raw_key:
+        try:
+            encrypted = encrypt_secret(raw_key)
+        except SecretsError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        hint = mask_secret(raw_key)
+        replace_key = True
+
+    with get_connection(settings) as conn:
+        existing = get_llm_settings(conn)
+        if provider == "openrouter" and not replace_key and not (existing or {}).get("api_key_encrypted"):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Tilføj en OpenRouter API-nøgle, før du vælger OpenRouter som udbyder.",
+            )
+        if provider == "openrouter" and not model:
+            model = OPENROUTER_RECOMMENDED_MODELS[0]["id"]
+        if provider == "ollama" and not model:
+            model = _normalize_chat_model(str(settings.chat_model or ""))
+        upsert_llm_settings(
+            conn,
+            provider=provider,
+            chat_model=model,
+            updated_by=username,
+            api_key_encrypted=encrypted,
+            api_key_hint=hint,
+            replace_key=replace_key,
+        )
+        conn.commit()
+
+    # Keep the legacy env-based selector in sync for local Ollama.
+    if provider == "ollama" and model:
+        os.environ["CHAT_MODEL"] = model
+    return _llm_settings_payload(load_settings())
+
+
+@app.delete("/settings/llm/key")
+def remove_llm_api_key(username: str = Depends(require_auth)) -> dict[str, object]:
+    settings = load_settings()
+    with get_connection(settings) as conn:
+        clear_llm_api_key(conn)
+        conn.commit()
+    return _llm_settings_payload(load_settings())
+
+
+@app.post("/settings/llm/test")
+def test_llm_settings(username: str = Depends(require_auth)) -> dict[str, object]:
+    settings = load_settings()
+    try:
+        config = resolve_llm_config(settings)
+    except LlmError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    started = time.monotonic()
+    try:
+        answer = generate_with_config(
+            "Svar kun med ordet: OK", settings, config
+        )
+    except LlmError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+    except httpx.HTTPError as exc:
+        raise _llm_http_error(exc, "da") from exc
+    elapsed = round(time.monotonic() - started, 2)
+    return {
+        "ok": True,
+        "provider": config.provider,
+        "model": config.model,
+        "elapsed_seconds": elapsed,
+        "sample": answer[:120],
     }
 
 
