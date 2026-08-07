@@ -90,6 +90,7 @@ from .llm import (
     OPENROUTER_RECOMMENDED_MODELS,
     LlmConfig,
     LlmError,
+    sanitize_api_key,
     generate_answer,
     generate_with_config,
     resolve_llm_config,
@@ -451,7 +452,7 @@ def _draft_llm_config(req: "LlmTestRequest", settings) -> LlmConfig:
     if provider == "ollama":
         return LlmConfig(provider="ollama", model=model or _normalize_chat_model(str(settings.chat_model or "")))
 
-    api_key = (req.api_key or "").strip()
+    api_key = sanitize_api_key(req.api_key) if (req.api_key or "").strip() else ""
     if not api_key:
         stored = None
         try:
@@ -487,6 +488,10 @@ def update_llm_settings(req: LlmSettingsRequest, username: str = Depends(require
     hint = None
     replace_key = False
     if raw_key:
+        try:
+            raw_key = sanitize_api_key(raw_key)
+        except LlmError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
         try:
             encrypted = encrypt_secret(raw_key)
         except SecretsError as exc:

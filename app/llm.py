@@ -33,6 +33,29 @@ class LlmError(Exception):
     """Raised when the configured provider cannot produce an answer."""
 
 
+def sanitize_api_key(raw: str) -> str:
+    """Clean a pasted key and reject values HTTP headers cannot carry.
+
+    Copying from a browser easily picks up surrounding text, newlines, or
+    zero-width characters; without this an invalid key raised a 500 from
+    httpx deep inside the request instead of a readable message.
+    """
+    key = (raw or "").strip()
+    for ch in ("\r", "\n", "\t", "\u200b", "\u200c", "\u200d", "\ufeff"):
+        key = key.replace(ch, "")
+    key = key.strip()
+    if not key:
+        raise LlmError("API-nøglen er tom.")
+    if not key.isascii() or not key.isprintable():
+        offenders = sorted({ch for ch in key if not ch.isascii() or not ch.isprintable()})
+        shown = " ".join(repr(ch) for ch in offenders[:5])
+        raise LlmError(
+            f"API-nøglen indeholder ugyldige tegn ({shown}). "
+            "Kopiér nøglen igen fra openrouter.ai/keys — den må kun indeholde almindelige bogstaver og tal."
+        )
+    return key
+
+
 @dataclass(frozen=True)
 class LlmConfig:
     provider: str
@@ -144,6 +167,7 @@ def _openrouter_headers(api_key: str) -> Dict[str, str]:
 
 
 def _generate_openrouter(prompt: str, model: str, api_key: str) -> str:
+    api_key = sanitize_api_key(api_key)
     payload: Dict[str, object] = {
         "model": model,
         "messages": [{"role": "user", "content": prompt}],

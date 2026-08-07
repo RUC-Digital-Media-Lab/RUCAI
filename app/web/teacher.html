@@ -649,11 +649,8 @@
           </select>
         </div>
         <div class="row">
-          <label id="modelLabel" for="chatModelSelect" class="small">Model</label>
-          <select id="chatModelSelect" style="min-width:240px;">
-            <option value="gemma4:12b" selected>gemma4:12b (12B, 256.000 kontekst)</option>
-          </select>
-          <button id="saveModelBtn">Gem model</button>
+          <span class="small"><strong id="modelLabel">Aktiv AI-model:</strong> <span id="chatActiveModel" class="mono">…</span></span>
+          <button id="openLlmSettingsBtn">Skift model</button>
         </div>
         <div id="modelState" class="small"></div>
         <div id="chatStatus" class="small"></div>
@@ -920,8 +917,8 @@
           topKAuto: "Auto",
           answerLangLabel: "Svarsprog",
           answerLangAuto: "Auto (UI-sprog)",
-          modelLabel: "Model",
-          saveModelBtn: "Gem model",
+          modelLabel: "Aktiv AI-model:",
+          saveModelBtn: "Skift model",
           chatHistoryTitle: "Samtalehistorik",
           referenceMentionsTitle: "Nævnt i pensumtekster (ikke pensumkilder)",
           noReferenceMentions: "Ingen nævnte eksterne kilder fundet.",
@@ -1101,8 +1098,8 @@
           topKAuto: "Auto",
           answerLangLabel: "Answer language",
           answerLangAuto: "Auto (UI language)",
-          modelLabel: "Model",
-          saveModelBtn: "Save model",
+          modelLabel: "Active AI model:",
+          saveModelBtn: "Change model",
           chatHistoryTitle: "Chat history",
           referenceMentionsTitle: "Mentioned in texts (not curriculum sources)",
           noReferenceMentions: "No external references mentioned in retrieved text.",
@@ -1251,7 +1248,7 @@
           ["topKAutoOption", "topKAuto"],
           ["answerLangLabel", "answerLangLabel"],
           ["modelLabel", "modelLabel"],
-          ["saveModelBtn", "saveModelBtn"],
+          ["openLlmSettingsBtn", "saveModelBtn"],
           ["chatHistoryTitle", "chatHistoryTitle"],
           ["referenceMentionsTitle", "referenceMentionsTitle"],
           ["chatHistorySub", "chatHistorySub"],
@@ -1938,51 +1935,16 @@
 
       async function refreshModel() {
         try {
-          const data = await api("/runtime/model");
-          const select = document.getElementById("chatModelSelect");
-          const models = Array.isArray(data.options) ? data.options : [];
-          const fallbackModels = ["gemma4:12b"];
-          const finalModels = models.length ? models : fallbackModels;
-          const modelLabel = (m) => {
-            const key = String(m || "").toLowerCase();
-            if (key.includes("gemma4:12b") || key === "gemma4") return uiLang === "en" ? "gemma4:12b (12B, 256,000 context)" : "gemma4:12b (12B, 256.000 kontekst)";
-            return String(m);
-          };
-          select.innerHTML = finalModels.map((m) => `<option value="${escapeHtml(String(m))}">${escapeHtml(modelLabel(String(m)))}</option>`).join("");
-          const activeModel = String(data.active_model || "gemma4:12b");
-          if (finalModels.includes(activeModel)) {
-            select.value = activeModel;
-          } else if (finalModels.includes("gemma4:12b")) {
-            select.value = "gemma4:12b";
-          } else if (finalModels.length > 0) {
-            select.value = String(finalModels[0]);
-          }
-          modelState.innerHTML = `<span class="ok">${escapeHtml(t("activeModel"))}: ${escapeHtml(String(select.value || activeModel || "ukendt"))}</span>`;
+          const data = await api("/settings/llm");
+          const providerName = data.provider === "openrouter"
+            ? t("llmProviderOpenrouterLabel")
+            : t("llmProviderOllamaLabel");
+          document.getElementById("chatActiveModel").textContent = `${data.chat_model || "-"} (${providerName})`;
+          modelState.innerHTML = "";
         } catch (err) {
-          const select = document.getElementById("chatModelSelect");
-          const fallbackModels = ["gemma4:12b"];
-          select.innerHTML = fallbackModels.map((m) => {
-            const label = uiLang === "en" ? "gemma4:12b (12B, 256,000 context)" : "gemma4:12b (12B, 256.000 kontekst)";
-            return `<option value="${escapeHtml(String(m))}">${escapeHtml(label)}</option>`;
-          }).join("");
-          select.value = "gemma4:12b";
-          modelState.innerHTML = `<span class="err">${escapeHtml(uiLang === "en" ? `Could not load model status (${err.message}). You can still choose a model and try to save.` : `Kunne ikke hente modelstatus (${err.message}). Du kan stadig vælge model og prøve at gemme.`)}</span>`;
+          document.getElementById("chatActiveModel").textContent = "-";
+          modelState.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
         }
-      }
-
-      function docDisplayName(d) {
-        return (d.display_name || "").trim() || cleanDisplayFilename(d.filename);
-      }
-
-      function renderExerciseDocChoices(items) {
-        const list = document.getElementById("exDocsList");
-        if (!list) return;
-        list.innerHTML = items.map((d) => `
-          <label class="small" style="display:flex;align-items:center;gap:8px;margin-top:2px;">
-            <input type="checkbox" class="ex-doc-check" value="${escapeHtml((d.display_name || "").trim() || d.filename)}" />
-            <span>${escapeHtml(docDisplayName(d))}</span>
-          </label>
-        `).join("");
       }
 
       async function refreshDocuments() {
@@ -2307,21 +2269,12 @@
         }
       });
 
-      document.getElementById("saveModelBtn").addEventListener("click", async () => {
-        try {
-          const model = document.getElementById("chatModelSelect").value.trim();
-          if (!model) {
-            modelState.innerHTML = `<span class="err">${escapeHtml(uiLang === "en" ? "Select a model first." : "Vælg en model først.")}</span>`;
-            return;
-          }
-          const data = await api("/runtime/model", {
-            method: "PUT",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ chat_model: model }),
-          });
-          modelState.innerHTML = `<span class="ok">Model skiftet til ${escapeHtml(String(data.active_model || model))}</span>`;
-        } catch (err) {
-          modelState.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
+      document.getElementById("openLlmSettingsBtn").addEventListener("click", () => {
+        showView("landing");
+        const details = document.getElementById("llmSettingsDetails");
+        if (details) {
+          details.open = true;
+          details.scrollIntoView({ behavior: "smooth", block: "center" });
         }
       });
 
@@ -2787,6 +2740,7 @@
           await refreshSavedExercises();
           await refreshLiveSystemPromptPreview();
           await refreshLlmSettings();
+          await refreshModel();
           applyI18n();
           applyLockUI();
           showView(viewFromPath(window.location.pathname), false);

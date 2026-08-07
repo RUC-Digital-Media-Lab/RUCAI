@@ -288,3 +288,43 @@ def test_ollama_unknown_model_gives_actionable_error(monkeypatch):
         llm._generate_ollama("hi", _settings(), "deepseek/deepseek-v4-flash-0731")
     assert "deepseek/deepseek-v4-flash-0731" in str(exc.value)
     assert "Ollama" in str(exc.value)
+
+
+def test_sanitize_api_key_strips_paste_artifacts():
+    assert llm.sanitize_api_key("  sk-or-v1-abc\n") == "sk-or-v1-abc"
+    assert llm.sanitize_api_key("sk-or-v1-abc​") == "sk-or-v1-abc"
+
+
+def test_sanitize_api_key_rejects_non_ascii_with_readable_message():
+    """Regression: a Danish character in the key raised UnicodeEncodeError deep
+    inside httpx and surfaced as a 500 Internal Server Error."""
+    with pytest.raises(llm.LlmError) as exc:
+        llm.sanitize_api_key("sk-or-v1-påkode")
+    msg = str(exc.value)
+    assert "ugyldige tegn" in msg
+    assert "openrouter.ai/keys" in msg
+
+
+def test_save_rejects_non_ascii_key_with_400(client: TestClient, auth_headers, monkeypatch):
+    monkeypatch.setattr(main, "get_llm_settings", lambda conn: None)
+    monkeypatch.setattr(main, "upsert_llm_settings", lambda *a, **k: {})
+
+    resp = client.put(
+        "/settings/llm",
+        json={"provider": "openrouter", "chat_model": "deepseek/deepseek-v4-flash-0731", "api_key": "sk-or-v1-påkode"},
+        headers=auth_headers,
+    )
+    assert resp.status_code == 400
+    assert "ugyldige tegn" in resp.json()["detail"]
+
+
+def test_draft_test_rejects_non_ascii_key_with_400(client: TestClient, auth_headers, monkeypatch):
+    monkeypatch.setattr(main, "get_llm_settings", lambda conn: None)
+
+    resp = client.post(
+        "/settings/llm/test",
+        json={"provider": "openrouter", "chat_model": "m", "api_key": "sk-or-v1-påkode"},
+        headers=auth_headers,
+    )
+    assert resp.status_code == 400
+    assert "ugyldige tegn" in resp.json()["detail"]
