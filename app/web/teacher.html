@@ -296,6 +296,21 @@
       }
       .course-card.new-card:hover { background: rgba(15, 139, 141, 0.06); }
       .course-card.example-card { border-color: rgba(255, 127, 17, 0.4); background: rgba(255, 228, 191, 0.28); }
+      .block-card {
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 12px;
+        background: rgba(255, 255, 255, 0.66);
+      }
+      .block-card h4 { margin: 0 0 2px; font-size: 15px; }
+      .block-docs { display: grid; gap: 4px; margin-top: 8px; }
+      .block-docs label { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; }
+      .block-count { font-size: 12px; color: var(--muted); font-weight: 600; }
+      .always-tag {
+        font-size: 11px; font-weight: 700; padding: 1px 8px; border-radius: 999px;
+        background: rgba(15, 139, 141, 0.14); color: var(--accent-dark);
+        border: 1px solid rgba(15, 139, 141, 0.35); margin-left: 6px;
+      }
       .highlight-view { margin-top: 8px; }
       .highlight-view img {
         width: 100%;
@@ -578,6 +593,17 @@
       </section>
 
       <section class="card">
+        <h3 id="blocksTitle">Undervisningsblokke</h3>
+        <div class="small" id="blocksSub">Del pensum op i kursusgange eller temaer, og vælg hvilke tekster der hører til hver blok. Tekster markeret som gennemgående er altid med.</div>
+        <div class="row">
+          <input id="newBlockName" type="text" placeholder="Navn på blok, fx 'Kursusgang 3: Netværk'" />
+          <button id="addBlockBtn" class="primary">Tilføj blok</button>
+        </div>
+        <div id="blocksState" class="small"></div>
+        <div id="blocksList" class="stack"></div>
+      </section>
+
+      <section class="card">
         <h3 id="workshopTitle">Øvelsesværksted</h3>
         <div class="small" id="workshopSub">Design en øvelse til en undervisningsgang med afsæt i dit pensum. Vælg rammerne, så skriver AI et udkast, du kan redigere og gemme.</div>
         <div class="row">
@@ -605,6 +631,10 @@
         <div class="field-label"><label for="exTopic" id="exTopicFieldLabel">Hvad skal øvelsen handle om?</label> <span class="field-help" id="exTopicHelp">— skriv emnet med dine egne ord; AI finder de relevante steder i teksterne.</span></div>
         <div class="row">
           <input id="exTopic" type="text" placeholder="Fx 'framing i politisk kommunikation'" />
+        </div>
+        <div class="field-label"><span id="exBlockLabel">Undervisningsblok</span> <span class="field-help" id="exBlockHelp">— vælg en blok for automatisk at bruge dens tekster.</span></div>
+        <div class="row">
+          <select id="exBlockSelect" style="min-width:280px;"></select>
         </div>
         <div class="field-label"><span id="exDocsLabel">Byg på disse tekster</span> <span class="field-help" id="exDocsHelp">— vælg mindst én, eller lad alle stå fravalgt for at bruge hele pensum.</span></div>
         <div id="exDocsList" class="stack"></div>
@@ -693,6 +723,10 @@
         </div>
         <div class="small" id="instanceFieldsHint">
           Chatvindue-navn er den interne titel i underviser-overblikket. Adgangskode er det, studerende bruger til login.
+        </div>
+        <div class="field-label"><span id="instanceBlockLabel">Hvilke tekster skal chatvinduet dække?</span></div>
+        <div class="row">
+          <select id="instanceBlockSelect" style="min-width:300px;"></select>
         </div>
         <div class="row">
           <input id="instanceName" type="text" placeholder="Chatvindue-navn (fx Hold A Forår 2026)" />
@@ -858,6 +892,24 @@
           llmTesting: "Tester forbindelsen",
           llmTestOk: "Forbindelse OK:",
           llmPrivacyWarning: "Bemærk: med OpenRouter sendes spørgsmål og uddrag af pensum til en ekstern udbyder. Pensumfiler og embeddings forbliver lokale, men chat-indhold forlader serveren. Overvej dette i forhold til kursets data.",
+          blocksTitle: "Undervisningsblokke",
+          blocksSub: "Del pensum op i kursusgange eller temaer, og vælg hvilke tekster der hører til hver blok. Tekster markeret som gennemgående er altid med.",
+          addBlockBtn: "Tilføj blok",
+          newBlockPlaceholder: "Navn på blok, fx 'Kursusgang 3: Netværk'",
+          noBlocksYet: "Ingen blokke endnu. Opret den første ovenfor.",
+          noDocsYet: "Upload tekster først.",
+          saveBlockDocs: "Gem tekstvalg",
+          blockSaved: "Blokken er gemt.",
+          blockNeedsName: "Giv blokken et navn.",
+          deleteBlockConfirm: "Slet denne blok? Teksterne slettes ikke.",
+          renamePrompt: "Nyt navn:",
+          alwaysIncluded: "gennemgående",
+          appliesToAllBlocks: "Gennemgående tekst (med i alle blokke)",
+          textsWord: "tekster",
+          wholeCurriculum: "Hele pensum",
+          exBlockLabel: "Undervisningsblok",
+          exBlockHelp: "— vælg en blok for automatisk at bruge dens tekster.",
+          instanceBlockLabel: "Hvilke tekster skal chatvinduet dække?",
           showInText: "📄 Vis i teksten",
           hideInText: "Skjul teksten",
           langTagLabel: "sprog",
@@ -1041,6 +1093,24 @@
           llmTesting: "Testing the connection",
           llmTestOk: "Connection OK:",
           llmPrivacyWarning: "Note: with OpenRouter, questions and excerpts from the curriculum are sent to an external provider. Curriculum files and embeddings stay local, but chat content leaves the server. Consider this in relation to your course data.",
+          blocksTitle: "Teaching blocks",
+          blocksSub: "Divide the curriculum into sessions or themes and choose which texts belong to each block. Texts marked as recurring are always included.",
+          addBlockBtn: "Add block",
+          newBlockPlaceholder: "Block name, e.g. 'Session 3: Networks'",
+          noBlocksYet: "No blocks yet. Create the first one above.",
+          noDocsYet: "Upload texts first.",
+          saveBlockDocs: "Save text selection",
+          blockSaved: "Block saved.",
+          blockNeedsName: "Give the block a name.",
+          deleteBlockConfirm: "Delete this block? The texts are not deleted.",
+          renamePrompt: "New name:",
+          alwaysIncluded: "recurring",
+          appliesToAllBlocks: "Recurring text (included in all blocks)",
+          textsWord: "texts",
+          wholeCurriculum: "Whole curriculum",
+          exBlockLabel: "Teaching block",
+          exBlockHelp: "— pick a block to use its texts automatically.",
+          instanceBlockLabel: "Which texts should this chat window cover?",
           showInText: "📄 Show in the text",
           hideInText: "Hide the text",
           langTagLabel: "language",
@@ -1182,6 +1252,12 @@
           ["aboutBody", "aboutBody"],
           ["aboutBody2", "aboutBody2"],
           ["coursesTitle", "coursesTitle"],
+          ["blocksTitle", "blocksTitle"],
+          ["blocksSub", "blocksSub"],
+          ["addBlockBtn", "addBlockBtn"],
+          ["exBlockLabel", "exBlockLabel"],
+          ["exBlockHelp", "exBlockHelp"],
+          ["instanceBlockLabel", "instanceBlockLabel"],
           ["coursesSub", "coursesSub"],
           ["llmSettingsSummary", "llmSettingsSummary"],
           ["llmSettingsSub", "llmSettingsSub"],
@@ -1984,6 +2060,79 @@
         }
       }
 
+      let courseBlocks = [];
+      let courseDocuments = [];
+
+      function documentLabel(doc) {
+        return cleanDisplayFilename(String(doc.display_name || doc.filename || ""));
+      }
+
+      function blockCardHtml(block) {
+        const attached = new Set(block.document_ids || []);
+        const rows = courseDocuments.map((doc) => {
+          const always = Boolean(doc.applies_to_all_blocks);
+          const checked = always || attached.has(doc.id) ? "checked" : "";
+          const disabled = always ? "disabled" : "";
+          const tag = always ? `<span class="always-tag">${escapeHtml(t("alwaysIncluded"))}</span>` : "";
+          return `<label><input type="checkbox" data-block-doc="${block.id}" value="${doc.id}" ${checked} ${disabled} />
+            <span>${escapeHtml(documentLabel(doc))}${tag}</span></label>`;
+        }).join("");
+        const total = courseDocuments.filter((d) => d.applies_to_all_blocks || attached.has(d.id)).length;
+        return `
+          <div class="block-card" data-block="${block.id}">
+            <h4>${escapeHtml(block.name)} <span class="block-count">(${total} ${escapeHtml(t("textsWord"))})</span></h4>
+            ${block.goal ? `<div class="small">${escapeHtml(block.goal)}</div>` : ""}
+            <div class="block-docs">${rows || `<span class="small">${escapeHtml(t("noDocsYet"))}</span>`}</div>
+            <div class="row">
+              <button data-action="save-block-docs" data-id="${block.id}" class="primary">${escapeHtml(t("saveBlockDocs"))}</button>
+              <button data-action="rename-block" data-id="${block.id}">${escapeHtml(t("renameDocBtn"))}</button>
+              <button data-action="delete-block" data-id="${block.id}" class="warn">${escapeHtml(t("deleteBtn"))}</button>
+            </div>
+          </div>`;
+      }
+
+      function renderBlocks() {
+        const list = document.getElementById("blocksList");
+        if (!courseBlocks.length) {
+          list.innerHTML = `<div class="small">${escapeHtml(t("noBlocksYet"))}</div>`;
+        } else {
+          list.innerHTML = courseBlocks.map(blockCardHtml).join("");
+        }
+        const sel = document.getElementById("exBlockSelect");
+        if (sel) {
+          const current = sel.value;
+          sel.innerHTML = `<option value="">${escapeHtml(t("wholeCurriculum"))}</option>`
+            + courseBlocks.map((b) => `<option value="${b.id}">${escapeHtml(b.name)}</option>`).join("");
+          if (current) sel.value = current;
+        }
+        const pubSel = document.getElementById("instanceBlockSelect");
+        if (pubSel) {
+          const current = pubSel.value;
+          pubSel.innerHTML = `<option value="">${escapeHtml(t("wholeCurriculum"))}</option>`
+            + courseBlocks.map((b) => `<option value="${b.id}">${escapeHtml(b.name)}</option>`).join("");
+          if (current) pubSel.value = current;
+        }
+      }
+
+      async function refreshBlocks() {
+        try {
+          const [blocksData, docsData] = await Promise.all([api("/blocks"), api("/documents")]);
+          courseBlocks = blocksData.blocks || [];
+          courseDocuments = docsData.documents || [];
+          document.getElementById("blocksState").innerHTML = "";
+          renderBlocks();
+        } catch (err) {
+          document.getElementById("blocksState").innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
+        }
+      }
+
+      function blockDocumentIds(blockId) {
+        const block = courseBlocks.find((b) => String(b.id) === String(blockId));
+        if (!block) return [];
+        const attached = new Set(block.document_ids || []);
+        return courseDocuments.filter((d) => d.applies_to_all_blocks || attached.has(d.id)).map((d) => d.id);
+      }
+
       async function refreshModel() {
         try {
           const data = await api("/settings/llm");
@@ -2009,6 +2158,10 @@
               <strong>${escapeHtml(docDisplayName(d))}</strong>
               ${d.display_name ? `<span class="mono">(${escapeHtml(cleanDisplayFilename(d.filename))})</span>` : ""}
               <div class="mono">id=${d.id} | tilstand=${escapeHtml(scanModeLabel(d.scan_mode))}${infoBadges(d.language, d.chunk_count)}</div>
+              <label style="display:flex;gap:6px;align-items:center;margin-top:4px;">
+                <input type="checkbox" data-action="toggle-all-blocks" data-id="${d.id}" ${d.applies_to_all_blocks ? "checked" : ""} />
+                <span>${escapeHtml(t("appliesToAllBlocks"))}</span>
+              </label>
               <div class="row">
                 <button data-action="rename-doc" data-id="${d.id}" data-current="${escapeHtml(docDisplayName(d))}">${escapeHtml(t("renameDocBtn"))}</button>
                 <button data-action="reingest-digital" data-id="${d.id}">Genindlæs digitalt</button>
@@ -2351,11 +2504,14 @@
             instancesState.innerHTML = `<span class="err">${escapeHtml(uiLang === "en" ? "Confirm that you reviewed the student prompt before publish." : "Bekræft at student-prompten er gennemgået før publicering.")}</span>`;
             return;
           }
+          const blockSel = document.getElementById("instanceBlockSelect");
+          const blockId = blockSel && blockSel.value ? Number(blockSel.value) : null;
           const created = await api("/instances", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               name,
+              block_id: blockId,
               instance_code: null,
               instance_password,
               student_editable_instructions: studentEditable,
@@ -2689,6 +2845,89 @@
 
       openPreviewBtnEl.addEventListener("click", openStudentPreview);
 
+      docsList.addEventListener("change", async (ev) => {
+        const box = ev.target.closest("input[data-action='toggle-all-blocks']");
+        if (!box) return;
+        try {
+          await api(`/documents/${box.dataset.id}/all-blocks`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ applies_to_all_blocks: box.checked }),
+          });
+          await refreshBlocks();
+        } catch (err) {
+          docsState.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
+          box.checked = !box.checked;
+        }
+      });
+
+      document.getElementById("addBlockBtn").addEventListener("click", async () => {
+        const input = document.getElementById("newBlockName");
+        const name = input.value.trim();
+        const stateEl = document.getElementById("blocksState");
+        if (!name) {
+          stateEl.innerHTML = `<span class="err">${escapeHtml(t("blockNeedsName"))}</span>`;
+          return;
+        }
+        try {
+          await api("/blocks", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ name }),
+          });
+          input.value = "";
+          await refreshBlocks();
+        } catch (err) {
+          stateEl.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
+        }
+      });
+
+      document.getElementById("blocksList").addEventListener("click", async (ev) => {
+        const btn = ev.target.closest("[data-action]");
+        if (!btn) return;
+        const id = btn.dataset.id;
+        const stateEl = document.getElementById("blocksState");
+        try {
+          if (btn.dataset.action === "save-block-docs") {
+            const boxes = Array.from(document.querySelectorAll(`input[data-block-doc='${id}']:checked:not(:disabled)`));
+            await api(`/blocks/${id}/documents`, {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ document_ids: boxes.map((b) => Number(b.value)) }),
+            });
+            stateEl.innerHTML = `<span class="ok">${escapeHtml(t("blockSaved"))}</span>`;
+            await refreshBlocks();
+          } else if (btn.dataset.action === "rename-block") {
+            const block = courseBlocks.find((b) => String(b.id) === String(id));
+            const name = prompt(t("renamePrompt"), block ? block.name : "");
+            if (!name || !name.trim()) return;
+            await api(`/blocks/${id}`, {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ name: name.trim() }),
+            });
+            await refreshBlocks();
+          } else if (btn.dataset.action === "delete-block") {
+            if (!confirm(t("deleteBlockConfirm"))) return;
+            await api(`/blocks/${id}`, { method: "DELETE" });
+            await refreshBlocks();
+          }
+        } catch (err) {
+          stateEl.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
+        }
+      });
+
+      const exBlockSelectEl = document.getElementById("exBlockSelect");
+      if (exBlockSelectEl) {
+        exBlockSelectEl.addEventListener("change", () => {
+          const ids = new Set(blockDocumentIds(exBlockSelectEl.value));
+          document.querySelectorAll("#exDocsList input[type=checkbox]").forEach((box) => {
+            const doc = courseDocuments.find((d) => documentLabel(d) === box.value || String(d.filename) === box.value);
+            box.checked = exBlockSelectEl.value ? Boolean(doc && ids.has(doc.id)) : false;
+          });
+        });
+      }
+
       document.getElementById("sources").addEventListener("click", (ev) => {
         const btn = ev.target.closest("[data-action='show-in-text']");
         if (!btn) return;
@@ -2800,6 +3039,7 @@
           await refreshLiveSystemPromptPreview();
           await refreshLlmSettings();
           await refreshModel();
+          await refreshBlocks();
           applyI18n();
           applyLockUI();
           showView(viewFromPath(window.location.pathname), false);

@@ -84,6 +84,14 @@ from .db import (
     set_bot_instance_status,
     insert_student_chat_message,
     set_course_locked,
+    list_blocks_for_course,
+    create_block,
+    update_block,
+    delete_block,
+    set_block_documents,
+    set_document_applies_to_all,
+    resolve_block_document_ids,
+    copy_block_chunks_to_instance,
     update_document_display_name,
     upsert_course_prompt,
 )
@@ -230,8 +238,22 @@ class DocumentRenameRequest(BaseModel):
     display_name: str = Field(min_length=1, max_length=200)
 
 
+class BlockRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    goal: Optional[str] = Field(default=None, max_length=2000)
+
+
+class BlockDocumentsRequest(BaseModel):
+    document_ids: List[int] = Field(default_factory=list)
+
+
+class DocumentAllBlocksRequest(BaseModel):
+    applies_to_all_blocks: bool
+
+
 class InstanceCreateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=200)
+    block_id: Optional[int] = None
     instance_code: Optional[str] = None
     instance_password: str = Field(min_length=4, max_length=200)
     student_editable_instructions: Optional[str] = None
@@ -624,7 +646,10 @@ def publish_instance(req: InstanceCreateRequest, username: str = Depends(require
                 chosen_code = None
         if not created:
             raise HTTPException(status_code=500, detail="Could not generate unique instance code.")
-        chunk_count = copy_course_chunks_to_instance(conn, course_id, int(created["id"]))
+        if req.block_id:
+            chunk_count = copy_block_chunks_to_instance(conn, course_id, int(created["id"]), int(req.block_id))
+        else:
+            chunk_count = copy_course_chunks_to_instance(conn, course_id, int(created["id"]))
         conn.commit()
     created["chunk_count"] = chunk_count
     return {"instance": created}
@@ -1647,6 +1672,85 @@ def rename_document(
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
         conn.commit()
     return {"ok": True, "document_id": document_id, "display_name": req.display_name.strip()}
+
+
+@app.get("/blocks")
+def read_blocks(username: str = Depends(require_auth)) -> dict[str, object]:
+    settings = load_settings()
+    course = _active_course_for_request(username)
+    with get_connection(settings) as conn:
+        blocks = list_blocks_for_course(conn, int(course["id"]))
+    return {"course_id": course["id"], "blocks": blocks}
+
+
+@app.post("/blocks")
+def add_block(req: BlockRequest, username: str = Depends(require_auth)) -> dict[str, object]:
+    settings = load_settings()
+    course = _active_course_for_request(username)
+    _reject_if_course_locked(course)
+    with get_connection(settings) as conn:
+        block = create_block(conn, int(course["id"]), req.name.strip(), (req.goal or "").strip() or None)
+        conn.commit()
+    return {"block": block}
+
+
+@app.put("/blocks/{block_id}")
+def edit_block(block_id: int, req: BlockRequest, username: str = Depends(require_auth)) -> dict[str, object]:
+    settings = load_settings()
+    course = _active_course_for_request(username)
+    _reject_if_course_locked(course)
+    with get_connection(settings) as conn:
+        block = update_block(conn, block_id, int(course["id"]), req.name.strip(), (req.goal or "").strip() or None)
+        if not block:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Block not found.")
+        conn.commit()
+    return {"block": block}
+
+
+@app.delete("/blocks/{block_id}")
+def remove_block(block_id: int, username: str = Depends(require_auth)) -> dict[str, object]:
+    settings = load_settings()
+    course = _active_course_for_request(username)
+    _reject_if_course_locked(course)
+    with get_connection(settings) as conn:
+        if not delete_block(conn, block_id, int(course["id"])):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Block not found.")
+        conn.commit()
+    return {"ok": True, "block_id": block_id}
+
+
+@app.put("/blocks/{block_id}/documents")
+def set_documents_for_block(
+    block_id: int,
+    req: BlockDocumentsRequest,
+    username: str = Depends(require_auth),
+) -> dict[str, object]:
+    settings = load_settings()
+    course = _active_course_for_request(username)
+    _reject_if_course_locked(course)
+    with get_connection(settings) as conn:
+        attached = set_block_documents(conn, block_id, int(course["id"]), req.document_ids)
+        if attached is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Block not found.")
+        conn.commit()
+    return {"block_id": block_id, "document_ids": attached}
+
+
+@app.put("/documents/{document_id}/all-blocks")
+def toggle_document_all_blocks(
+    document_id: int,
+    req: DocumentAllBlocksRequest,
+    username: str = Depends(require_auth),
+) -> dict[str, object]:
+    settings = load_settings()
+    course = _active_course_for_request(username)
+    _reject_if_course_locked(course)
+    with get_connection(settings) as conn:
+        ok = set_document_applies_to_all(conn, document_id, int(course["id"]), req.applies_to_all_blocks)
+        if not ok:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
+        conn.commit()
+    return {"document_id": document_id, "applies_to_all_blocks": req.applies_to_all_blocks}
 
 
 @app.get("/documents/{document_id}/highlight")

@@ -266,6 +266,55 @@ def ensure_schema(settings: Settings) -> None:
             )
             cur.execute(
                 """
+                CREATE TABLE IF NOT EXISTS course_blocks (
+                    id BIGSERIAL PRIMARY KEY,
+                    course_id BIGINT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+                    name TEXT NOT NULL,
+                    goal TEXT,
+                    position INTEGER NOT NULL DEFAULT 0,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                );
+                """
+            )
+            cur.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_course_blocks_course
+                ON course_blocks(course_id, position);
+                """
+            )
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS block_documents (
+                    block_id BIGINT NOT NULL REFERENCES course_blocks(id) ON DELETE CASCADE,
+                    document_id BIGINT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+                    PRIMARY KEY (block_id, document_id)
+                );
+                """
+            )
+            cur.execute(
+                """
+                SELECT EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_name = 'documents' AND column_name = 'applies_to_all_blocks'
+                );
+                """
+            )
+            if not cur.fetchone()[0]:
+                cur.execute(
+                    "ALTER TABLE documents ADD COLUMN applies_to_all_blocks BOOLEAN NOT NULL DEFAULT FALSE;"
+                )
+            cur.execute(
+                """
+                SELECT EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_name = 'bot_instances' AND column_name = 'source_block_id'
+                );
+                """
+            )
+            if not cur.fetchone()[0]:
+                cur.execute("ALTER TABLE bot_instances ADD COLUMN source_block_id BIGINT;")
+            cur.execute(
+                """
                 CREATE TABLE IF NOT EXISTS llm_settings (
                     id INTEGER PRIMARY KEY DEFAULT 1,
                     provider TEXT NOT NULL DEFAULT 'ollama',
@@ -734,7 +783,8 @@ def list_documents_for_course(
             SELECT d.id, d.filename, d.path, d.language, d.created_at,
                    COALESCE(cn.chunk_count, 0) AS chunk_count,
                    ij.scan_mode,
-                   d.display_name
+                   d.display_name,
+                   d.applies_to_all_blocks
             FROM documents d
             LEFT JOIN (
                 SELECT document_id, COUNT(*) AS chunk_count
@@ -765,6 +815,7 @@ def list_documents_for_course(
             "chunk_count": row[5],
             "scan_mode": row[6] or "digital",
             "display_name": row[7],
+            "applies_to_all_blocks": bool(row[8]),
         }
         for row in rows
     ]
@@ -1640,3 +1691,186 @@ def get_instance_chunk_content(
         )
         row = cur.fetchone()
     return row[0] if row else None
+
+
+def _block_row_to_dict(row: tuple[Any, ...]) -> dict[str, Any]:
+    return {
+        "id": row[0],
+        "course_id": row[1],
+        "name": row[2],
+        "goal": row[3],
+        "position": row[4],
+        "created_at": row[5].isoformat() if isinstance(row[5], datetime) else row[5],
+    }
+
+
+def list_blocks_for_course(conn: psycopg.Connection, course_id: int) -> list[dict[str, Any]]:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT b.id, b.course_id, b.name, b.goal, b.position, b.created_at,
+                   COALESCE(ARRAY_AGG(bd.document_id) FILTER (WHERE bd.document_id IS NOT NULL), '{}')
+            FROM course_blocks b
+            LEFT JOIN block_documents bd ON bd.block_id = b.id
+            WHERE b.course_id = %s
+            GROUP BY b.id
+            ORDER BY b.position ASC, b.id ASC;
+            """,
+            (course_id,),
+        )
+        rows = cur.fetchall()
+    blocks = []
+    for row in rows:
+        item = _block_row_to_dict(row[:6])
+        item["document_ids"] = list(row[6] or [])
+        blocks.append(item)
+    return blocks
+
+
+def create_block(
+    conn: psycopg.Connection,
+    course_id: int,
+    name: str,
+    goal: Optional[str] = None,
+) -> dict[str, Any]:
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT COALESCE(MAX(position), -1) + 1 FROM course_blocks WHERE course_id = %s;",
+            (course_id,),
+        )
+        position = cur.fetchone()[0]
+        cur.execute(
+            """
+            INSERT INTO course_blocks (course_id, name, goal, position)
+            VALUES (%s, %s, %s, %s)
+            RETURNING id, course_id, name, goal, position, created_at;
+            """,
+            (course_id, name, goal, position),
+        )
+        row = cur.fetchone()
+    item = _block_row_to_dict(row)
+    item["document_ids"] = []
+    return item
+
+
+def update_block(
+    conn: psycopg.Connection,
+    block_id: int,
+    course_id: int,
+    name: Optional[str] = None,
+    goal: Optional[str] = None,
+) -> Optional[dict[str, Any]]:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            UPDATE course_blocks
+            SET name = COALESCE(%s, name),
+                goal = COALESCE(%s, goal)
+            WHERE id = %s AND course_id = %s
+            RETURNING id, course_id, name, goal, position, created_at;
+            """,
+            (name, goal, block_id, course_id),
+        )
+        row = cur.fetchone()
+    return _block_row_to_dict(row) if row else None
+
+
+def delete_block(conn: psycopg.Connection, block_id: int, course_id: int) -> bool:
+    with conn.cursor() as cur:
+        cur.execute(
+            "DELETE FROM course_blocks WHERE id = %s AND course_id = %s RETURNING id;",
+            (block_id, course_id),
+        )
+        return bool(cur.fetchone())
+
+
+def set_block_documents(
+    conn: psycopg.Connection,
+    block_id: int,
+    course_id: int,
+    document_ids: list[int],
+) -> Optional[list[int]]:
+    with conn.cursor() as cur:
+        cur.execute("SELECT 1 FROM course_blocks WHERE id = %s AND course_id = %s;", (block_id, course_id))
+        if not cur.fetchone():
+            return None
+        cur.execute("DELETE FROM block_documents WHERE block_id = %s;", (block_id,))
+        if document_ids:
+            # Only accept documents that belong to the same course.
+            cur.execute(
+                """
+                INSERT INTO block_documents (block_id, document_id)
+                SELECT %s, d.id FROM documents d
+                WHERE d.id = ANY(%s) AND d.course_id = %s
+                RETURNING document_id;
+                """,
+                (block_id, list(document_ids), course_id),
+            )
+            return [r[0] for r in cur.fetchall()]
+        return []
+
+
+def set_document_applies_to_all(
+    conn: psycopg.Connection,
+    document_id: int,
+    course_id: int,
+    applies: bool,
+) -> bool:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            UPDATE documents SET applies_to_all_blocks = %s
+            WHERE id = %s AND course_id = %s
+            RETURNING id;
+            """,
+            (applies, document_id, course_id),
+        )
+        return bool(cur.fetchone())
+
+
+def resolve_block_document_ids(conn: psycopg.Connection, block_id: int, course_id: int) -> list[int]:
+    """Documents in a block: those explicitly attached plus any marked as
+    applying to every block (e.g. a core textbook)."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT DISTINCT d.id
+            FROM documents d
+            LEFT JOIN block_documents bd ON bd.document_id = d.id AND bd.block_id = %s
+            WHERE d.course_id = %s
+              AND (bd.document_id IS NOT NULL OR d.applies_to_all_blocks = TRUE)
+            ORDER BY d.id;
+            """,
+            (block_id, course_id),
+        )
+        return [r[0] for r in cur.fetchall()]
+
+
+def copy_block_chunks_to_instance(
+    conn: psycopg.Connection,
+    source_course_id: int,
+    instance_id: int,
+    block_id: int,
+) -> int:
+    """Freeze only the documents belonging to one teaching block."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO bot_instance_chunks (
+                instance_id, source_document_id, filename,
+                page_start, chunk_index, chunk_role, content, embedding
+            )
+            SELECT
+                %s, d.id,
+                COALESCE(NULLIF(d.display_name, ''), d.filename),
+                c.page_start, c.chunk_index, c.chunk_role, c.content, c.embedding
+            FROM chunks c
+            JOIN documents d ON d.id = c.document_id
+            LEFT JOIN block_documents bd ON bd.document_id = d.id AND bd.block_id = %s
+            WHERE d.course_id = %s
+              AND (bd.document_id IS NOT NULL OR d.applies_to_all_blocks = TRUE)
+            RETURNING id;
+            """,
+            (instance_id, block_id, source_course_id),
+        )
+        return len(cur.fetchall())
