@@ -225,3 +225,66 @@ def test_openrouter_error_codes_map_to_readable_messages(monkeypatch, code, frag
     with pytest.raises(llm.LlmError) as exc:
         llm._generate_openrouter("Hi", "m", REAL_KEY)
     assert fragment in str(exc.value)
+
+
+def test_test_endpoint_uses_draft_key_before_saving(client: TestClient, auth_headers, monkeypatch):
+    """The teacher must be able to validate a pasted key that is not stored yet."""
+    seen = {}
+
+    def fake_generate(prompt, settings, config):
+        seen["provider"] = config.provider
+        seen["model"] = config.model
+        seen["api_key"] = config.api_key
+        return "OK"
+
+    monkeypatch.setattr(main, "generate_with_config", fake_generate)
+    monkeypatch.setattr(main, "get_llm_settings", lambda conn: None)
+
+    resp = client.post(
+        "/settings/llm/test",
+        json={"provider": "openrouter", "chat_model": "deepseek/deepseek-v4-flash-0731", "api_key": REAL_KEY},
+        headers=auth_headers,
+    )
+    assert resp.status_code == 200
+    assert seen["provider"] == "openrouter"
+    assert seen["api_key"] == REAL_KEY
+    assert REAL_KEY not in resp.text
+
+
+def test_test_endpoint_without_draft_key_requires_stored_key(client: TestClient, auth_headers, monkeypatch):
+    monkeypatch.setattr(main, "get_llm_settings", lambda conn: None)
+
+    resp = client.post(
+        "/settings/llm/test",
+        json={"provider": "openrouter", "chat_model": "deepseek/deepseek-v4-flash-0731"},
+        headers=auth_headers,
+    )
+    assert resp.status_code == 400
+    assert "api-nøgle" in resp.json()["detail"].lower()
+
+
+def test_ollama_unknown_model_gives_actionable_error(monkeypatch):
+    """Regression: provider=ollama with an OpenRouter model id must not report
+    'could not reach Ollama' — it must name the missing model."""
+
+    class FakeResponse:
+        status_code = 404
+
+    class FakeClient:
+        def __init__(self, *a, **k):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def post(self, *a, **k):
+            return FakeResponse()
+
+    monkeypatch.setattr(llm.httpx, "Client", FakeClient)
+    with pytest.raises(llm.LlmError) as exc:
+        llm._generate_ollama("hi", _settings(), "deepseek/deepseek-v4-flash-0731")
+    assert "deepseek/deepseek-v4-flash-0731" in str(exc.value)
+    assert "Ollama" in str(exc.value)

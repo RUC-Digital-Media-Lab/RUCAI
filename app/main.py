@@ -88,12 +88,13 @@ from .db import (
 from .ingest import detect_scan_mode, process_ingest_job
 from .llm import (
     OPENROUTER_RECOMMENDED_MODELS,
+    LlmConfig,
     LlmError,
     generate_answer,
     generate_with_config,
     resolve_llm_config,
 )
-from .secrets_store import SecretsError, encrypt_secret, mask_secret
+from .secrets_store import SecretsError, decrypt_secret, encrypt_secret, mask_secret
 from .prompts import (
     DEFAULT_EDITABLE_INSTRUCTIONS,
     LOCKED_SAFETY_BLOCK,
@@ -251,6 +252,14 @@ class StudentChatRequest(BaseModel):
 
 class RuntimeModelRequest(BaseModel):
     chat_model: str = Field(min_length=1, max_length=120)
+
+
+class LlmTestRequest(BaseModel):
+    """Optional draft config so a key can be validated before it is saved."""
+
+    provider: Optional[Literal["ollama", "openrouter"]] = None
+    chat_model: Optional[str] = Field(default=None, max_length=200)
+    api_key: Optional[str] = Field(default=None, max_length=400)
 
 
 class LlmSettingsRequest(BaseModel):
@@ -434,6 +443,34 @@ def _llm_settings_payload(settings) -> dict[str, object]:
     }
 
 
+def _draft_llm_config(req: "LlmTestRequest", settings) -> LlmConfig:
+    """Build a config from unsaved form values, reusing the stored key when
+    the teacher is only changing the model."""
+    provider = req.provider or "ollama"
+    model = (req.chat_model or "").strip()
+    if provider == "ollama":
+        return LlmConfig(provider="ollama", model=model or _normalize_chat_model(str(settings.chat_model or "")))
+
+    api_key = (req.api_key or "").strip()
+    if not api_key:
+        stored = None
+        try:
+            with get_connection(settings) as conn:
+                stored = get_llm_settings(conn)
+        except Exception:
+            stored = None
+        encrypted = (stored or {}).get("api_key_encrypted")
+        if not encrypted:
+            raise LlmError("Indsæt en OpenRouter API-nøgle, før du tester forbindelsen.")
+        try:
+            api_key = decrypt_secret(str(encrypted))
+        except SecretsError as exc:
+            raise LlmError(str(exc)) from exc
+    if not model:
+        model = OPENROUTER_RECOMMENDED_MODELS[0]["id"]
+    return LlmConfig(provider="openrouter", model=model, api_key=api_key)
+
+
 @app.get("/settings/llm")
 def read_llm_settings(username: str = Depends(require_auth)) -> dict[str, object]:
     return _llm_settings_payload(load_settings())
@@ -495,10 +532,13 @@ def remove_llm_api_key(username: str = Depends(require_auth)) -> dict[str, objec
 
 
 @app.post("/settings/llm/test")
-def test_llm_settings(username: str = Depends(require_auth)) -> dict[str, object]:
+def test_llm_settings(
+    req: Optional[LlmTestRequest] = None,
+    username: str = Depends(require_auth),
+) -> dict[str, object]:
     settings = load_settings()
     try:
-        config = resolve_llm_config(settings)
+        config = _draft_llm_config(req, settings) if (req and req.provider) else resolve_llm_config(settings)
     except LlmError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 

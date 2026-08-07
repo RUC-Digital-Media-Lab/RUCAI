@@ -465,9 +465,10 @@
           </div>
 
           <div class="row" style="margin-top:12px;">
-            <button id="llmSaveBtn" class="primary">Gem indstillinger</button>
-            <button id="llmTestBtn">Test forbindelse</button>
+            <button id="llmSaveBtn" class="primary">Bekræft og gem</button>
+            <button id="llmTestBtn">Test uden at gemme</button>
           </div>
+          <div id="llmActiveState" class="small"></div>
           <div id="llmSettingsState" class="small"></div>
           <div class="small" id="llmEmbeddingNote"></div>
         </details>
@@ -836,8 +837,12 @@
           llmApiKeyLabel: "OpenRouter API-nøgle",
           llmApiKeyHelp: "Opret en nøgle på openrouter.ai/keys og indsæt den her. Nøglen gemmes krypteret og vises aldrig igen.",
           llmCustomModelHelp: "Eller indtast et vilkårligt model-id fra openrouter.ai/models:",
-          llmSaveBtn: "Gem indstillinger",
-          llmTestBtn: "Test forbindelse",
+          llmSaveBtn: "Bekræft og gem",
+          llmTestBtn: "Test uden at gemme",
+          llmVerifying: "Kontrollerer nøgle og model",
+          llmSavedVerified: "Gemt og verificeret:",
+          llmNotSaved: "Indstillingerne blev IKKE gemt. Ret fejlen og prøv igen.",
+          llmActiveLabel: "Aktiv nu:",
           llmClearKeyBtn: "Fjern nøgle",
           llmKeyStored: "Nøgle gemt:",
           llmKeyMissing: "Ingen nøgle gemt endnu.",
@@ -1013,8 +1018,12 @@
           llmApiKeyLabel: "OpenRouter API key",
           llmApiKeyHelp: "Create a key at openrouter.ai/keys and paste it here. The key is stored encrypted and never shown again.",
           llmCustomModelHelp: "Or enter any model id from openrouter.ai/models:",
-          llmSaveBtn: "Save settings",
-          llmTestBtn: "Test connection",
+          llmSaveBtn: "Confirm and save",
+          llmTestBtn: "Test without saving",
+          llmVerifying: "Checking key and model",
+          llmSavedVerified: "Saved and verified:",
+          llmNotSaved: "Settings were NOT saved. Fix the error and try again.",
+          llmActiveLabel: "Active now:",
           llmClearKeyBtn: "Remove key",
           llmKeyStored: "Key stored:",
           llmKeyMissing: "No key stored yet.",
@@ -1916,6 +1925,11 @@
             ? `<span class="ok">${escapeHtml(t("llmKeyStored"))} ${escapeHtml(data.api_key_hint || "")}</span>`
             : `<span class="small">${escapeHtml(t("llmKeyMissing"))}</span>`;
           document.getElementById("llmEmbeddingNote").textContent = data.embedding_note || "";
+          const activeEl = document.getElementById("llmActiveState");
+          if (activeEl) {
+            const providerName = provider === "openrouter" ? t("llmProviderOpenrouterLabel") : t("llmProviderOllamaLabel");
+            activeEl.innerHTML = `<strong>${escapeHtml(t("llmActiveLabel"))}</strong> ${escapeHtml(providerName)} · ${escapeHtml(data.chat_model || "-")}`;
+          }
           applyLlmProviderVisibility();
         } catch (err) {
           document.getElementById("llmSettingsState").innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
@@ -2688,20 +2702,29 @@
           chatModel = document.getElementById("llmOllamaModel").value;
         }
         const timer = startBusyButton(btn, t("working"));
+        startThinking(stateEl, t("llmVerifying"));
         try {
           const body = { provider, chat_model: chatModel };
           if (apiKey) body.api_key = apiKey;
+          // Validate before persisting so a bad key is never stored.
+          const probe = await api("/settings/llm/test", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          });
           await api("/settings/llm", {
             method: "PUT",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(body),
           });
           keyEl.value = "";
-          stateEl.innerHTML = `<span class="ok">${escapeHtml(t("llmSaved"))}</span>`;
+          stopThinking(stateEl);
+          stateEl.innerHTML = `<span class="ok">${escapeHtml(t("llmSavedVerified"))} ${escapeHtml(String(probe.model))} — ${escapeHtml(String(probe.elapsed_seconds))}s</span>`;
           await refreshLlmSettings();
           await refreshModel();
         } catch (err) {
-          stateEl.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
+          stopThinking(stateEl);
+          stateEl.innerHTML = `<span class="err">${escapeHtml(err.message)}</span><br><span class="small">${escapeHtml(t("llmNotSaved"))}</span>`;
         } finally {
           stopBusyButton(btn, timer);
         }
@@ -2712,8 +2735,19 @@
         const stateEl = document.getElementById("llmSettingsState");
         const timer = startBusyButton(btn, t("working"));
         startThinking(stateEl, t("llmTesting"));
+        const provider = llmSelectedProvider();
+        const apiKey = document.getElementById("llmApiKey").value.trim();
+        const chatModel = provider === "openrouter"
+          ? (document.getElementById("llmCustomModel").value.trim() || document.getElementById("llmOpenrouterModel").value)
+          : document.getElementById("llmOllamaModel").value;
         try {
-          const data = await api("/settings/llm/test", { method: "POST" });
+          const body = { provider, chat_model: chatModel };
+          if (apiKey) body.api_key = apiKey;
+          const data = await api("/settings/llm/test", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          });
           stopThinking(stateEl);
           stateEl.innerHTML = `<span class="ok">${escapeHtml(t("llmTestOk"))} ${escapeHtml(String(data.model))} — ${escapeHtml(String(data.elapsed_seconds))}s</span>`;
         } catch (err) {

@@ -1599,6 +1599,7 @@ def clear_llm_api_key(conn: psycopg.Connection) -> bool:
             SET api_key_encrypted = NULL,
                 api_key_hint = NULL,
                 provider = 'ollama',
+                chat_model = NULL,
                 updated_at = NOW()
             WHERE id = 1
             RETURNING id;

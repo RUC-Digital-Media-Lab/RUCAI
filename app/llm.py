@@ -117,6 +117,11 @@ def _generate_ollama(prompt: str, settings: Settings, model: str) -> str:
     }
     with httpx.Client(timeout=_chat_timeout_seconds()) as client:
         resp = client.post(url, json=payload)
+        if resp.status_code == 404:
+            raise LlmError(
+                f"Modellen '{model}' findes ikke i Ollama. "
+                "Vælg en lokal model, eller skift udbyder til OpenRouter."
+            )
         resp.raise_for_status()
         data = resp.json()
     response = data.get("response")
