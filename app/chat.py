@@ -606,6 +606,7 @@ def build_grouped_sources(
             snippets.append(
                 {
                     "filename": _display_filename(str(ctx.get("filename") or "")),
+                    "document_id": ctx.get("document_id"),
                     "page_start": ctx.get("page_start"),
                     "page_end": ctx.get("page_end"),
                     "chunk_index": ctx.get("chunk_index"),

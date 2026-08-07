@@ -296,6 +296,16 @@
       }
       .course-card.new-card:hover { background: rgba(15, 139, 141, 0.06); }
       .course-card.example-card { border-color: rgba(255, 127, 17, 0.4); background: rgba(255, 228, 191, 0.28); }
+      .highlight-view { margin-top: 8px; }
+      .highlight-view img {
+        width: 100%;
+        max-width: 720px;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        box-shadow: 0 8px 18px rgba(16, 22, 19, 0.10);
+        background: #fff;
+      }
+      .show-in-text-btn { padding: 5px 10px; font-size: 12px; margin-top: 6px; }
       .import-box {
         border: 1px dashed rgba(15, 139, 141, 0.5);
         background: rgba(15, 139, 141, 0.05);
@@ -848,6 +858,8 @@
           llmTesting: "Tester forbindelsen",
           llmTestOk: "Forbindelse OK:",
           llmPrivacyWarning: "Bemærk: med OpenRouter sendes spørgsmål og uddrag af pensum til en ekstern udbyder. Pensumfiler og embeddings forbliver lokale, men chat-indhold forlader serveren. Overvej dette i forhold til kursets data.",
+          showInText: "📄 Vis i teksten",
+          hideInText: "Skjul teksten",
           langTagLabel: "sprog",
           excerptsTagLabel: "tekstuddrag",
           renameDocBtn: "Omdøb",
@@ -1029,6 +1041,8 @@
           llmTesting: "Testing the connection",
           llmTestOk: "Connection OK:",
           llmPrivacyWarning: "Note: with OpenRouter, questions and excerpts from the curriculum are sent to an external provider. Curriculum files and embeddings stay local, but chat content leaves the server. Consider this in relation to your course data.",
+          showInText: "📄 Show in the text",
+          hideInText: "Hide the text",
           langTagLabel: "language",
           excerptsTagLabel: "text excerpts",
           renameDocBtn: "Rename",
@@ -1383,6 +1397,37 @@
         });
       }
 
+      async function loadHighlightImage(btn, url) {
+        const holder = btn.parentElement.querySelector(".highlight-view");
+        if (!holder) return;
+        if (holder.dataset.loaded === "1") {
+          const shown = holder.style.display !== "none";
+          holder.style.display = shown ? "none" : "block";
+          btn.textContent = shown ? t("showInText") : t("hideInText");
+          return;
+        }
+        const timer = startBusyButton(btn, t("working"));
+        try {
+          const resp = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+          if (!resp.ok) {
+            let msg = `HTTP ${resp.status}`;
+            try { msg = (await resp.json()).detail || msg; } catch (e) {}
+            throw new Error(msg);
+          }
+          const blob = await resp.blob();
+          const img = document.createElement("img");
+          img.src = URL.createObjectURL(blob);
+          img.alt = t("showInText");
+          holder.appendChild(img);
+          holder.dataset.loaded = "1";
+          btn.textContent = t("hideInText");
+        } catch (err) {
+          holder.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
+        } finally {
+          stopBusyButton(btn, timer);
+        }
+      }
+
       function renderReferenceMentions(container, data) {
         container.innerHTML = "";
         const mentions = Array.isArray(data?.reference_mentions) ? data.reference_mentions : [];
@@ -1425,11 +1470,17 @@
             const snippetsHtml = snippets.map((sn) => {
               const fullText = String(sn.content || "");
               const shortText = fullText.length > maxPreviewChars ? `${fullText.slice(0, maxPreviewChars)}...` : fullText;
+              const canShow = sn.document_id != null && sn.page_start != null && sn.chunk_index != null;
+              const showBtn = canShow
+                ? `<button class="show-in-text-btn" data-action="show-in-text" data-doc="${escapeHtml(String(sn.document_id))}" data-page="${escapeHtml(String(sn.page_start))}" data-chunk="${escapeHtml(String(sn.chunk_index))}">${escapeHtml(t("showInText"))}</button>`
+                : "";
               return `
                 <div style="margin-top:6px;">
-                  <strong>${escapeHtml(uiLang === "en" ? "Retrieved passage" : "Fremfundet tekstuddrag")}</strong> · p${escapeHtml(String(sn.page_start ?? "?"))} idx ${escapeHtml(String(sn.chunk_index ?? "?"))}<br>
+                  <strong>${escapeHtml(uiLang === "en" ? "Retrieved passage" : "Fremfundet tekstuddrag")}</strong> · s. ${escapeHtml(String(sn.page_start ?? "?"))}<br>
                   ${escapeHtml(shortText)}
                   <details><summary>${escapeHtml(uiLang === "en" ? "Show full excerpt" : "Vis hele uddraget")}</summary>${escapeHtml(fullText)}</details>
+                  ${showBtn}
+                  <div class="highlight-view"></div>
                 </div>
               `;
             }).join("");
@@ -2637,6 +2688,14 @@
       });
 
       openPreviewBtnEl.addEventListener("click", openStudentPreview);
+
+      document.getElementById("sources").addEventListener("click", (ev) => {
+        const btn = ev.target.closest("[data-action='show-in-text']");
+        if (!btn) return;
+        const url = `/documents/${encodeURIComponent(btn.dataset.doc)}/highlight`
+          + `?page=${encodeURIComponent(btn.dataset.page)}&chunk_index=${encodeURIComponent(btn.dataset.chunk)}`;
+        loadHighlightImage(btn, url);
+      });
 
       document.getElementById("llmProviderOllama").addEventListener("change", applyLlmProviderVisibility);
       document.getElementById("llmProviderOpenrouter").addEventListener("change", applyLlmProviderVisibility);

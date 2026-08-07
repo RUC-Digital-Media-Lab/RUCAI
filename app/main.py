@@ -12,7 +12,7 @@ from pathlib import Path
 from threading import Thread
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile, status
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -71,6 +71,8 @@ from .db import (
     list_bot_instance_documents,
     get_course_prompt,
     get_document,
+    get_chunk_content,
+    get_instance_chunk_content,
     get_connection,
     get_ingest_job,
     insert_chat_message,
@@ -86,6 +88,7 @@ from .db import (
     upsert_course_prompt,
 )
 from .ingest import detect_scan_mode, process_ingest_job
+from .pdf_highlight import HighlightError, render_highlighted_page
 from .llm import (
     OPENROUTER_RECOMMENDED_MODELS,
     LlmConfig,
@@ -752,6 +755,30 @@ def student_documents(instance_id: int = Depends(require_student_auth)) -> dict[
     return {"instance_id": instance_id, "documents": docs}
 
 
+@app.get("/student/highlight")
+def student_highlight(
+    document_id: int,
+    page: int = Query(ge=1),
+    chunk_index: int = Query(ge=0),
+    instance_id: int = Depends(require_student_auth),
+) -> Response:
+    """Same view for students, scoped to the frozen corpus of their instance."""
+    settings = load_settings()
+    with get_connection(settings) as conn:
+        item = get_bot_instance_by_id(conn, instance_id)
+        if not item or not item.get("is_active"):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED, detail="Student session expired or invalid."
+            )
+        passage = get_instance_chunk_content(conn, instance_id, document_id, chunk_index)
+        if passage is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Passage not found in this chat window.")
+        doc = get_document(conn, document_id)
+    if not doc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Source file is no longer available.")
+    return _render_highlight_response(str(doc["path"]), page, passage)
+
+
 @app.get("/student/chat/history")
 def student_chat_history(
     limit: int = Query(default=100, ge=1, le=500),
@@ -1213,6 +1240,21 @@ def _llm_http_error(exc: Exception, language: str) -> HTTPException:
     return HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=detail)
 
 
+def _render_highlight_response(pdf_path: str, page: int, passage: Optional[str]) -> Response:
+    if not passage:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Passage not found.")
+    if not str(pdf_path).lower().endswith(".pdf"):
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail="Visning i teksten er kun tilgængelig for PDF-filer.",
+        )
+    try:
+        image = render_highlighted_page(pdf_path, page, passage)
+    except HighlightError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    return Response(content=image, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
+
+
 def _reject_if_course_locked(course: dict[str, object]) -> None:
     if bool(course.get("is_locked")):
         raise HTTPException(
@@ -1605,6 +1647,27 @@ def rename_document(
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
         conn.commit()
     return {"ok": True, "document_id": document_id, "display_name": req.display_name.strip()}
+
+
+@app.get("/documents/{document_id}/highlight")
+def document_highlight(
+    document_id: int,
+    page: int = Query(ge=1),
+    chunk_index: int = Query(ge=0),
+    username: str = Depends(require_auth),
+) -> Response:
+    """Render the source page with the retrieved passage highlighted."""
+    settings = load_settings()
+    course = _active_course_for_request(username)
+    course_id = int(course["id"])
+    with get_connection(settings) as conn:
+        if not document_belongs_to_course(conn, document_id, course_id):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
+        doc = get_document(conn, document_id)
+        passage = get_chunk_content(conn, document_id, chunk_index)
+    if not doc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
+    return _render_highlight_response(str(doc["path"]), page, passage)
 
 
 @app.get("/documents")

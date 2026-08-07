@@ -43,6 +43,7 @@ def search_chunks(
                 SELECT
                     COALESCE(NULLIF(d.display_name, ''), d.filename) AS filename,
                     d.path,
+                    d.id AS document_id,
                     c.page_start,
                     c.page_end,
                     c.chunk_index,
@@ -77,12 +78,13 @@ def search_chunks(
             {
                 "filename": row[0],
                 "path": row[1],
-                "page_start": row[2],
-                "page_end": row[3],
-                "chunk_index": row[4],
-                "chunk_role": row[5],
-                "content": row[6],
-                "distance": float(row[7]) if row[7] is not None else None,
+                "document_id": row[2],
+                "page_start": row[3],
+                "page_end": row[4],
+                "chunk_index": row[5],
+                "chunk_role": row[6],
+                "content": row[7],
+                "distance": float(row[8]) if row[8] is not None else None,
             }
         )
 
@@ -199,6 +201,7 @@ def search_instance_chunks(
                     chunk_index,
                     chunk_role,
                     content,
+                    source_document_id,
                     (embedding <=> %s) AS distance
                 FROM bot_instance_chunks
                 WHERE embedding IS NOT NULL
@@ -228,7 +231,8 @@ def search_instance_chunks(
             "chunk_index": row[2],
             "chunk_role": row[3],
             "content": row[4],
-            "distance": float(row[5]) if row[5] is not None else None,
+            "document_id": row[5],
+            "distance": float(row[6]) if row[6] is not None else None,
         }
         for row in rows
     ]

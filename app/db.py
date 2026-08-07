@@ -1607,3 +1607,36 @@ def clear_llm_api_key(conn: psycopg.Connection) -> bool:
         )
         row = cur.fetchone()
     return bool(row)
+
+
+def get_chunk_content(conn: psycopg.Connection, document_id: int, chunk_index: int) -> Optional[str]:
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT content FROM chunks WHERE document_id = %s AND chunk_index = %s LIMIT 1;",
+            (document_id, chunk_index),
+        )
+        row = cur.fetchone()
+    return row[0] if row else None
+
+
+def get_instance_chunk_content(
+    conn: psycopg.Connection,
+    instance_id: int,
+    source_document_id: int,
+    chunk_index: int,
+) -> Optional[str]:
+    """Only return a passage that is actually part of this instance's corpus."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT content
+            FROM bot_instance_chunks
+            WHERE instance_id = %s
+              AND source_document_id = %s
+              AND chunk_index = %s
+            LIMIT 1;
+            """,
+            (instance_id, source_document_id, chunk_index),
+        )
+        row = cur.fetchone()
+    return row[0] if row else None
