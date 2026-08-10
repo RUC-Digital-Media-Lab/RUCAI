@@ -2147,6 +2147,30 @@
         }
       }
 
+      function docDisplayName(doc) {
+        // A teacher-set name wins; otherwise show the upload filename without
+        // the timestamp prefix the server adds.
+        const custom = String(doc.display_name || "").trim();
+        return custom || cleanDisplayFilename(doc.filename);
+      }
+
+      function renderExerciseDocChoices(items) {
+        const holder = document.getElementById("exDocsList");
+        if (!holder) return;
+        if (!items.length) {
+          holder.innerHTML = `<div class="small">${escapeHtml(t("noDocsYet"))}</div>`;
+          return;
+        }
+        // The backend matches on filename, so that is the checkbox value even
+        // though the teacher sees any renamed display name.
+        holder.innerHTML = items.map((d) => `
+          <label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;">
+            <input type="checkbox" class="ex-doc-check" value="${escapeHtml(String(d.filename || ""))}" />
+            <span>${escapeHtml(docDisplayName(d))}</span>
+          </label>
+        `).join("");
+      }
+
       async function refreshDocuments() {
         try {
           const data = await api("/documents");
