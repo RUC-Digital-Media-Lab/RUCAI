@@ -390,6 +390,69 @@
       }
       @media (max-width: 900px) { .course-grid, .how-steps { grid-template-columns: repeat(2, 1fr); } }
       @media (max-width: 620px) { .course-grid, .how-steps { grid-template-columns: 1fr; } }
+      /* Three-pane workspace: navigation left, chat fixed in the centre,
+         supporting panels stacked on the right. Cards are moved here as DOM
+         nodes at runtime, so their ids, handlers and translations survive. */
+      .shell {
+        display: grid;
+        grid-template-columns: 248px minmax(0, 1fr);
+        gap: 0;
+        height: 100vh;
+        overflow: hidden;
+      }
+      .shell.with-rail { grid-template-columns: 248px minmax(0, 1fr) minmax(0, 460px); }
+      .sidebar-pane {
+        border-right: 1px solid var(--border);
+        background: rgba(255, 255, 255, 0.55);
+        display: flex; flex-direction: column;
+        overflow-y: auto; padding: 14px 12px;
+      }
+      .sidebar-brand { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
+      .sidebar-brand img { height: 40px; width: auto; }
+      .sidebar-group { margin-bottom: 14px; }
+      .sidebar-group h5 {
+        margin: 0 0 6px; font-size: 11px; letter-spacing: 0.08em;
+        text-transform: uppercase; color: var(--muted);
+      }
+      .sidebar-btn {
+        display: block; width: 100%; text-align: left; margin-bottom: 4px;
+        padding: 9px 11px; border-radius: 9px; border: 1px solid transparent;
+        background: transparent; font-weight: 600; font-size: 13.5px; color: var(--ink);
+      }
+      .sidebar-btn:hover { background: rgba(15, 139, 141, 0.08); }
+      .sidebar-btn.active {
+        background: linear-gradient(135deg, var(--accent), var(--accent-dark));
+        color: #fff;
+      }
+      .sidebar-foot { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--border); }
+      .center-pane { overflow-y: auto; padding: 18px 20px 40px; min-width: 0; }
+      .right-rail {
+        border-left: 1px solid var(--border);
+        background: rgba(255, 255, 255, 0.4);
+        display: flex; flex-direction: column; gap: 0;
+        overflow: hidden; min-width: 0;
+      }
+      .rail-panel {
+        display: flex; flex-direction: column; min-height: 0; flex: 1 1 50%;
+        border-bottom: 1px solid var(--border);
+      }
+      .rail-panel:last-child { border-bottom: 0; }
+      .rail-head {
+        display: flex; align-items: center; justify-content: space-between;
+        padding: 9px 14px; border-bottom: 1px solid var(--border);
+        background: rgba(255,255,255,0.6);
+      }
+      .rail-head strong { font-size: 13px; }
+      .rail-body { overflow-y: auto; padding: 12px 14px 20px; }
+      .rail-body > .card { border: 0; background: transparent; box-shadow: none; padding: 0; }
+      .rail-close { border: 0; background: transparent; font-size: 15px; padding: 2px 6px; cursor: pointer; }
+      @media (max-width: 1100px) {
+        .shell, .shell.with-rail { grid-template-columns: 1fr; height: auto; overflow: visible; }
+        .sidebar-pane { border-right: 0; border-bottom: 1px solid var(--border); }
+        .right-rail { border-left: 0; border-top: 1px solid var(--border); }
+        .center-pane { overflow: visible; }
+      }
+
       /* Slide-in side panel. Built generically so the sources/PDF panel can
          reuse the same shell later. */
       .side-panel-backdrop {
@@ -440,6 +503,40 @@
     </div>
 
     <main id="appShell" class="hidden">
+
+      <div id="workspaceShell" class="shell hidden">
+        <aside class="sidebar-pane">
+          <div class="sidebar-brand">
+            <img src="/logo/RUCAI_logo_mark.png" alt="RUCAI" />
+          </div>
+          <div class="sidebar-group">
+            <h5 id="sbCourseLabel">Kursus</h5>
+            <button class="sidebar-btn" id="sbBackBtn">← Alle kurser</button>
+            <div id="sbCourseName" class="small" style="padding:0 4px 6px;"></div>
+          </div>
+          <div class="sidebar-group">
+            <h5 id="sbOpenLabel">Åbn panel</h5>
+            <button class="sidebar-btn" data-panel="sources" id="sbSources">Kilder</button>
+            <button class="sidebar-btn" data-panel="courseInfo" id="sbCourseInfo">Kursusinfo</button>
+            <button class="sidebar-btn" data-panel="documents" id="sbDocuments">Dokumenter</button>
+            <button class="sidebar-btn" data-panel="blocks" id="sbBlocks">Undervisningsblokke</button>
+            <button class="sidebar-btn" data-panel="workshop" id="sbWorkshop">Øvelsesværksted</button>
+            <button class="sidebar-btn" data-panel="publish" id="sbPublish">Studenter-chatvinduer</button>
+            <button class="sidebar-btn" data-panel="preview" id="sbPreview">Visning for studerende</button>
+            <button class="sidebar-btn" data-panel="prompt" id="sbPrompt">Samlet systemprompt</button>
+          </div>
+          <div class="sidebar-foot">
+            <button class="sidebar-btn" id="sbSettings">⚙ Indstillinger</button>
+            <button class="sidebar-btn" id="sbLogout">Log ud</button>
+          </div>
+        </aside>
+
+        <section id="centerPane" class="center-pane"></section>
+        <div id="rightRail" class="right-rail hidden"></div>
+      </div>
+
+      <div id="cardStash" class="hidden"></div>
+
       <div class="layout">
         <header class="header">
           <h1>RUCAI <span id="lockPill" class="lock-pill hidden"></span></h1>
@@ -981,6 +1078,12 @@
           settingsAboutTitle: "Om RUCAI",
           settingsAboutBody: "RUCAI er en undervisningsplatform, der understøtter kursusplanlægning og afvikling af undervisning ved hjælp af kunstig intelligens. Udviklet på Roskilde Universitet og drevet på Digital Media Labs egen infrastruktur.",
           openSettingsBtn: "⚙ Indstillinger",
+          sbCourseLabel: "Kursus",
+          sbOpenLabel: "Åbn panel",
+          sbBackBtn: "← Alle kurser",
+          sbSettings: "⚙ Indstillinger",
+          sbLogout: "Log ud",
+          panelSources: "Kilder",
           newCourseBtn: "Nyt kursus",
           newProjectBtn: "Nyt projekt (vejledning)",
           badgeSupervision: "vejledning",
@@ -1219,6 +1322,12 @@
           settingsAboutTitle: "About RUCAI",
           settingsAboutBody: "RUCAI is a teaching platform supporting course planning and delivery with the help of artificial intelligence. Developed at Roskilde University and running on the Digital Media Lab's own infrastructure.",
           openSettingsBtn: "⚙ Settings",
+          sbCourseLabel: "Course",
+          sbOpenLabel: "Open panel",
+          sbBackBtn: "← All courses",
+          sbSettings: "⚙ Settings",
+          sbLogout: "Log out",
+          panelSources: "Sources",
           newCourseBtn: "New course",
           newProjectBtn: "New project (supervision)",
           badgeSupervision: "supervision",
@@ -1464,6 +1573,19 @@
           ["settingsAboutTitle", "settingsAboutTitle"],
           ["settingsAboutBody", "settingsAboutBody"],
           ["openSettingsBtn", "openSettingsBtn"],
+          ["sbCourseLabel", "sbCourseLabel"],
+          ["sbOpenLabel", "sbOpenLabel"],
+          ["sbBackBtn", "sbBackBtn"],
+          ["sbSettings", "sbSettings"],
+          ["sbLogout", "sbLogout"],
+          ["sbSources", "panelSources"],
+          ["sbCourseInfo", "courseInfoTitle"],
+          ["sbDocuments", "documentsTitle"],
+          ["sbBlocks", "blocksTitle"],
+          ["sbWorkshop", "workshopTitle"],
+          ["sbPublish", "instancesTitle"],
+          ["sbPreview", "studentTestTitle"],
+          ["sbPrompt", "fullPromptTitle"],
           ["coursesTitle", "coursesTitle"],
           ["supervisionNotice", "supervisionNotice"],
           ["blocksTitle", "blocksTitle"],
@@ -1854,6 +1976,127 @@
         authState.innerHTML = msg ? `<span class="err">${escapeHtml(msg)}</span>` : "";
       }
 
+      // ---- three-pane workspace -------------------------------------------
+      // Cards are the original DOM nodes, relocated rather than re-rendered,
+      // so every id, listener and translation keeps working.
+      const PANEL_DEFS = {
+        courseInfo: { title: () => t("courseInfoTitle"), pick: () => [document.getElementById("activeCourseCard")] },
+        documents:  { title: () => t("documentsTitle"),  pick: () => [document.querySelector("#cardStash .split-two")] },
+        blocks:     { title: () => t("blocksTitle"),     pick: () => [cardOf("blocksTitle")] },
+        workshop:   { title: () => t("workshopTitle"),   pick: () => [cardOf("workshopTitle")] },
+        publish:    { title: () => t("instancesTitle"),  pick: () => [cardOf("instancesTitle")] },
+        preview:    { title: () => t("studentTestTitle"),pick: () => [cardOf("studentTestTitle")] },
+        prompt:     { title: () => t("fullPromptTitle"), pick: () => [cardOf("promptTitle"), cardOf("fullPromptTitle")] },
+        sources:    { title: () => t("panelSources"),    pick: () => [document.getElementById("sourcesPanelCard")] },
+      };
+      const MAX_RAIL_PANELS = 2;
+      const openPanels = [];
+
+      function cardOf(headingId) {
+        const h = document.getElementById(headingId);
+        return h ? h.closest("section.card, section.split-two") : null;
+      }
+
+      function railEl() { return document.getElementById("rightRail"); }
+
+      function syncRail() {
+        const rail = railEl();
+        const shell = document.getElementById("workspaceShell");
+        const empty = rail.children.length === 0;
+        rail.classList.toggle("hidden", empty);
+        shell.classList.toggle("with-rail", !empty);
+        document.querySelectorAll(".sidebar-btn[data-panel]").forEach((b) => {
+          b.classList.toggle("active", openPanels.includes(b.dataset.panel));
+        });
+      }
+
+      function closePanel(name) {
+        const wrap = document.querySelector(`.rail-panel[data-panel="${name}"]`);
+        if (!wrap) return;
+        // Return the cards to the stash so they can be opened again later.
+        const stash = document.getElementById("cardStash");
+        wrap.querySelectorAll(".rail-body > *").forEach((node) => stash.appendChild(node));
+        wrap.remove();
+        const i = openPanels.indexOf(name);
+        if (i >= 0) openPanels.splice(i, 1);
+        syncRail();
+      }
+
+      function openPanel(name) {
+        if (openPanels.includes(name)) { closePanel(name); return; }
+        const def = PANEL_DEFS[name];
+        if (!def) return;
+        const cards = def.pick().filter(Boolean);
+        if (!cards.length && name !== "sources") return;
+
+        while (openPanels.length >= MAX_RAIL_PANELS) closePanel(openPanels[0]);
+
+        const wrap = document.createElement("div");
+        wrap.className = "rail-panel";
+        wrap.dataset.panel = name;
+        wrap.innerHTML = `
+          <div class="rail-head">
+            <strong>${escapeHtml(def.title())}</strong>
+            <button class="rail-close" data-close="${name}" aria-label="Luk">✕</button>
+          </div>
+          <div class="rail-body"></div>`;
+        railEl().appendChild(wrap);
+        const body = wrap.querySelector(".rail-body");
+        cards.forEach((c) => body.appendChild(c));
+        openPanels.push(name);
+        syncRail();
+        if (name === "documents") refreshDocuments();
+        if (name === "blocks") refreshBlocks();
+        if (name === "publish") refreshInstances();
+        if (name === "preview") populatePreviewInstances();
+      }
+
+      function ensureSourcesCard() {
+        let card = document.getElementById("sourcesPanelCard");
+        if (card) return card;
+        card = document.createElement("section");
+        card.className = "card";
+        card.id = "sourcesPanelCard";
+        document.getElementById("cardStash").appendChild(card);
+        // Move the existing nodes so citation anchors and handlers still work.
+        card.appendChild(document.getElementById("sources"));
+        const refTitle = document.getElementById("referenceMentionsTitle");
+        if (refTitle && refTitle.parentElement) card.appendChild(refTitle.parentElement);
+        const refs = document.getElementById("referenceMentions");
+        if (refs) card.appendChild(refs);
+        return card;
+      }
+
+      function enterWorkspace() {
+        ensureSourcesCard();
+        const shell = document.getElementById("workspaceShell");
+        const stash = document.getElementById("cardStash");
+        // Park every workspace card in the stash, then place chat in the centre.
+        ["viewCourse", "viewPrepare", "viewPublish"].forEach((id) => {
+          const v = document.getElementById(id);
+          if (!v) return;
+          Array.from(v.children).forEach((child) => stash.appendChild(child));
+        });
+        const chat = cardOf("chatTitle");
+        const centre = document.getElementById("centerPane");
+        if (chat && chat.parentElement !== centre) centre.appendChild(chat);
+        const notice = document.getElementById("chatLockNotice");
+        if (notice && notice.parentElement !== centre) centre.insertBefore(notice, centre.firstChild);
+        shell.classList.remove("hidden");
+        document.querySelector("#appShell > .layout").classList.add("hidden");
+        viewEls.landing.classList.add("hidden");
+        document.getElementById("sbCourseName").textContent =
+          document.getElementById("courseTitle").value || "";
+      }
+
+      function leaveWorkspace() {
+        [...openPanels].forEach(closePanel);
+        document.getElementById("workspaceShell").classList.add("hidden");
+        document.querySelector("#appShell > .layout").classList.remove("hidden");
+        viewEls.landing.classList.remove("hidden");
+        refreshCourses();
+      }
+
       function viewFromPath(pathname) {
         if (pathname === "/course") return "course";
         // "/chat" and "/student-test" are the previous names, kept so older
@@ -2109,7 +2352,7 @@
           await refreshSavedExercises();
           await refreshLiveSystemPromptPreview();
           applyI18n();
-          showView("course");
+          enterWorkspace();
         } catch (err) {
           coursesState.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
         }
@@ -3112,6 +3355,7 @@
           stopThinking(chatStatus);
           chatStatus.innerHTML = `<span class="ok">${escapeHtml(t("done"))}</span> <span class="mono">intent=${escapeHtml(data.intent || "narrow")} | ${escapeHtml(t("sourceLabel"))}=${data.source_count ?? 0} | ${escapeHtml(t("chunkLabel"))}=${data.chunk_count ?? 0} | ${escapeHtml(t("roundsLabel"))}=${data.retrieval_rounds ?? 1}</span>`;
           renderGroupedSources(sourcesEl, data);
+          if (!openPanels.includes("sources")) openPanel("sources");
           answerEl.innerHTML = markdownToHtml(data.answer || "", citationRefsFromData(data), "teacher-source-ref");
           renderReferenceMentions(referenceMentionsEl, data);
           document.getElementById("question").value = "";
@@ -3239,6 +3483,21 @@
         } finally {
           stopBusyButton(btn, timer);
         }
+      });
+
+      document.querySelectorAll(".sidebar-btn[data-panel]").forEach((btn) => {
+        btn.addEventListener("click", () => openPanel(btn.dataset.panel));
+      });
+      document.getElementById("rightRail").addEventListener("click", (ev) => {
+        const btn = ev.target.closest("[data-close]");
+        if (btn) closePanel(btn.dataset.close);
+      });
+      document.getElementById("sbBackBtn").addEventListener("click", leaveWorkspace);
+      document.getElementById("sbSettings").addEventListener("click", openSettingsPanel);
+      document.getElementById("sbLogout").addEventListener("click", () => {
+        token = "";
+        localStorage.removeItem("rucai_token");
+        showGate("");
       });
 
       openPreviewBtnEl.addEventListener("click", openStudentPreview);
