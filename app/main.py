@@ -186,6 +186,7 @@ class LoginRequest(BaseModel):
 class CourseRequest(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     description: Optional[str] = None
+    workspace_type: Literal["teaching", "supervision"] = "teaching"
 
 
 class CourseLockRequest(BaseModel):
@@ -634,6 +635,7 @@ def publish_instance(req: InstanceCreateRequest, username: str = Depends(require
             course_description=str(course.get("description") or ""),
             audience="student",
             language=language,
+            workspace_type=_workspace_type(course),
         )
         chosen_code = code
         created = None
@@ -982,7 +984,9 @@ def set_active_course(req: CourseRequest, username: str = Depends(require_auth))
     settings = load_settings()
     with get_connection(settings) as conn:
         try:
-            course = create_or_activate_course(conn, username, req.title, req.description)
+            course = create_or_activate_course(
+                conn, username, req.title, req.description, req.workspace_type
+            )
         except TypeError:
             course = create_or_activate_course(conn, req.title, req.description)  # type: ignore[misc]
         conn.commit()
@@ -1165,6 +1169,7 @@ def read_course_prompt(
         course_description=str(course.get("description") or ""),
         audience="teacher",
         language=language,
+        workspace_type=_workspace_type(course),
     )
     student_preview = compose_system_prompt(
         student_editable,
@@ -1172,6 +1177,7 @@ def read_course_prompt(
         course_description=str(course.get("description") or ""),
         audience="student",
         language=language,
+        workspace_type=_workspace_type(course),
     )
     return {
         "editable_instructions": editable,
@@ -1203,6 +1209,7 @@ def update_course_prompt(
         course_description=str(course.get("description") or ""),
         audience="teacher",
         language=language,
+        workspace_type=_workspace_type(course),
     )
     student_preview = compose_system_prompt(
         student_editable,
@@ -1210,6 +1217,7 @@ def update_course_prompt(
         course_description=str(course.get("description") or ""),
         audience="student",
         language=language,
+        workspace_type=_workspace_type(course),
     )
     return {
         "editable_instructions": req.editable_instructions,
@@ -1246,6 +1254,7 @@ def preview_course_prompt(
         course_description=description,
         audience="teacher",
         language=language,
+        workspace_type=_workspace_type(course),
     )
     student_preview = compose_system_prompt(
         student_editable,
@@ -1253,6 +1262,7 @@ def preview_course_prompt(
         course_description=description,
         audience="student",
         language=language,
+        workspace_type=_workspace_type(course),
     )
     return {
         "editable_instructions": editable,
@@ -1316,6 +1326,11 @@ def _render_highlight_response(pdf_path: str, page: int, passage: Optional[str])
     except HighlightError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     return Response(content=image, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
+
+
+def _workspace_type(course: dict[str, object]) -> str:
+    value = str(course.get("workspace_type") or "teaching")
+    return "supervision" if value == "supervision" else "teaching"
 
 
 def _reject_if_course_locked(course: dict[str, object]) -> None:

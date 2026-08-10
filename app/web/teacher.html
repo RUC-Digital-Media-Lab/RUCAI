@@ -286,6 +286,7 @@
       }
       .badge.is-active { color: var(--ok); border-color: rgba(31, 122, 69, 0.45); }
       .badge.is-locked { color: var(--accent-dark); border-color: rgba(15, 139, 141, 0.45); }
+      .badge.is-supervision { color: #6b3fa0; border-color: rgba(107,63,160,0.45); }
       .badge.is-example { color: var(--accent-2); border-color: rgba(255, 127, 17, 0.45); }
       .course-card .card-actions { display: flex; gap: 6px; flex-wrap: wrap; }
       .course-card .card-actions button { padding: 8px 12px; font-size: 13px; }
@@ -727,6 +728,10 @@
 
       <div id="viewPublish" class="layout single view hidden">
 
+      <div id="supervisionNotice" class="view-notice hidden">
+        Vejledningsprojekt: de studerendes chatvindue er låst til procesvejledning. Botten må ikke skrive tekst til rapporten, omskrive deres udkast eller udføre analysen — den afviser og stiller i stedet et spørgsmål, der fører dem videre selv.
+      </div>
+
       <section class="card">
         <h3 id="instancesTitle">Skab studenter-chatvinduer</h3>
         <div id="instancesSub" class="small">Publicér en låst chatbot til studerende ud fra aktivt kursus.</div>
@@ -784,6 +789,7 @@
       let answerLangMode = localStorage.getItem("rucai_answer_lang") || "auto";
       let activeCourseId = null;
       let activeCourseLocked = false;
+      let activeWorkspaceType = "teaching";
       const gate = document.getElementById("loginGate");
       const appShell = document.getElementById("appShell");
       const viewEls = {
@@ -855,6 +861,19 @@
           coursesTitle: "Dine kurser",
           coursesSub: "Vælg et kursus for at åbne det, eller opret et nyt.",
           newCourseBtn: "Nyt kursus",
+          newProjectBtn: "Nyt projekt (vejledning)",
+          badgeSupervision: "vejledning",
+          navProject: "1. Projekt",
+          navPrepareSupervision: "2. Forbered vejledning",
+          navPublishSupervision: "3. Chatvindue til gruppen",
+          projectInfoTitle: "Information om projektet",
+          meetingsTitle: "Vejledermøder",
+          meetingsSub: "Del projektforløbet op i de 2-4 vejledermøder, og vælg hvilket materiale der hører til hvert møde.",
+          addMeetingBtn: "Tilføj møde",
+          projectUploadTitle: "Upload projektmateriale",
+          supervisionWorkshopTitle: "Vejledningsværksted",
+          supervisionWorkshopSub: "Få hjælp til at forberede næste vejledermøde: hvor er problemorienteringen svag, og hvilke spørgsmål bør du stille?",
+          supervisionNotice: "Vejledningsprojekt: de studerendes chatvindue er låst til procesvejledning. Botten må ikke skrive tekst til rapporten, omskrive deres udkast eller udføre analysen — den afviser og stiller i stedet et spørgsmål, der fører dem videre selv.",
           howItWorksTitle: "Sådan virker det",
           howStep1Title: "Opret kursus & upload pensum",
           howStep1Body: "Skriv kursusinfo og en kursusprompt, upload PDF/DOCX. RUCAI indekserer teksterne, så svar kan bygge på dit pensum.",
@@ -1061,6 +1080,19 @@
           coursesTitle: "Your courses",
           coursesSub: "Pick a course to open it, or create a new one.",
           newCourseBtn: "New course",
+          newProjectBtn: "New project (supervision)",
+          badgeSupervision: "supervision",
+          navProject: "1. Project",
+          navPrepareSupervision: "2. Prepare supervision",
+          navPublishSupervision: "3. Chat window for the group",
+          projectInfoTitle: "Project information",
+          meetingsTitle: "Supervision meetings",
+          meetingsSub: "Divide the project into the 2-4 supervision meetings and choose which material belongs to each.",
+          addMeetingBtn: "Add meeting",
+          projectUploadTitle: "Upload project material",
+          supervisionWorkshopTitle: "Supervision workshop",
+          supervisionWorkshopSub: "Help preparing the next meeting: where is the problem orientation weak, and what should you ask?",
+          supervisionNotice: "Supervision project: the students' chat window is locked to process supervision. The assistant may not write text for the report, rewrite their draft, or carry out the analysis — it declines and asks a question that moves them forward instead.",
           howItWorksTitle: "How it works",
           howStep1Title: "Create course & upload readings",
           howStep1Body: "Write course info and a course prompt, upload PDF/DOCX. RUCAI indexes the texts so answers can build on your curriculum.",
@@ -1273,6 +1305,7 @@
           ["aboutBody", "aboutBody"],
           ["aboutBody2", "aboutBody2"],
           ["coursesTitle", "coursesTitle"],
+          ["supervisionNotice", "supervisionNotice"],
           ["blocksTitle", "blocksTitle"],
           ["blocksSub", "blocksSub"],
           ["addBlockBtn", "addBlockBtn"],
@@ -1694,6 +1727,30 @@
         }
       }
 
+      function applyWorkspaceVocabulary() {
+        // Supervision reuses the whole workspace but speaks about projects and
+        // supervision meetings rather than courses and teaching blocks.
+        const sup = activeWorkspaceType === "supervision";
+        const swap = [
+          ["navCourseBtn", sup ? "navProject" : "navCourse"],
+          ["navPrepareBtn", sup ? "navPrepareSupervision" : "navPrepare"],
+          ["navPublishBtn", sup ? "navPublishSupervision" : "navPublish"],
+          ["courseInfoTitle", sup ? "projectInfoTitle" : "courseInfoTitle"],
+          ["blocksTitle", sup ? "meetingsTitle" : "blocksTitle"],
+          ["blocksSub", sup ? "meetingsSub" : "blocksSub"],
+          ["addBlockBtn", sup ? "addMeetingBtn" : "addBlockBtn"],
+          ["uploadTitle", sup ? "projectUploadTitle" : "uploadTitle"],
+          ["workshopTitle", sup ? "supervisionWorkshopTitle" : "workshopTitle"],
+          ["workshopSub", sup ? "supervisionWorkshopSub" : "workshopSub"],
+        ];
+        for (const [id, key] of swap) {
+          const el = document.getElementById(id);
+          if (el) el.textContent = t(key);
+        }
+        const notice = document.getElementById("supervisionNotice");
+        if (notice) notice.classList.toggle("hidden", !sup);
+      }
+
       function applyLockUI() {
         const locked = activeCourseLocked;
         lockCourseBtnEl.textContent = locked ? t("unlockBtn") : t("lockBtn");
@@ -1828,6 +1885,8 @@
           const c = data.course;
           activeCourseId = Number(c.id);
           activeCourseLocked = Boolean(c.is_locked);
+          activeWorkspaceType = c.workspace_type === "supervision" ? "supervision" : "teaching";
+          applyWorkspaceVocabulary();
           document.getElementById("courseTitle").value = c.title || "";
           document.getElementById("courseDesc").value = c.description || "";
           courseState.innerHTML = `<span class="ok">Aktivt kursus: ${escapeHtml(c.title)}</span> <span class="mono">id=${c.id}</span>`;
@@ -1847,6 +1906,7 @@
         const badges = [];
         if (c.is_active) badges.push(`<span class="badge is-active">${escapeHtml(t("badgeActive"))}</span>`);
         if (c.is_locked) badges.push(`<span class="badge is-locked">${escapeHtml(t("badgeLocked"))}</span>`);
+        if (c.workspace_type === "supervision") badges.push(`<span class="badge is-supervision">${escapeHtml(t("badgeSupervision"))}</span>`);
         const desc = (c.description || "").trim();
         const descHtml = desc ? escapeHtml(desc) : `<em>${escapeHtml(t("noCourseDescription"))}</em>`;
         return `
@@ -1866,7 +1926,8 @@
           const data = await api("/courses");
           const items = data.courses || [];
           coursesState.innerHTML = "";
-          const newCard = `<div class="course-card new-card" data-action="new-course">＋ ${escapeHtml(t("newCourseBtn"))}</div>`;
+          const newCard = `<div class="course-card new-card" data-action="new-course">＋ ${escapeHtml(t("newCourseBtn"))}</div>`
+            + `<div class="course-card new-card" data-action="new-project">＋ ${escapeHtml(t("newProjectBtn"))}</div>`;
           coursesGridEl.innerHTML = items.map(courseCardHtml).join("") + newCard;
         } catch (err) {
           coursesState.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
@@ -2491,7 +2552,7 @@
           await api("/course", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ title, description: description || null }),
+            body: JSON.stringify({ title, description: description || null, workspace_type: newWorkspaceType }),
           });
           await refreshActiveCourse();
           await refreshCourses();
@@ -2518,7 +2579,10 @@
       document.getElementById("courseTitle").addEventListener("input", scheduleLiveSystemPromptPreview);
       document.getElementById("courseDesc").addEventListener("input", scheduleLiveSystemPromptPreview);
       promptEditableEl.addEventListener("input", scheduleLiveSystemPromptPreview);
-      function startNewCourse() {
+      let newWorkspaceType = "teaching";
+
+      function startNewCourse(workspaceType) {
+        newWorkspaceType = workspaceType === "supervision" ? "supervision" : "teaching";
         activeCourseId = null;
         activeCourseLocked = false;
         document.getElementById("courseTitle").value = "";
@@ -2541,7 +2605,9 @@
         if (!target) return;
         const action = target.getAttribute("data-action");
         if (action === "new-course") {
-          startNewCourse();
+          startNewCourse("teaching");
+        } else if (action === "new-project") {
+          startNewCourse("supervision");
         } else if (action === "open-course") {
           await openCourse(target.getAttribute("data-id"));
         } else if (action === "delete-course") {

@@ -1,0 +1,153 @@
+from fastapi.testclient import TestClient
+
+import app.main as main
+from app.prompts import (
+    LOCKED_SAFETY_BLOCK_DA,
+    SUPERVISION_LOCKED_BLOCK_DA,
+    SUPERVISION_LOCKED_BLOCK_EN,
+    compose_system_prompt,
+)
+
+
+def _supervision(audience="student", language="da", title="Gruppe 4", desc="Bachelorprojekt"):
+    return compose_system_prompt(
+        "",
+        course_title=title,
+        course_description=desc,
+        audience=audience,
+        language=language,
+        workspace_type="supervision",
+    )
+
+
+def test_teaching_prompt_has_no_supervision_rules():
+    """The integrity block must not leak into ordinary teaching windows."""
+    prompt = compose_system_prompt("", "Kursus", "Beskrivelse", audience="student", workspace_type="teaching")
+    assert "må ikke skrive tekst, der kan indgå i rapporten" not in prompt
+    assert LOCKED_SAFETY_BLOCK_DA.strip() in prompt
+
+
+def test_supervision_student_prompt_forbids_writing_the_report():
+    prompt = _supervision(audience="student")
+    for rule in [
+        "må ikke skrive tekst, der kan indgå i rapporten",
+        "problemformulering",
+        "konklusion",
+        "må ikke omskrive",
+        "må ikke udføre analysen for dem",
+        "25 ord",
+    ]:
+        assert rule in prompt, f"mangler regel: {rule}"
+
+
+def test_supervision_student_prompt_requires_refuse_and_redirect():
+    prompt = _supervision(audience="student")
+    assert "afvis kort og venligt" in prompt
+    assert "stil i stedet ét spørgsmål" in prompt
+
+
+def test_supervision_student_prompt_probes_problem_orientation():
+    """The specific PPL failure mode: a topic dressed up as a problem."""
+    prompt = _supervision(audience="student")
+    assert "problemorienteret og ikke blot emneorienteret" in prompt
+    assert "Hvad ville tælle som et svar?" in prompt
+
+
+def test_supervision_keeps_grounding_rules_on_top_of_integrity_rules():
+    prompt = _supervision(audience="student")
+    assert LOCKED_SAFETY_BLOCK_DA.strip() in prompt
+    assert SUPERVISION_LOCKED_BLOCK_DA.strip() in prompt
+
+
+def test_supervisor_prompt_is_for_the_supervisor_not_the_students():
+    prompt = _supervision(audience="teacher")
+    assert "sparringspartner for en universitetsvejleder" in prompt
+    assert "Foreslå konkrete spørgsmål, vejlederen kan stille" in prompt
+    # The supervisor is bound by the same integrity rules about writing the report.
+    assert SUPERVISION_LOCKED_BLOCK_DA.strip() in prompt
+
+
+def test_supervision_prompt_english():
+    prompt = _supervision(audience="student", language="en")
+    assert "Do not write text that could go into the report" in prompt
+    assert SUPERVISION_LOCKED_BLOCK_EN.strip() in prompt
+
+
+def test_supervision_uses_project_vocabulary():
+    prompt = _supervision(title="Gruppe 4: Klimabevægelser", desc="60 sider, aflevering 15. maj")
+    assert "Projektkontekst:" in prompt
+    assert "Gruppe 4: Klimabevægelser" in prompt
+    assert "Rammer og krav: 60 sider" in prompt
+
+
+def test_create_supervision_workspace(client: TestClient, auth_headers, monkeypatch):
+    captured = {}
+
+    def fake_create(conn, username, title, description, workspace_type="teaching"):
+        captured["workspace_type"] = workspace_type
+        return {
+            "id": 1,
+            "title": title,
+            "description": description,
+            "is_active": True,
+            "is_locked": False,
+            "workspace_type": workspace_type,
+            "created_at": "2026-08-10T00:00:00+00:00",
+        }
+
+    monkeypatch.setattr(main, "create_or_activate_course", fake_create)
+
+    resp = client.post(
+        "/course",
+        json={"title": "Gruppe 4", "description": "Bachelorprojekt", "workspace_type": "supervision"},
+        headers=auth_headers,
+    )
+    assert resp.status_code == 200
+    assert captured["workspace_type"] == "supervision"
+    assert resp.json()["course"]["workspace_type"] == "supervision"
+
+
+def test_course_defaults_to_teaching(client: TestClient, auth_headers, monkeypatch):
+    captured = {}
+
+    def fake_create(conn, username, title, description, workspace_type="teaching"):
+        captured["workspace_type"] = workspace_type
+        return {"id": 1, "title": title, "description": description, "is_active": True,
+                "is_locked": False, "workspace_type": workspace_type, "created_at": "x"}
+
+    monkeypatch.setattr(main, "create_or_activate_course", fake_create)
+    resp = client.post("/course", json={"title": "Kursus"}, headers=auth_headers)
+    assert resp.status_code == 200
+    assert captured["workspace_type"] == "teaching"
+
+
+def test_published_supervision_instance_gets_integrity_rules(client: TestClient, auth_headers, monkeypatch):
+    """A window published from a supervision project must carry the locked
+    integrity rules in its frozen prompt snapshot."""
+    snapshots = {}
+
+    monkeypatch.setattr(
+        main,
+        "get_active_course",
+        lambda conn, username: {
+            "id": 3, "title": "Gruppe 4", "description": "Bachelorprojekt",
+            "is_active": True, "is_locked": False, "workspace_type": "supervision",
+        },
+    )
+    monkeypatch.setattr(main, "get_course_prompt", lambda conn, course_id: None)
+
+    def fake_create_instance(**kwargs):
+        snapshots["prompt"] = kwargs.get("effective_system_prompt_snapshot", "")
+        return {"id": 1, "name": kwargs.get("name"), "instance_code": "ABC234XY"}
+
+    monkeypatch.setattr(main, "create_bot_instance", fake_create_instance)
+    monkeypatch.setattr(main, "copy_course_chunks_to_instance", lambda conn, c, i: 5)
+
+    resp = client.post(
+        "/instances",
+        json={"name": "Gruppe 4 sparring", "instance_password": "pw1234"},
+        headers=auth_headers,
+    )
+    assert resp.status_code == 200
+    assert "må ikke skrive tekst, der kan indgå i rapporten" in snapshots["prompt"]
+    assert "procesvejleder" in snapshots["prompt"]
