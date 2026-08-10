@@ -400,8 +400,8 @@
             <button id="navOverviewBtn" class="nav-tab" data-view="landing">← Kurser</button>
             <span id="activeCourseChip" class="active-course-chip hidden"></span>
             <button id="navCourseBtn" class="nav-tab active" data-view="course">1. Kursus</button>
-            <button id="navChatBtn" class="nav-tab" data-view="chat">2. Chat &amp; publicering</button>
-            <button id="navStudentTestBtn" class="nav-tab" data-view="studenttest">3. Visning for studerende</button>
+            <button id="navPrepareBtn" class="nav-tab" data-view="prepare">2. Forbered undervisning</button>
+            <button id="navPublishBtn" class="nav-tab" data-view="publish">3. Studenter-chatvinduer</button>
           </nav>
         </header>
       </div>
@@ -603,6 +603,66 @@
         <div id="blocksList" class="stack"></div>
       </section>
 
+
+      <section class="card">
+        <h3 id="fullPromptTitle">Samlet systemprompt (live preview)</h3>
+        <div id="fullPromptSub" class="small">Endelig systemprompt, som modellen modtager.</div>
+        <pre id="fullPromptPreview"></pre>
+        <div id="fullPromptState" class="small"></div>
+      </section>
+
+      </div>
+
+      <div id="viewPrepare" class="layout single view hidden">
+
+      <div id="chatLockNotice" class="view-notice hidden"></div>
+
+      <section class="card">
+        <h3 id="chatTitle">Chat</h3>
+        <div class="row">
+          <label id="topKLabel" for="topK" class="small">Kilder pr. svar (k)</label>
+          <select id="topK" style="max-width:120px;">
+            <option id="topKAutoOption" value="auto" selected>Auto</option>
+            <option value="1">1</option>
+            <option value="2">2</option>
+            <option value="3">3</option>
+            <option value="4">4</option>
+            <option value="5">5</option>
+            <option value="6">6</option>
+            <option value="7">7</option>
+            <option value="8">8</option>
+            <option value="10">10</option>
+          </select>
+          <label id="answerLangLabel" for="answerLangSelect" class="small">Svarsprog</label>
+          <select id="answerLangSelect" style="min-width:160px;">
+            <option id="answerLangAutoOption" value="auto">Auto (UI-sprog)</option>
+            <option value="da">Dansk</option>
+            <option value="en">English</option>
+          </select>
+        </div>
+        <div class="row">
+          <span class="small"><strong id="modelLabel">Aktiv AI-model:</strong> <span id="chatActiveModel" class="mono">…</span></span>
+          <button id="openLlmSettingsBtn">Skift model</button>
+        </div>
+        <div id="modelState" class="small"></div>
+        <div id="chatStatus" class="small"></div>
+        <div id="answer" class="answer"></div>
+        <div id="sources"></div>
+        <div class="small"><strong id="referenceMentionsTitle">Nævnt i pensumtekster (ikke pensumkilder)</strong></div>
+        <div id="referenceMentions"></div>
+        <div class="small"><strong id="chatHistoryTitle">Samtalehistorik</strong> <span id="chatHistorySub">(for aktivt kursus)</span></div>
+        <div id="chatHistory" class="history"></div>
+        <div class="chat-compose">
+          <textarea id="question" placeholder="Spørg ind til pensum, teksterne eller øvelserne..."></textarea>
+          <div class="chat-actions">
+            <button id="chatBtn" class="primary">Spørg</button>
+            <button id="newChatBtn" class="warn">Ny samtale</button>
+          </div>
+        </div>
+      </section>
+
+
+
       <section class="card">
         <h3 id="workshopTitle">Øvelsesværksted</h3>
         <div class="small" id="workshopSub">Design en øvelse til en undervisningsgang med afsæt i dit pensum. Vælg rammerne, så skriver AI et udkast, du kan redigere og gemme.</div>
@@ -665,53 +725,7 @@
 
       </div>
 
-      <div id="viewChat" class="layout single view hidden">
-
-      <div id="chatLockNotice" class="view-notice hidden"></div>
-
-      <section class="card">
-        <h3 id="chatTitle">Chat</h3>
-        <div class="row">
-          <label id="topKLabel" for="topK" class="small">Kilder pr. svar (k)</label>
-          <select id="topK" style="max-width:120px;">
-            <option id="topKAutoOption" value="auto" selected>Auto</option>
-            <option value="1">1</option>
-            <option value="2">2</option>
-            <option value="3">3</option>
-            <option value="4">4</option>
-            <option value="5">5</option>
-            <option value="6">6</option>
-            <option value="7">7</option>
-            <option value="8">8</option>
-            <option value="10">10</option>
-          </select>
-          <label id="answerLangLabel" for="answerLangSelect" class="small">Svarsprog</label>
-          <select id="answerLangSelect" style="min-width:160px;">
-            <option id="answerLangAutoOption" value="auto">Auto (UI-sprog)</option>
-            <option value="da">Dansk</option>
-            <option value="en">English</option>
-          </select>
-        </div>
-        <div class="row">
-          <span class="small"><strong id="modelLabel">Aktiv AI-model:</strong> <span id="chatActiveModel" class="mono">…</span></span>
-          <button id="openLlmSettingsBtn">Skift model</button>
-        </div>
-        <div id="modelState" class="small"></div>
-        <div id="chatStatus" class="small"></div>
-        <div id="answer" class="answer"></div>
-        <div id="sources"></div>
-        <div class="small"><strong id="referenceMentionsTitle">Nævnt i pensumtekster (ikke pensumkilder)</strong></div>
-        <div id="referenceMentions"></div>
-        <div class="small"><strong id="chatHistoryTitle">Samtalehistorik</strong> <span id="chatHistorySub">(for aktivt kursus)</span></div>
-        <div id="chatHistory" class="history"></div>
-        <div class="chat-compose">
-          <textarea id="question" placeholder="Spørg ind til pensum, teksterne eller øvelserne..."></textarea>
-          <div class="chat-actions">
-            <button id="chatBtn" class="primary">Spørg</button>
-            <button id="newChatBtn" class="warn">Ny samtale</button>
-          </div>
-        </div>
-      </section>
+      <div id="viewPublish" class="layout single view hidden">
 
       <section class="card">
         <h3 id="instancesTitle">Skab studenter-chatvinduer</h3>
@@ -745,17 +759,6 @@
       </section>
 
       <section class="card">
-        <h3 id="fullPromptTitle">Samlet systemprompt (live preview)</h3>
-        <div id="fullPromptSub" class="small">Endelig systemprompt, som modellen modtager.</div>
-        <pre id="fullPromptPreview"></pre>
-        <div id="fullPromptState" class="small"></div>
-      </section>
-
-      </div>
-
-      <div id="viewStudentTest" class="layout single view hidden">
-
-      <section class="card">
         <h3 id="studentTestTitle">Studentertest</h3>
         <div id="studentTestSub" class="small">Oplev kurset præcis som de studerende ser det. Vælg et publiceret chatvindue og åbn forhåndsvisningen.</div>
         <div class="row">
@@ -782,16 +785,16 @@
       const viewEls = {
         landing: document.getElementById("viewLanding"),
         course: document.getElementById("viewCourse"),
-        chat: document.getElementById("viewChat"),
-        studenttest: document.getElementById("viewStudentTest"),
+        prepare: document.getElementById("viewPrepare"),
+        publish: document.getElementById("viewPublish"),
       };
       const navBtns = {
         course: document.getElementById("navCourseBtn"),
-        chat: document.getElementById("navChatBtn"),
-        studenttest: document.getElementById("navStudentTestBtn"),
+        prepare: document.getElementById("navPrepareBtn"),
+        publish: document.getElementById("navPublishBtn"),
       };
-      const VIEW_PATHS = { landing: "/", course: "/course", chat: "/chat", studenttest: "/student-test" };
-      const WORKSPACE_VIEWS = ["course", "chat", "studenttest"];
+      const VIEW_PATHS = { landing: "/", course: "/course", prepare: "/prepare", publish: "/publish" };
+      const WORKSPACE_VIEWS = ["course", "prepare", "publish"];
       const workspaceNavEl = document.getElementById("workspaceNav");
       const navOverviewBtnEl = document.getElementById("navOverviewBtn");
       const activeCourseChipEl = document.getElementById("activeCourseChip");
@@ -1010,18 +1013,18 @@
           fullPromptSub: "Endelig systemprompt, som modellen modtager.",
           navOverview: "← Kurser",
           navCourse: "1. Kursus",
-          navChat: "2. Chat & publicering",
-          navStudentTest: "3. Visning for studerende",
-          lockBtn: "Lås kurset og gå til chat",
+          navPrepare: "2. Forbered undervisning",
+          navPublish: "3. Studenter-chatvinduer",
+          lockBtn: "Lås kurset og gå til forberedelse",
           unlockBtn: "Lås kurset op",
           lockHint: "Når kurset er låst, kan materialer og prompt ikke ændres, før du låser op igen.",
           lockPillLocked: "Kursus låst",
           lockPillUnlocked: "Kursus åbent",
           lockStateLocked: "Kurset er låst. Materialer og prompt er skrivebeskyttede.",
           lockStateUnlocked: "Kurset er åbent for redigering.",
-          chatLockNoticeUnlocked: "Kurset er ikke låst endnu. Du kan chatte og teste, men lås kurset på Kursus-siden, når materialet er klar, før du publicerer til studerende.",
-          chatLockNoticeLocked: "Kurset er låst og klar. Materialerne er fastfrosset — du kan nu publicere chatvinduer til studerende.",
-          studentTestTitle: "Visning for studerende",
+          chatLockNoticeUnlocked: "Kurset er ikke låst endnu. Du kan forberede og teste frit, men lås kurset på Kursus-siden, når materialet er klar, før du publicerer til studerende.",
+          chatLockNoticeLocked: "Kurset er låst og klar. Materialerne er fastfrosset — du kan nu publicere chatvinduer under \"Studenter-chatvinduer\".",
+          studentTestTitle: "Forhåndsvisning: sådan ser de studerende det",
           studentTestSub: "Oplev kurset præcis som de studerende ser det. Vælg et publiceret chatvindue og åbn forhåndsvisningen.",
           openPreviewBtn: "Åbn forhåndsvisning",
           noInstancesForPreview: "Ingen aktive chatvinduer endnu. Publicér et chatvindue på Chat-siden først.",
@@ -1213,18 +1216,18 @@
           fullPromptSub: "Final system prompt received by the model.",
           navOverview: "← Courses",
           navCourse: "1. Course",
-          navChat: "2. Chat & publish",
-          navStudentTest: "3. Student view",
-          lockBtn: "Lock course and go to chat",
+          navPrepare: "2. Prepare teaching",
+          navPublish: "3. Student chat windows",
+          lockBtn: "Lock course and start preparing",
           unlockBtn: "Unlock course",
           lockHint: "While the course is locked, materials and the prompt cannot be changed until you unlock it again.",
           lockPillLocked: "Course locked",
           lockPillUnlocked: "Course open",
           lockStateLocked: "The course is locked. Materials and prompt are read-only.",
           lockStateUnlocked: "The course is open for editing.",
-          chatLockNoticeUnlocked: "The course is not locked yet. You can chat and test, but lock the course on the Course page when materials are ready, before publishing to students.",
-          chatLockNoticeLocked: "The course is locked and ready. Materials are frozen — you can now publish chat windows to students.",
-          studentTestTitle: "Student view",
+          chatLockNoticeUnlocked: "The course is not locked yet. You can prepare and test freely, but lock the course on the Course page when materials are ready, before publishing to students.",
+          chatLockNoticeLocked: "The course is locked and ready. Materials are frozen — you can now publish chat windows under \"Student chat windows\".",
+          studentTestTitle: "Preview: what students see",
           studentTestSub: "Experience the course exactly as students see it. Pick a published chat window and open the preview.",
           openPreviewBtn: "Open preview",
           noInstancesForPreview: "No active chat windows yet. Publish a chat window on the Chat page first.",
@@ -1337,8 +1340,8 @@
           ["documentsTitle", "documentsTitle"],
           ["refreshDocsBtn", "refreshDocsBtn"],
           ["navCourseBtn", "navCourse"],
-          ["navChatBtn", "navChat"],
-          ["navStudentTestBtn", "navStudentTest"],
+          ["navPrepareBtn", "navPrepare"],
+          ["navPublishBtn", "navPublish"],
           ["lockHint", "lockHint"],
           ["studentTestTitle", "studentTestTitle"],
           ["studentTestSub", "studentTestSub"],
@@ -1646,15 +1649,17 @@
 
       function viewFromPath(pathname) {
         if (pathname === "/course") return "course";
-        if (pathname === "/chat") return "chat";
-        if (pathname === "/student-test") return "studenttest";
+        // "/chat" and "/student-test" are the previous names, kept so older
+        // links and bookmarks still land somewhere sensible.
+        if (pathname === "/prepare" || pathname === "/chat") return "prepare";
+        if (pathname === "/publish" || pathname === "/student-test") return "publish";
         return "landing";
       }
 
       function showView(name, push = true) {
         let view = viewEls[name] ? name : "landing";
         // Chat and student view require an active course; fall back otherwise.
-        if ((view === "chat" || view === "studenttest") && !activeCourseId) {
+        if ((view === "prepare" || view === "publish") && !activeCourseId) {
           view = activeCourseId ? "course" : "landing";
         }
         for (const key of Object.keys(viewEls)) {
@@ -1671,8 +1676,9 @@
         window.scrollTo(0, 0);
         if (view === "landing") {
           refreshCourses();
-        } else if (view === "studenttest") {
+        } else if (view === "publish") {
           populatePreviewInstances();
+          refreshInstances();
         }
       }
 
@@ -2887,7 +2893,7 @@
           });
           activeCourseLocked = Boolean(data.course.is_locked);
           applyLockUI();
-          if (activeCourseLocked) showView("chat");
+          if (activeCourseLocked) showView("prepare");
         } catch (err) {
           lockStateEl.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
         } finally {

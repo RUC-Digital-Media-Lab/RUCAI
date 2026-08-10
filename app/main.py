@@ -311,8 +311,11 @@ def home() -> str:
     return _inject_umami(_teacher_html())
 
 
-@app.get("/chat", response_class=HTMLResponse)
 @app.get("/course", response_class=HTMLResponse)
+@app.get("/prepare", response_class=HTMLResponse)
+@app.get("/publish", response_class=HTMLResponse)
+# Previous names, kept so existing links keep working.
+@app.get("/chat", response_class=HTMLResponse)
 @app.get("/student-test", response_class=HTMLResponse)
 def teacher_views() -> str:
     return _inject_umami(_teacher_html())
