@@ -632,6 +632,10 @@
         <div class="row">
           <input id="exTopic" type="text" placeholder="Fx 'framing i politisk kommunikation'" />
         </div>
+        <div class="row" style="margin-bottom:6px;">
+          <span class="small"><strong id="exModelLabel">Aktiv AI-model:</strong> <span id="exActiveModel" class="mono">…</span></span>
+          <button id="exOpenLlmSettingsBtn">Skift model</button>
+        </div>
         <div class="field-label"><span id="exBlockLabel">Undervisningsblok</span> <span class="field-help" id="exBlockHelp">— vælg en blok for automatisk at bruge dens tekster.</span></div>
         <div class="row">
           <select id="exBlockSelect" style="min-width:280px;"></select>
@@ -907,6 +911,8 @@
           appliesToAllBlocks: "Gennemgående tekst (med i alle blokke)",
           textsWord: "tekster",
           wholeCurriculum: "Hele pensum",
+          exModelLabel: "Aktiv AI-model:",
+          exWrittenBy: "Skrevet af:",
           exBlockLabel: "Undervisningsblok",
           exBlockHelp: "— vælg en blok for automatisk at bruge dens tekster.",
           instanceBlockLabel: "Hvilke tekster skal chatvinduet dække?",
@@ -1108,6 +1114,8 @@
           appliesToAllBlocks: "Recurring text (included in all blocks)",
           textsWord: "texts",
           wholeCurriculum: "Whole curriculum",
+          exModelLabel: "Active AI model:",
+          exWrittenBy: "Written by:",
           exBlockLabel: "Teaching block",
           exBlockHelp: "— pick a block to use its texts automatically.",
           instanceBlockLabel: "Which texts should this chat window cover?",
@@ -1255,6 +1263,8 @@
           ["blocksTitle", "blocksTitle"],
           ["blocksSub", "blocksSub"],
           ["addBlockBtn", "addBlockBtn"],
+          ["exModelLabel", "exModelLabel"],
+          ["exOpenLlmSettingsBtn", "saveModelBtn"],
           ["exBlockLabel", "exBlockLabel"],
           ["exBlockHelp", "exBlockHelp"],
           ["instanceBlockLabel", "instanceBlockLabel"],
@@ -2139,10 +2149,15 @@
           const providerName = data.provider === "openrouter"
             ? t("llmProviderOpenrouterLabel")
             : t("llmProviderOllamaLabel");
-          document.getElementById("chatActiveModel").textContent = `${data.chat_model || "-"} (${providerName})`;
+          const label = `${data.chat_model || "-"} (${providerName})`;
+          document.getElementById("chatActiveModel").textContent = label;
+          const exModel = document.getElementById("exActiveModel");
+          if (exModel) exModel.textContent = label;
           modelState.innerHTML = "";
         } catch (err) {
           document.getElementById("chatActiveModel").textContent = "-";
+          const exModelErr = document.getElementById("exActiveModel");
+          if (exModelErr) exModelErr.textContent = "-";
           modelState.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
         }
       }
@@ -2291,7 +2306,11 @@
           exDraftType = data.exercise_type || payload.exercise_type;
           exDraftEl.innerHTML = markdownToHtml(exDraftText);
           const grounded = (data.context_filenames || []).map(cleanDisplayFilename).join(", ");
-          exStateEl.innerHTML = `<span class="ok">${escapeHtml(t("exDraftReady"))}${grounded ? " " + escapeHtml(t("exGroundedIn")) + " " + escapeHtml(grounded) : ""}</span>`;
+          const providerName = data.provider === "openrouter" ? t("llmProviderOpenrouterLabel") : t("llmProviderOllamaLabel");
+          const madeBy = data.model
+            ? `<br><span class="mono">${escapeHtml(t("exWrittenBy"))} ${escapeHtml(String(data.model))} (${escapeHtml(providerName)})</span>`
+            : "";
+          exStateEl.innerHTML = `<span class="ok">${escapeHtml(t("exDraftReady"))}${grounded ? " " + escapeHtml(t("exGroundedIn")) + " " + escapeHtml(grounded) : ""}</span>${madeBy}`;
           exSaveRowEl.classList.remove("hidden");
         } catch (err) {
           stopThinking(exStateEl);
@@ -2494,6 +2513,15 @@
           await openCourse(target.getAttribute("data-id"));
         } else if (action === "delete-course") {
           await deleteCourse(target.getAttribute("data-id"), target.getAttribute("data-title") || "");
+        }
+      });
+
+      document.getElementById("exOpenLlmSettingsBtn").addEventListener("click", () => {
+        showView("landing");
+        const details = document.getElementById("llmSettingsDetails");
+        if (details) {
+          details.open = true;
+          details.scrollIntoView({ behavior: "smooth", block: "center" });
         }
       });
 

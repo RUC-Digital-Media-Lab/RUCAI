@@ -1002,13 +1002,25 @@ def generate_exercise_draft(
             extra_wishes=req.extra_wishes,
             language=req.ui_language,
         )
+    except LlmError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
     except httpx.HTTPError as exc:
         raise _llm_http_error(exc, req.ui_language) from exc
+
+    # Report which model produced the draft so the teacher can judge it and
+    # knows whether course text left the server.
+    try:
+        config = resolve_llm_config(settings)
+        provider, model = config.provider, config.model
+    except Exception:
+        provider, model = "ollama", str(settings.chat_model or "")
     return {
         "exercise_type": exercise_type,
         "content": result["content"],
         "context_filenames": result["context_filenames"],
         "context_count": result["context_count"],
+        "provider": provider,
+        "model": model,
     }
 
 
