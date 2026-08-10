@@ -515,17 +515,23 @@
             <div id="sbCourseName" class="small" style="padding:0 4px 6px;"></div>
           </div>
           <div class="sidebar-group">
-            <h5 id="sbOpenLabel">Åbn panel</h5>
-            <button class="sidebar-btn" data-panel="sources" id="sbSources">Kilder</button>
+            <h5 id="sbStep1Label">1. Kursets materiale</h5>
             <button class="sidebar-btn" data-panel="courseInfo" id="sbCourseInfo">Kursusinfo</button>
             <button class="sidebar-btn" data-panel="documents" id="sbDocuments">Dokumenter</button>
             <button class="sidebar-btn" data-panel="blocks" id="sbBlocks">Undervisningsblokke</button>
-            <button class="sidebar-btn" data-panel="workshop" id="sbWorkshop">Øvelsesværksted</button>
+          </div>
+          <div class="sidebar-group">
+            <h5 id="sbStep2Label">2. Forbered undervisning</h5>
+            <button class="sidebar-btn" data-panel="workshop" id="sbWorkshop">Øvelser</button>
+            <button class="sidebar-btn" data-panel="sources" id="sbSources">Kilder</button>
+          </div>
+          <div class="sidebar-group">
+            <h5 id="sbStep3Label">3. Publicér til studerende</h5>
             <button class="sidebar-btn" data-panel="publish" id="sbPublish">Studenter-chatvinduer</button>
-            <button class="sidebar-btn" data-panel="preview" id="sbPreview">Visning for studerende</button>
-            <button class="sidebar-btn" data-panel="prompt" id="sbPrompt">Samlet systemprompt</button>
+            <button class="sidebar-btn" data-panel="preview" id="sbPreview">Forhåndsvisning</button>
           </div>
           <div class="sidebar-foot">
+            <button class="sidebar-btn" data-panel="prompt" id="sbPrompt">Samlet systemprompt</button>
             <button class="sidebar-btn" id="sbSettings">⚙ Indstillinger</button>
             <button class="sidebar-btn" id="sbLogout">Log ud</button>
           </div>
@@ -765,7 +771,7 @@
 
 
       <section class="card">
-        <h3 id="workshopTitle">Øvelsesværksted</h3>
+        <h3 id="workshopTitle">Øvelser</h3>
         <div class="small" id="workshopSub">Design en øvelse til en undervisningsgang med afsæt i dit pensum. Vælg rammerne, så skriver AI et udkast, du kan redigere og gemme.</div>
         <div class="row">
           <label id="exTypeLabel" for="exTypeSelect" class="small">Øvelsestype</label>
@@ -1079,7 +1085,21 @@
           settingsAboutBody: "RUCAI er en undervisningsplatform, der understøtter kursusplanlægning og afvikling af undervisning ved hjælp af kunstig intelligens. Udviklet på Roskilde Universitet og drevet på Digital Media Labs egen infrastruktur.",
           openSettingsBtn: "⚙ Indstillinger",
           sbCourseLabel: "Kursus",
-          sbOpenLabel: "Åbn panel",
+          sbStep1Label: "1. Kursets materiale",
+          sbStep2Label: "2. Forbered undervisning",
+          sbStep3Label: "3. Publicér til studerende",
+          sbExercises: "Øvelser",
+          sbCourseInfoShort: "Kursusinfo",
+          sbProjectInfoShort: "Projektinfo",
+          sbPublishShort: "Studenter-chatvinduer",
+          sbPromptShort: "Samlet systemprompt",
+          sbStep1LabelSup: "1. Projektets materiale",
+          sbStep2LabelSup: "2. Forbered vejledning",
+          sbStep3LabelSup: "3. Chatvindue til gruppen",
+          sbExercisesSup: "Mødeforberedelse",
+          sbProjectLabel: "Projekt",
+          sbBackBtnSup: "← Alle projekter",
+          sbPreviewShort: "Forhåndsvisning",
           sbBackBtn: "← Alle kurser",
           sbSettings: "⚙ Indstillinger",
           sbLogout: "Log ud",
@@ -1095,7 +1115,7 @@
           meetingsSub: "Del projektforløbet op i de 2-4 vejledermøder, og vælg hvilket materiale der hører til hvert møde.",
           addMeetingBtn: "Tilføj møde",
           projectUploadTitle: "Upload projektmateriale",
-          supervisionWorkshopTitle: "Vejledningsværksted",
+          supervisionWorkshopTitle: "Mødeforberedelse",
           supervisionWorkshopSub: "Få hjælp til at forberede næste vejledermøde: hvor er problemorienteringen svag, og hvilke spørgsmål bør du stille?",
           supervisionNotice: "Vejledningsprojekt: de studerendes chatvindue er låst til procesvejledning. Botten må ikke skrive tekst til rapporten, omskrive deres udkast eller udføre analysen — den afviser og stiller i stedet et spørgsmål, der fører dem videre selv.",
           howItWorksTitle: "Sådan virker det",
@@ -1175,7 +1195,7 @@
           excerptsTagLabel: "tekstuddrag",
           renameDocBtn: "Omdøb",
           renamePrompt: "Nyt navn til teksten (vises i kilder, chat og øvelser):",
-          workshopTitle: "Øvelsesværksted",
+          workshopTitle: "Øvelser",
           workshopSub: "Design en øvelse til en undervisningsgang med afsæt i dit pensum. Vælg rammerne, så skriver AI et udkast, du kan redigere og gemme.",
           exTypeLabel: "Øvelsestype",
           exTypeGroup: "Gruppeøvelse",
@@ -1323,7 +1343,21 @@
           settingsAboutBody: "RUCAI is a teaching platform supporting course planning and delivery with the help of artificial intelligence. Developed at Roskilde University and running on the Digital Media Lab's own infrastructure.",
           openSettingsBtn: "⚙ Settings",
           sbCourseLabel: "Course",
-          sbOpenLabel: "Open panel",
+          sbStep1Label: "1. Course material",
+          sbStep2Label: "2. Prepare teaching",
+          sbStep3Label: "3. Publish to students",
+          sbExercises: "Exercises",
+          sbCourseInfoShort: "Course info",
+          sbProjectInfoShort: "Project info",
+          sbPublishShort: "Student chat windows",
+          sbPromptShort: "Full system prompt",
+          sbStep1LabelSup: "1. Project material",
+          sbStep2LabelSup: "2. Prepare supervision",
+          sbStep3LabelSup: "3. Chat window for the group",
+          sbExercisesSup: "Meeting prep",
+          sbProjectLabel: "Project",
+          sbBackBtnSup: "← All projects",
+          sbPreviewShort: "Preview",
           sbBackBtn: "← All courses",
           sbSettings: "⚙ Settings",
           sbLogout: "Log out",
@@ -1339,7 +1373,7 @@
           meetingsSub: "Divide the project into the 2-4 supervision meetings and choose which material belongs to each.",
           addMeetingBtn: "Add meeting",
           projectUploadTitle: "Upload project material",
-          supervisionWorkshopTitle: "Supervision workshop",
+          supervisionWorkshopTitle: "Meeting preparation",
           supervisionWorkshopSub: "Help preparing the next meeting: where is the problem orientation weak, and what should you ask?",
           supervisionNotice: "Supervision project: the students' chat window is locked to process supervision. The assistant may not write text for the report, rewrite their draft, or carry out the analysis — it declines and asks a question that moves them forward instead.",
           howItWorksTitle: "How it works",
@@ -1419,7 +1453,7 @@
           excerptsTagLabel: "text excerpts",
           renameDocBtn: "Rename",
           renamePrompt: "New name for the text (shown in sources, chat, and exercises):",
-          workshopTitle: "Exercise workshop",
+          workshopTitle: "Exercises",
           workshopSub: "Design an exercise for a class session grounded in your readings. Set the frame and AI drafts an exercise you can edit and save.",
           exTypeLabel: "Exercise type",
           exTypeGroup: "Group exercise",
@@ -1574,18 +1608,20 @@
           ["settingsAboutBody", "settingsAboutBody"],
           ["openSettingsBtn", "openSettingsBtn"],
           ["sbCourseLabel", "sbCourseLabel"],
-          ["sbOpenLabel", "sbOpenLabel"],
+          ["sbStep1Label", "sbStep1Label"],
+          ["sbStep2Label", "sbStep2Label"],
+          ["sbStep3Label", "sbStep3Label"],
           ["sbBackBtn", "sbBackBtn"],
           ["sbSettings", "sbSettings"],
           ["sbLogout", "sbLogout"],
           ["sbSources", "panelSources"],
-          ["sbCourseInfo", "courseInfoTitle"],
+          ["sbCourseInfo", "sbCourseInfoShort"],
           ["sbDocuments", "documentsTitle"],
           ["sbBlocks", "blocksTitle"],
-          ["sbWorkshop", "workshopTitle"],
-          ["sbPublish", "instancesTitle"],
-          ["sbPreview", "studentTestTitle"],
-          ["sbPrompt", "fullPromptTitle"],
+          ["sbWorkshop", "sbExercises"],
+          ["sbPublish", "sbPublishShort"],
+          ["sbPreview", "sbPreviewShort"],
+          ["sbPrompt", "sbPromptShort"],
           ["coursesTitle", "coursesTitle"],
           ["supervisionNotice", "supervisionNotice"],
           ["blocksTitle", "blocksTitle"],
@@ -2146,6 +2182,14 @@
           ["addBlockBtn", sup ? "addMeetingBtn" : "addBlockBtn"],
           ["uploadTitle", sup ? "projectUploadTitle" : "uploadTitle"],
           ["workshopTitle", sup ? "supervisionWorkshopTitle" : "workshopTitle"],
+          ["sbStep1Label", sup ? "sbStep1LabelSup" : "sbStep1Label"],
+          ["sbStep2Label", sup ? "sbStep2LabelSup" : "sbStep2Label"],
+          ["sbStep3Label", sup ? "sbStep3LabelSup" : "sbStep3Label"],
+          ["sbBlocks", sup ? "meetingsTitle" : "blocksTitle"],
+          ["sbWorkshop", sup ? "sbExercisesSup" : "sbExercises"],
+          ["sbCourseInfo", sup ? "sbProjectInfoShort" : "sbCourseInfoShort"],
+          ["sbCourseLabel", sup ? "sbProjectLabel" : "sbCourseLabel"],
+          ["sbBackBtn", sup ? "sbBackBtnSup" : "sbBackBtn"],
           ["workshopSub", sup ? "supervisionWorkshopSub" : "workshopSub"],
         ];
         for (const [id, key] of swap) {
