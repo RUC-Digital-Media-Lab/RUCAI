@@ -7,6 +7,9 @@ import tempfile
 from pathlib import Path
 from typing import Callable, Optional
 
+import re
+
+import pypdfium2 as pdfium
 from docling.document_converter import DocumentConverter
 from docx import Document
 from pypdf import PdfReader
@@ -31,6 +34,37 @@ logger = logging.getLogger("rucai.ingest")
 def extract_page_text_pypdf(reader: PdfReader, page_number: int) -> str:
     page = reader.pages[page_number - 1]
     return page.extract_text() or ""
+
+
+def extract_page_text_pdfium(pdf_document, page_number: int) -> str:
+    """Second opinion on text extraction.
+
+    Some PDFs (notably certain academic typesetting) make pypdf drop the
+    spaces between words, which wrecks embeddings and retrieval. pdfium reads
+    the same text layer but reconstructs word breaks correctly.
+    """
+    page = pdf_document[page_number - 1]
+    return page.get_textpage().get_text_range() or ""
+
+
+def run_together_ratio(text: str) -> float:
+    """Share of tokens long enough to be several words stuck together.
+
+    Clean text sits around 0.2-0.5%; extraction that has lost its spaces runs
+    several percent and upwards. The floor is deliberately low: badly extracted
+    pages have *fewer* tokens precisely because words are glued together, so a
+    high floor would hide exactly the pages that need the fallback. A false
+    positive is harmless — the alternative extraction is only kept when it
+    scores better.
+    """
+    tokens = re.findall(r"\S+", text or "")
+    if len(tokens) < 8:
+        return 0.0
+    return sum(1 for token in tokens if len(token) > 20) / len(tokens)
+
+
+# Above this share of run-together tokens, retry the page with pdfium.
+RUN_TOGETHER_THRESHOLD = 0.02
 
 
 def detect_scan_mode(path: Path) -> tuple[str, str]:
@@ -162,6 +196,8 @@ def ingest_pdf(
     total_pages = len(reader.pages)
 
     converter: Optional[DocumentConverter] = None
+    pdfium_document = None
+    pdfium_pages_used = 0
     chunks_inserted = 0
     prefer_docling = scan_mode == "hand_scanned"
     effective_min_alpha_ratio = 0.35 if prefer_docling else min_alpha_ratio
@@ -181,6 +217,28 @@ def ingest_pdf(
         for page_number in range(1, total_pages + 1):
             raw_text = extract_page_text_pypdf(reader, page_number)
             cleaned = normalize_text(raw_text)
+
+            # pypdf sometimes returns text with the word spacing stripped.
+            # Retry with pdfium and keep whichever reads more like real words.
+            if run_together_ratio(cleaned) > RUN_TOGETHER_THRESHOLD:
+                if pdfium_document is None:
+                    try:
+                        pdfium_document = pdfium.PdfDocument(str(pdf_path))
+                    except Exception as exc:
+                        logger.warning("pdfium could not open %s: %s", pdf_path, exc)
+                        pdfium_document = False
+                if pdfium_document:
+                    try:
+                        alt_cleaned = normalize_text(
+                            extract_page_text_pdfium(pdfium_document, page_number)
+                        )
+                        if alt_cleaned and run_together_ratio(alt_cleaned) < run_together_ratio(cleaned):
+                            cleaned = alt_cleaned
+                            pdfium_pages_used += 1
+                    except Exception as exc:
+                        logger.warning(
+                            "pdfium failed on %s page %s: %s", pdf_path, page_number, exc
+                        )
 
             use_docling = prefer_docling or len(cleaned) < min_chars
             if use_docling:
@@ -224,6 +282,14 @@ def ingest_pdf(
 
             if progress_cb:
                 progress_cb(page_number, total_pages)
+
+        if pdfium_pages_used:
+            logger.info(
+                "Used pdfium text extraction on %s of %s pages of %s (pypdf lost word spacing)",
+                pdfium_pages_used,
+                total_pages,
+                pdf_path.name,
+            )
 
         if language_samples:
             detected = detect_language(" ".join(language_samples))
