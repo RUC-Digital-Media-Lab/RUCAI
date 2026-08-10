@@ -6,9 +6,25 @@
     <title>RUCAI Studerende</title>
     <!-- UMAMI_BOOTSTRAP -->
     <style>
+      * { box-sizing: border-box; }
       body { margin: 0; font-family: "Avenir Next", "IBM Plex Sans", sans-serif; background: #f7f5f0; color: #1f1f1d; }
       .wrap { width: min(1200px, 96vw); margin: 24px auto; }
       .card { background: #fff; border: 1px solid #ddd8cf; border-radius: 12px; padding: 14px; margin-bottom: 12px; }
+      /* Login mirrors the teacher gate: the logo carries the name, so no heading. */
+      .gate-card {
+        width: min(400px, 92vw);
+        margin: 8vh auto 0;
+        border-radius: 22px;
+        padding: 34px 30px 26px;
+        box-shadow: 0 20px 46px rgba(16, 22, 19, 0.12);
+        text-align: center;
+      }
+      .gate-logo { display: block; margin: 0 auto 26px; height: 168px; width: auto; max-width: 100%; object-fit: contain; }
+      @media (max-height: 640px) { .gate-logo { height: 120px; margin-bottom: 18px; } }
+      .gate-fields { display: grid; gap: 10px; }
+      .gate-fields input { width: 100%; padding: 13px 14px; border-radius: 12px; text-align: center; }
+      .gate-fields button { width: 100%; padding: 13px 14px; border-radius: 12px; font-size: 15px; }
+      #loginState:empty { display: none; }
       .student-layout { display: grid; grid-template-columns: 280px 1fr; gap: 12px; align-items: start; }
       .student-sidebar { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; }
       @media (max-width: 960px) { .student-layout { grid-template-columns: 1fr; } .student-sidebar { position: static; max-height: none; } }
@@ -78,11 +94,10 @@
   </head>
   <body>
     <div class="wrap">
-      <section id="loginCard" class="card">
-        <h2 id="studentLoginTitle">RUCAI Studerende</h2>
-        <div id="studentLoginHint" class="small">Log ind med adgangskode fra underviserens invitationslink.</div>
-        <div class="row">
-          <input id="instancePassword" type="password" placeholder="adgangskode" />
+      <section id="loginCard" class="card gate-card">
+        <img class="gate-logo" src="/logo/RUCAI_logo_mark.png" alt="RUCAI" />
+        <div class="gate-fields">
+          <input id="instancePassword" type="password" autocomplete="current-password" placeholder="adgangskode" />
           <button id="studentLoginBtn">Log ind</button>
         </div>
         <div id="loginState" class="small"></div>
@@ -268,13 +283,11 @@
         if (materialsH3) materialsH3.textContent = st("materials");
         const materialsSub = document.querySelector(".student-sidebar .small");
         if (materialsSub) materialsSub.textContent = st("materialsSub");
-        const loginHintEl = document.getElementById("studentLoginHint");
-        if (loginHintEl) {
-          if (defaultInstanceCode) {
-            loginHintEl.textContent = st("loginHint");
-          } else {
-            loginHintEl.innerHTML = `<span class="err">${escapeHtml(st("invalidInvite"))}</span>`;
-          }
+        // The login card carries no explanatory text any more, but a student who
+        // arrives without an invitation code still needs to be told why the
+        // password box cannot work for them.
+        if (!defaultInstanceCode && loginState && !token) {
+          loginState.innerHTML = `<span class="err">${escapeHtml(st("invalidInvite"))}</span>`;
         }
         const askBtn = document.getElementById("studentAskBtn");
         if (askBtn) askBtn.textContent = st("ask");
