@@ -1018,11 +1018,18 @@ def generate_exercise_draft(
     settings = load_settings()
     course = _active_course_for_request(username)
     exercise_type = req.exercise_type if req.exercise_type in EXERCISE_TYPES else "group_exercise"
+    # Optional enrichment: a failure to read it must not block drafting.
+    try:
+        with get_connection(settings) as conn:
+            course_knowledge = get_course_prompt(conn, int(course["id"])) or ""
+    except Exception:
+        course_knowledge = ""
     try:
         result = generate_exercise(
             settings,
             course_id=int(course["id"]),
             course_title=str(course.get("title") or ""),
+            course_knowledge=course_knowledge,
             exercise_type=exercise_type,
             topic=req.topic,
             filenames=[f for f in req.filenames if f.strip()][:20],

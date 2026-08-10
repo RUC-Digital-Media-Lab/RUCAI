@@ -109,6 +109,7 @@ def build_exercise_prompt(
     course_title: str,
     contexts: List[Dict[str, Any]],
     language: str,
+    course_knowledge: str = "",
 ) -> str:
     lang = "da" if language == "da" else "en"
     type_label = _TYPE_LABELS[lang].get(exercise_type, _TYPE_LABELS[lang]["group_exercise"])
@@ -133,6 +134,12 @@ def build_exercise_prompt(
             f"Du hjælper en universitetsunderviser på kurset \"{course_title}\" med at designe {type_label}.\n"
             f"Rammer: {format_label}, ca. {duration_minutes} minutter, {level_label}.\n"
         )
+        knowledge_line = (
+            f"Om kurset (skrevet af underviseren – lad det styre niveau, begrebsbrug og eksempler):\n"
+            f"{course_knowledge.strip()}\n"
+            if course_knowledge.strip()
+            else ""
+        )
         topic_line = f"Emne/fokus: {topic}\n" if topic.strip() else ""
         wishes_line = f"Underviserens ønsker: {extra_wishes}\n" if extra_wishes.strip() else ""
         instructions = (
@@ -149,6 +156,12 @@ def build_exercise_prompt(
             f"You are helping a university teacher on the course \"{course_title}\" design {type_label}.\n"
             f"Constraints: {format_label}, approx. {duration_minutes} minutes, {level_label}.\n"
         )
+        knowledge_line = (
+            f"About the course (written by the teacher – let it govern level, terminology and examples):\n"
+            f"{course_knowledge.strip()}\n"
+            if course_knowledge.strip()
+            else ""
+        )
         topic_line = f"Topic/focus: {topic}\n" if topic.strip() else ""
         wishes_line = f"Teacher's wishes: {extra_wishes}\n" if extra_wishes.strip() else ""
         instructions = (
@@ -163,7 +176,7 @@ def build_exercise_prompt(
 
     excerpts_header = "--- UDDRAG FRA PENSUM ---" if lang == "da" else "--- CURRICULUM EXCERPTS ---"
     end_marker = "--- SLUT ---" if lang == "da" else "--- END ---"
-    return f"{head}{topic_line}{wishes_line}{instructions}\n{excerpts_header}\n{context_text}\n{end_marker}"
+    return f"{head}{knowledge_line}{topic_line}{wishes_line}{instructions}\n{excerpts_header}\n{context_text}\n{end_marker}"
 
 
 def generate_exercise(
@@ -179,6 +192,7 @@ def generate_exercise(
     level: str,
     extra_wishes: str,
     language: str,
+    course_knowledge: str = "",
 ) -> Dict[str, Any]:
     contexts = gather_exercise_context(settings, course_id, filenames, topic)
     prompt = build_exercise_prompt(
@@ -191,6 +205,7 @@ def generate_exercise(
         course_title=course_title,
         contexts=contexts,
         language=language,
+        course_knowledge=course_knowledge,
     )
     content = generate_answer(prompt, settings)
     return {

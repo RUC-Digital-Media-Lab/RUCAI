@@ -196,3 +196,62 @@ def test_generate_maps_llm_connect_error_to_502(client: TestClient, auth_headers
     )
     assert resp.status_code == 502
     assert "Could not reach" in resp.json()["detail"]
+
+
+def test_course_knowledge_reaches_the_exercise_prompt():
+    """The 'what should the AI know about your course' text promises to shape
+    every answer in the course; exercise drafting ignored it entirely."""
+    from app.exercises import build_exercise_prompt
+
+    prompt = build_exercise_prompt(
+        exercise_type="group_exercise",
+        topic="framing",
+        work_format="groups",
+        duration_minutes=30,
+        level="intro",
+        extra_wishes="",
+        course_title="Politisk kommunikation",
+        contexts=[{"filename": "tekst.pdf", "page_start": 1, "content": "indhold"}],
+        language="da",
+        course_knowledge="Studerende er på 2. semester og har ikke haft kvantitativ metode.",
+    )
+    assert "2. semester" in prompt
+    assert "lad det styre niveau" in prompt
+    # It must come before the topic so it frames everything that follows.
+    assert prompt.index("2. semester") < prompt.index("Emne/fokus")
+
+
+def test_exercise_prompt_unchanged_without_course_knowledge():
+    from app.exercises import build_exercise_prompt
+
+    prompt = build_exercise_prompt(
+        exercise_type="group_exercise",
+        topic="framing",
+        work_format="groups",
+        duration_minutes=30,
+        level="intro",
+        extra_wishes="",
+        course_title="Politisk kommunikation",
+        contexts=[{"filename": "tekst.pdf", "page_start": 1, "content": "indhold"}],
+        language="da",
+    )
+    assert "Om kurset" not in prompt
+
+
+def test_english_exercise_prompt_carries_course_knowledge():
+    from app.exercises import build_exercise_prompt
+
+    prompt = build_exercise_prompt(
+        exercise_type="group_exercise",
+        topic="framing",
+        work_format="groups",
+        duration_minutes=30,
+        level="intro",
+        extra_wishes="",
+        course_title="Political Communication",
+        contexts=[{"filename": "text.pdf", "page_start": 1, "content": "content"}],
+        language="en",
+        course_knowledge="Students are second-semester and have not had quantitative methods.",
+    )
+    assert "second-semester" in prompt
+    assert "About the course" in prompt
