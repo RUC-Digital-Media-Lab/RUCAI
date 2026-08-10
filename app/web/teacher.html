@@ -426,6 +426,14 @@
       }
       .sidebar-foot { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--border); }
       .center-pane { overflow-y: auto; padding: 18px 20px 40px; min-width: 0; }
+      /* A locked course is read-only: grey the text so it reads as settled
+         rather than merely unresponsive. */
+      input:disabled, textarea:disabled, select:disabled {
+        color: #8a8b80;
+        background: rgba(240, 239, 234, 0.75);
+        cursor: not-allowed;
+      }
+      .locked-course .card h3, .locked-course .field-label { color: #6f7065; }
       .right-rail {
         border-left: 1px solid var(--border);
         background: rgba(255, 255, 255, 0.4);
@@ -523,15 +531,15 @@
           <div class="sidebar-group">
             <h5 id="sbStep2Label">2. Forbered undervisning</h5>
             <button class="sidebar-btn" data-panel="workshop" id="sbWorkshop">Øvelser</button>
-            <button class="sidebar-btn" data-panel="sources" id="sbSources">Kilder</button>
+            <button class="sidebar-btn" data-rail="sources" id="sbSources">Kilder</button>
           </div>
           <div class="sidebar-group">
             <h5 id="sbStep3Label">3. Publicér til studerende</h5>
             <button class="sidebar-btn" data-panel="publish" id="sbPublish">Studenter-chatvinduer</button>
-            <button class="sidebar-btn" data-panel="preview" id="sbPreview">Forhåndsvisning</button>
+            <button class="sidebar-btn" data-rail="preview" id="sbPreview">Forhåndsvisning</button>
           </div>
           <div class="sidebar-foot">
-            <button class="sidebar-btn" data-panel="prompt" id="sbPrompt">Samlet systemprompt</button>
+            <button class="sidebar-btn" data-rail="prompt" id="sbPrompt">Samlet systemprompt</button>
             <button class="sidebar-btn" id="sbSettings">⚙ Indstillinger</button>
             <button class="sidebar-btn" id="sbLogout">Log ud</button>
           </div>
@@ -626,7 +634,7 @@
           <textarea id="courseDesc" placeholder="Kursets formål, indhold og læringsmål – udfyldes automatisk, hvis du henter fra study.ruc.dk"></textarea>
         </div>
         <div class="field-label"><span id="courseKnowledgeLabel">Hvad skal AI'en vide om dit kursus?</span></div>
-        <div class="small" id="courseKnowledgeHelp">Valgfrit. Skriv det, du ville fortælle en ny hjælpelærer, før du lod vedkommende møde de studerende — fagligt ståsted, de studerendes niveau, hvordan I bruger centrale begreber, typiske misforståelser, og hvad AI'en skal undgå. Det påvirker alle svar i kurset.</div>
+        <div class="small" id="courseKnowledgeHelp">Valgfrit. Skriv det, du ville fortælle en ny hjælpelærer, før du lod vedkommende møde de studerende — fagligt ståsted, de studerendes niveau, hvordan I bruger centrale begreber, typiske misforståelser, og hvad AI'en skal undgå. Det påvirker svarene i kurset.</div>
         <div class="row">
           <textarea id="promptEditable" placeholder="Fx: Vi læser politisk kommunikation praksisteoretisk, ikke som effektforskning. Studerende er på 2. semester og har ikke haft kvantitativ metode. Mange blander connective og collective action sammen — vær eksplicit om forskellen. Undgå amerikanske eksempler; kurset er nordisk."></textarea>
         </div>
@@ -1242,7 +1250,7 @@
           refreshCourseBtn: "Genindlæs visning",
           promptTitle: "Avanceret: Se den samlede systemprompt",
           courseKnowledgeLabel: "Hvad skal AI'en vide om dit kursus?",
-          courseKnowledgeHelp: "Valgfrit. Skriv det, du ville fortælle en ny hjælpelærer, før du lod vedkommende møde de studerende — fagligt ståsted, de studerendes niveau, hvordan I bruger centrale begreber, typiske misforståelser, og hvad AI'en skal undgå. Det påvirker alle svar i kurset.",
+          courseKnowledgeHelp: "Valgfrit. Skriv det, du ville fortælle en ny hjælpelærer, før du lod vedkommende møde de studerende — fagligt ståsted, de studerendes niveau, hvordan I bruger centrale begreber, typiske misforståelser, og hvad AI'en skal undgå. Det påvirker svarene i kurset.",
           promptTipAria: "Tips til prompt-teknik",
           promptTipText: "God prompt-teknik: Vær konkret om målgruppe, læringsmål, ønsket svarformat og længde. Bed om kildehenvisninger, og sig tydeligt hvad modellen skal gøre ved usikkerhed.",
           promptSub: "Du kan redigere undervisningsinstruktionen. Nogle grundregler er faste for at sikre kildebaserede og ansvarlige svar.",
@@ -1500,7 +1508,7 @@
           refreshCourseBtn: "Refresh view",
           promptTitle: "Advanced: View the full system prompt",
           courseKnowledgeLabel: "What should the AI know about your course?",
-          courseKnowledgeHelp: "Optional. Write what you would tell a new teaching assistant before letting them meet students — your academic stance, the students' level, how you use key concepts, common misconceptions, and what the AI should avoid. It shapes every answer in the course.",
+          courseKnowledgeHelp: "Optional. Write what you would tell a new teaching assistant before letting them meet students — your academic stance, the students' level, how you use key concepts, common misconceptions, and what the AI should avoid. It shapes the answers in the course.",
           promptTipAria: "Prompt writing tips",
           promptTipText: "Good prompt practice: be specific about audience, learning goals, response format, and length. Ask for citations and tell the model how to handle uncertainty.",
           promptSub: "You can edit the instructional prompt. Core safety rules are fixed to ensure grounded responses.",
@@ -2015,22 +2023,56 @@
       // ---- three-pane workspace -------------------------------------------
       // Cards are the original DOM nodes, relocated rather than re-rendered,
       // so every id, listener and translation keeps working.
+      // The centre shows the step you are on; the rail holds supporting panels.
       const PANEL_DEFS = {
-        courseInfo: { title: () => t("courseInfoTitle"), pick: () => [document.getElementById("activeCourseCard")] },
-        documents:  { title: () => t("documentsTitle"),  pick: () => [document.querySelector("#cardStash .split-two")] },
-        blocks:     { title: () => t("blocksTitle"),     pick: () => [cardOf("blocksTitle")] },
-        workshop:   { title: () => t("workshopTitle"),   pick: () => [cardOf("workshopTitle")] },
-        publish:    { title: () => t("instancesTitle"),  pick: () => [cardOf("instancesTitle")] },
-        preview:    { title: () => t("studentTestTitle"),pick: () => [cardOf("studentTestTitle")] },
-        prompt:     { title: () => t("fullPromptTitle"), pick: () => [cardOf("promptTitle"), cardOf("fullPromptTitle")] },
-        sources:    { title: () => t("panelSources"),    pick: () => [document.getElementById("sourcesPanelCard")] },
+        preview: { title: () => t("studentTestTitle"), pick: () => [cardOf("studentTestTitle")] },
+        prompt:  { title: () => t("fullPromptTitle"),  pick: () => [cardOf("promptTitle"), cardOf("fullPromptTitle")] },
+        sources: { title: () => t("panelSources"),     pick: () => [document.getElementById("sourcesPanelCard")] },
+      };
+      const STEP_OF_PANEL = {
+        courseInfo: 1, documents: 1, blocks: 1,
+        workshop: 2, chat: 2,
+        publish: 3,
+      };
+      const SCROLL_TARGET = {
+        courseInfo: "activeCourseCard", documents: "documentsTitle", blocks: "blocksTitle",
+        workshop: "workshopTitle", chat: "chatTitle", publish: "instancesTitle",
       };
       const MAX_RAIL_PANELS = 2;
       const openPanels = [];
+      let currentStep = 1;
 
       function cardOf(headingId) {
         const h = document.getElementById(headingId);
         return h ? h.closest("section.card, section.split-two") : null;
+      }
+
+      function stepCards(step) {
+        if (step === 1) {
+          return [cardOf("courseInfoTitle"), document.querySelector(".split-two"), cardOf("blocksTitle")];
+        }
+        if (step === 2) {
+          return [document.getElementById("chatLockNotice"), cardOf("chatTitle"), cardOf("workshopTitle")];
+        }
+        return [cardOf("instancesTitle")];
+      }
+
+      function showStep(step, scrollToId) {
+        currentStep = step;
+        const centre = document.getElementById("centerPane");
+        const stash = document.getElementById("cardStash");
+        Array.from(centre.children).forEach((n) => stash.appendChild(n));
+        stepCards(step).filter(Boolean).forEach((c) => centre.appendChild(c));
+        document.querySelectorAll(".sidebar-btn[data-panel]").forEach((b) => {
+          b.classList.toggle("active", STEP_OF_PANEL[b.dataset.panel] === step);
+        });
+        if (step === 3) refreshInstances();
+        if (step === 1) { refreshDocuments(); refreshBlocks(); }
+        centre.scrollTop = 0;
+        if (scrollToId) {
+          const el = document.getElementById(scrollToId);
+          if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
       }
 
       function railEl() { return document.getElementById("rightRail"); }
@@ -2041,15 +2083,14 @@
         const empty = rail.children.length === 0;
         rail.classList.toggle("hidden", empty);
         shell.classList.toggle("with-rail", !empty);
-        document.querySelectorAll(".sidebar-btn[data-panel]").forEach((b) => {
-          b.classList.toggle("active", openPanels.includes(b.dataset.panel));
+        document.querySelectorAll(".sidebar-btn[data-rail]").forEach((b) => {
+          b.classList.toggle("active", openPanels.includes(b.dataset.rail));
         });
       }
 
       function closePanel(name) {
         const wrap = document.querySelector(`.rail-panel[data-panel="${name}"]`);
         if (!wrap) return;
-        // Return the cards to the stash so they can be opened again later.
         const stash = document.getElementById("cardStash");
         wrap.querySelectorAll(".rail-body > *").forEach((node) => stash.appendChild(node));
         wrap.remove();
@@ -2063,7 +2104,7 @@
         const def = PANEL_DEFS[name];
         if (!def) return;
         const cards = def.pick().filter(Boolean);
-        if (!cards.length && name !== "sources") return;
+        if (!cards.length) return;
 
         while (openPanels.length >= MAX_RAIL_PANELS) closePanel(openPanels[0]);
 
@@ -2081,9 +2122,6 @@
         cards.forEach((c) => body.appendChild(c));
         openPanels.push(name);
         syncRail();
-        if (name === "documents") refreshDocuments();
-        if (name === "blocks") refreshBlocks();
-        if (name === "publish") refreshInstances();
         if (name === "preview") populatePreviewInstances();
       }
 
@@ -2094,7 +2132,6 @@
         card.className = "card";
         card.id = "sourcesPanelCard";
         document.getElementById("cardStash").appendChild(card);
-        // Move the existing nodes so citation anchors and handlers still work.
         card.appendChild(document.getElementById("sources"));
         const refTitle = document.getElementById("referenceMentionsTitle");
         if (refTitle && refTitle.parentElement) card.appendChild(refTitle.parentElement);
@@ -2107,26 +2144,26 @@
         ensureSourcesCard();
         const shell = document.getElementById("workspaceShell");
         const stash = document.getElementById("cardStash");
-        // Park every workspace card in the stash, then place chat in the centre.
         ["viewCourse", "viewPrepare", "viewPublish"].forEach((id) => {
           const v = document.getElementById(id);
           if (!v) return;
           Array.from(v.children).forEach((child) => stash.appendChild(child));
         });
-        const chat = cardOf("chatTitle");
-        const centre = document.getElementById("centerPane");
-        if (chat && chat.parentElement !== centre) centre.appendChild(chat);
-        const notice = document.getElementById("chatLockNotice");
-        if (notice && notice.parentElement !== centre) centre.insertBefore(notice, centre.firstChild);
         shell.classList.remove("hidden");
         document.querySelector("#appShell > .layout").classList.add("hidden");
         viewEls.landing.classList.add("hidden");
         document.getElementById("sbCourseName").textContent =
           document.getElementById("courseTitle").value || "";
+        // Start on the course information, so the teacher fills in what the
+        // assistant needs before using it.
+        showStep(1);
       }
 
       function leaveWorkspace() {
         [...openPanels].forEach(closePanel);
+        const stash = document.getElementById("cardStash");
+        const centre = document.getElementById("centerPane");
+        Array.from(centre.children).forEach((n) => stash.appendChild(n));
         document.getElementById("workspaceShell").classList.add("hidden");
         document.querySelector("#appShell > .layout").classList.remove("hidden");
         viewEls.landing.classList.remove("hidden");
@@ -2218,6 +2255,7 @@
           const el = document.getElementById(id);
           if (el) el.disabled = editingDisabled;
         }
+        document.getElementById("centerPane")?.classList.toggle("locked-course", Boolean(locked));
         const chipName = document.getElementById("courseTitle").value.trim();
         activeCourseChipEl.classList.toggle("hidden", !activeCourseId);
         activeCourseChipEl.textContent = chipName || "";
@@ -3530,7 +3568,12 @@
       });
 
       document.querySelectorAll(".sidebar-btn[data-panel]").forEach((btn) => {
-        btn.addEventListener("click", () => openPanel(btn.dataset.panel));
+        btn.addEventListener("click", () =>
+          showStep(STEP_OF_PANEL[btn.dataset.panel] || 1, SCROLL_TARGET[btn.dataset.panel])
+        );
+      });
+      document.querySelectorAll(".sidebar-btn[data-rail]").forEach((btn) => {
+        btn.addEventListener("click", () => openPanel(btn.dataset.rail));
       });
       document.getElementById("rightRail").addEventListener("click", (ev) => {
         const btn = ev.target.closest("[data-close]");
