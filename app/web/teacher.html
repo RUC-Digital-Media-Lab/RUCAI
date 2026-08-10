@@ -522,6 +522,17 @@
         <div class="row">
           <textarea id="courseDesc" placeholder="Kursets formål, indhold og læringsmål – udfyldes automatisk, hvis du henter fra study.ruc.dk"></textarea>
         </div>
+        <div class="field-label"><span id="courseKnowledgeLabel">Hvad skal AI'en vide om dit kursus?</span></div>
+        <div class="small" id="courseKnowledgeHelp">Valgfrit. Skriv det, du ville fortælle en ny hjælpelærer, før du lod vedkommende møde de studerende — fagligt ståsted, de studerendes niveau, hvordan I bruger centrale begreber, typiske misforståelser, og hvad AI'en skal undgå. Det påvirker alle svar i kurset.</div>
+        <div class="row">
+          <textarea id="promptEditable" placeholder="Fx: Vi læser politisk kommunikation praksisteoretisk, ikke som effektforskning. Studerende er på 2. semester og har ikke haft kvantitativ metode. Mange blander connective og collective action sammen — vær eksplicit om forskellen. Undgå amerikanske eksempler; kurset er nordisk."></textarea>
+        </div>
+        <div class="row">
+          <button id="savePromptBtn" class="primary">Gem</button>
+          <button id="refreshPromptBtn">Hent gemt tekst</button>
+        </div>
+        <div id="promptState" class="small"></div>
+
         <div class="row">
           <button id="setCourseBtn" class="primary">Gem kursusinformation</button>
           <button id="refreshCourseBtn">Genindlæs visning</button>
@@ -537,21 +548,14 @@
       <section class="card">
         <details id="advancedPromptDetails">
         <summary style="cursor:pointer;">
-        <h3 id="promptTitle" style="display:inline;">Avanceret: Kursusprompt
+        <h3 id="promptTitle" style="display:inline;">Avanceret: Se den samlede systemprompt
           <span class="tip-wrap">
             <span id="promptTipIcon" class="tip-icon" tabindex="0" aria-label="Tips til prompt-teknik">I</span>
             <span id="promptTipText" class="tip-text">God prompt-teknik: Vær konkret om målgruppe, læringsmål, ønsket svarformat og længde. Bed om kildehenvisninger, og sig tydeligt hvad modellen skal gøre ved usikkerhed.</span>
           </span>
         </h3>
         </summary>
-        <div id="promptSub" class="small">Prompten sammensættes automatisk af kursusinfo og faste grundregler. De fleste behøver ikke at ændre den – men du kan finjustere undervisningsinstruktionen her.</div>
-        <div class="row">
-          <textarea id="promptEditable" placeholder="Redigerbar kursusinstruktion"></textarea>
-        </div>
-        <div class="row">
-          <button id="savePromptBtn" class="primary">Gem kursusprompt</button>
-          <button id="refreshPromptBtn">Hent kursusprompt</button>
-        </div>
+        <div id="promptSub" class="small">Her kan du se præcis, hvad modellen modtager. Prompten sættes automatisk sammen af kursusinfo, din tekst ovenfor og de faste grundregler.</div>
         <details class="small">
           <summary id="lockedRulesSummary">Faste grundregler (kan ikke redigeres)</summary>
           <pre id="promptLocked"></pre>
@@ -568,7 +572,6 @@
           <summary id="studentPromptSummary">Studenter-prompt (ved publicering)</summary>
           <pre id="promptStudentPreview"></pre>
         </details>
-        <div id="promptState" class="small"></div>
         </details>
       </section>
 
@@ -996,13 +999,15 @@
           courseDescPlaceholder: "Kursets formål, indhold og læringsmål – udfyldes automatisk, hvis du henter fra study.ruc.dk",
           setCourseBtn: "Gem kursusinformation",
           refreshCourseBtn: "Genindlæs visning",
-          promptTitle: "Avanceret: Kursusprompt",
+          promptTitle: "Avanceret: Se den samlede systemprompt",
+          courseKnowledgeLabel: "Hvad skal AI'en vide om dit kursus?",
+          courseKnowledgeHelp: "Valgfrit. Skriv det, du ville fortælle en ny hjælpelærer, før du lod vedkommende møde de studerende — fagligt ståsted, de studerendes niveau, hvordan I bruger centrale begreber, typiske misforståelser, og hvad AI'en skal undgå. Det påvirker alle svar i kurset.",
           promptTipAria: "Tips til prompt-teknik",
           promptTipText: "God prompt-teknik: Vær konkret om målgruppe, læringsmål, ønsket svarformat og længde. Bed om kildehenvisninger, og sig tydeligt hvad modellen skal gøre ved usikkerhed.",
           promptSub: "Du kan redigere undervisningsinstruktionen. Nogle grundregler er faste for at sikre kildebaserede og ansvarlige svar.",
-          promptPlaceholder: "Redigerbar kursusinstruktion",
-          savePromptBtn: "Gem kursusprompt",
-          refreshPromptBtn: "Hent kursusprompt",
+          promptPlaceholder: "Fx: Vi læser politisk kommunikation praksisteoretisk, ikke som effektforskning. Studerende er på 2. semester og har ikke haft kvantitativ metode. Mange blander connective og collective action sammen — vær eksplicit om forskellen. Undgå amerikanske eksempler; kurset er nordisk.",
+          savePromptBtn: "Gem",
+          refreshPromptBtn: "Hent gemt tekst",
           lockedRulesSummary: "Faste grundregler (kan ikke redigeres)",
           activePromptSummary: "Aktiv prompt (preview)",
           teacherPromptSummary: "Underviser-prompt (aktiv)",
@@ -1215,13 +1220,15 @@
           courseDescPlaceholder: "The course aims, content and learning goals – auto-filled if you fetch from study.ruc.dk",
           setCourseBtn: "Save course information",
           refreshCourseBtn: "Refresh view",
-          promptTitle: "Advanced: Course prompt",
+          promptTitle: "Advanced: View the full system prompt",
+          courseKnowledgeLabel: "What should the AI know about your course?",
+          courseKnowledgeHelp: "Optional. Write what you would tell a new teaching assistant before letting them meet students — your academic stance, the students' level, how you use key concepts, common misconceptions, and what the AI should avoid. It shapes every answer in the course.",
           promptTipAria: "Prompt writing tips",
           promptTipText: "Good prompt practice: be specific about audience, learning goals, response format, and length. Ask for citations and tell the model how to handle uncertainty.",
           promptSub: "You can edit the instructional prompt. Core safety rules are fixed to ensure grounded responses.",
-          promptPlaceholder: "Editable course instruction",
-          savePromptBtn: "Save course prompt",
-          refreshPromptBtn: "Load course prompt",
+          promptPlaceholder: "E.g.: We read political communication through practice theory, not effects research. Students are in their second semester and have not had quantitative methods. Many confuse connective and collective action — be explicit about the difference. Avoid US examples; this course is Nordic.",
+          savePromptBtn: "Save",
+          refreshPromptBtn: "Load saved text",
           lockedRulesSummary: "Fixed ground rules (not editable)",
           activePromptSummary: "Active prompt (preview)",
           teacherPromptSummary: "Teacher prompt (active)",
@@ -1374,6 +1381,8 @@
           ["savedExercisesTitle", "savedExercisesTitle"],
           ["promptTitle", "promptTitle"],
           ["promptSub", "promptSub"],
+          ["courseKnowledgeLabel", "courseKnowledgeLabel"],
+          ["courseKnowledgeHelp", "courseKnowledgeHelp"],
           ["savePromptBtn", "savePromptBtn"],
           ["refreshPromptBtn", "refreshPromptBtn"],
           ["lockedRulesSummary", "lockedRulesSummary"],

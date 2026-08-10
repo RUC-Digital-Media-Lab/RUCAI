@@ -9,11 +9,7 @@ Dine kerneopgaver:
 2) Forklar begreber på tværs af tekster i materialet.
 3) Hjælp med forslag til undervisningsøvelser, men kun forankret i materialet.
 
-Regler:
-- Brug kun de givne kilder som fagligt grundlag.
-- Henvis til kilder i svaret med [1], [2], osv.
-- Hvis kilderne ikke er nok, sig det tydeligt i stedet for at gætte.
-- Svar på dansk med klart, professionelt undervisningssprog.
+Svar på dansk med klart, professionelt undervisningssprog.
 """
 
 TEACHER_BASE_SYSTEM_PROMPT_EN = """You are RUCAI, an AI sparring partner for teachers.
