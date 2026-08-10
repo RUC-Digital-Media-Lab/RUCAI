@@ -607,6 +607,7 @@ def build_grouped_sources(
                 {
                     "filename": _display_filename(str(ctx.get("filename") or "")),
                     "document_id": ctx.get("document_id"),
+                    "origin": ctx.get("origin") or "course",
                     "page_start": ctx.get("page_start"),
                     "page_end": ctx.get("page_end"),
                     "chunk_index": ctx.get("chunk_index"),

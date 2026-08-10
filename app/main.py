@@ -85,6 +85,12 @@ from .db import (
     insert_student_chat_message,
     set_course_locked,
     list_blocks_for_course,
+    list_libraries,
+    set_course_is_library,
+    library_exists,
+    set_instance_library,
+    get_instance_library_id,
+    document_in_library,
     create_block,
     update_block,
     delete_block,
@@ -238,6 +244,10 @@ class DocumentRenameRequest(BaseModel):
     display_name: str = Field(min_length=1, max_length=200)
 
 
+class CourseLibraryRequest(BaseModel):
+    is_library: bool
+
+
 class BlockRequest(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     goal: Optional[str] = Field(default=None, max_length=2000)
@@ -254,6 +264,7 @@ class DocumentAllBlocksRequest(BaseModel):
 class InstanceCreateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     block_id: Optional[int] = None
+    library_course_id: Optional[int] = None
     instance_code: Optional[str] = None
     instance_password: str = Field(min_length=4, max_length=200)
     student_editable_instructions: Optional[str] = None
@@ -653,6 +664,13 @@ def publish_instance(req: InstanceCreateRequest, username: str = Depends(require
             chunk_count = copy_block_chunks_to_instance(conn, course_id, int(created["id"]), int(req.block_id))
         else:
             chunk_count = copy_course_chunks_to_instance(conn, course_id, int(created["id"]))
+        if req.library_course_id:
+            if not library_exists(conn, int(req.library_course_id)):
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unknown library.")
+            # Referenced, not copied: the library stays a single source of truth
+            # and is not duplicated into every published window.
+            set_instance_library(conn, int(created["id"]), int(req.library_course_id))
+            created["library_course_id"] = int(req.library_course_id)
         conn.commit()
     created["chunk_count"] = chunk_count
     return {"instance": created}
@@ -799,6 +817,11 @@ def student_highlight(
                 status_code=status.HTTP_401_UNAUTHORIZED, detail="Student session expired or invalid."
             )
         passage = get_instance_chunk_content(conn, instance_id, document_id, chunk_index)
+        if passage is None:
+            # The passage may come from the shared library attached to this window.
+            library_id = get_instance_library_id(conn, instance_id)
+            if library_id and document_in_library(conn, document_id, library_id):
+                passage = get_chunk_content(conn, document_id, chunk_index)
         if passage is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Passage not found in this chat window.")
         doc = get_document(conn, document_id)
@@ -1687,6 +1710,29 @@ def rename_document(
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
         conn.commit()
     return {"ok": True, "document_id": document_id, "display_name": req.display_name.strip()}
+
+
+@app.get("/libraries")
+def read_libraries(username: str = Depends(require_auth)) -> dict[str, object]:
+    """Shared reference collections any teacher can attach to a chat window."""
+    settings = load_settings()
+    with get_connection(settings) as conn:
+        libraries = list_libraries(conn)
+    return {"libraries": libraries}
+
+
+@app.put("/course/library")
+def mark_course_as_library(
+    req: CourseLibraryRequest, username: str = Depends(require_auth)
+) -> dict[str, object]:
+    settings = load_settings()
+    course = _active_course_for_request(username)
+    with get_connection(settings) as conn:
+        updated = set_course_is_library(conn, username, int(course["id"]), req.is_library)
+        if not updated:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Course not found.")
+        conn.commit()
+    return {"course": updated, "is_library": req.is_library}
 
 
 @app.get("/blocks")

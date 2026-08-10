@@ -266,6 +266,29 @@ def ensure_schema(settings: Settings) -> None:
             )
             cur.execute(
                 """
+                SELECT EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_name = 'courses' AND column_name = 'is_library'
+                );
+                """
+            )
+            if not cur.fetchone()[0]:
+                cur.execute("ALTER TABLE courses ADD COLUMN is_library BOOLEAN NOT NULL DEFAULT FALSE;")
+            cur.execute(
+                """
+                SELECT EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_name = 'bot_instances' AND column_name = 'library_course_id'
+                );
+                """
+            )
+            if not cur.fetchone()[0]:
+                cur.execute(
+                    "ALTER TABLE bot_instances ADD COLUMN library_course_id BIGINT "
+                    "REFERENCES courses(id) ON DELETE SET NULL;"
+                )
+            cur.execute(
+                """
                 CREATE TABLE IF NOT EXISTS course_blocks (
                     id BIGSERIAL PRIMARY KEY,
                     course_id BIGINT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
@@ -1874,3 +1897,88 @@ def copy_block_chunks_to_instance(
             (instance_id, block_id, source_course_id),
         )
         return len(cur.fetchall())
+
+
+def list_libraries(conn: psycopg.Connection) -> list[dict[str, Any]]:
+    """Shared reference collections, available to every teacher."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT c.id, c.title, c.description,
+                   COUNT(DISTINCT d.id) AS document_count,
+                   COUNT(ch.id) AS chunk_count
+            FROM courses c
+            LEFT JOIN documents d ON d.course_id = c.id
+            LEFT JOIN chunks ch ON ch.document_id = d.id
+            WHERE c.is_library = TRUE
+            GROUP BY c.id
+            ORDER BY c.title;
+            """
+        )
+        rows = cur.fetchall()
+    return [
+        {
+            "id": r[0],
+            "title": r[1],
+            "description": r[2],
+            "document_count": r[3],
+            "chunk_count": r[4],
+        }
+        for r in rows
+    ]
+
+
+def set_course_is_library(
+    conn: psycopg.Connection,
+    owner_username: str,
+    course_id: int,
+    is_library: bool,
+) -> Optional[dict[str, Any]]:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            UPDATE courses SET is_library = %s
+            WHERE id = %s AND owner_username = %s
+            RETURNING id, owner_username, title, description, is_active, is_locked, created_at;
+            """,
+            (is_library, course_id, owner_username),
+        )
+        row = cur.fetchone()
+    return _course_row_to_dict(row) if row else None
+
+
+def library_exists(conn: psycopg.Connection, library_course_id: int) -> bool:
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT EXISTS(SELECT 1 FROM courses WHERE id = %s AND is_library = TRUE);",
+            (library_course_id,),
+        )
+        return bool(cur.fetchone()[0])
+
+
+def set_instance_library(
+    conn: psycopg.Connection,
+    instance_id: int,
+    library_course_id: Optional[int],
+) -> None:
+    with conn.cursor() as cur:
+        cur.execute(
+            "UPDATE bot_instances SET library_course_id = %s WHERE id = %s;",
+            (library_course_id, instance_id),
+        )
+
+
+def get_instance_library_id(conn: psycopg.Connection, instance_id: int) -> Optional[int]:
+    with conn.cursor() as cur:
+        cur.execute("SELECT library_course_id FROM bot_instances WHERE id = %s;", (instance_id,))
+        row = cur.fetchone()
+    return row[0] if row and row[0] else None
+
+
+def document_in_library(conn: psycopg.Connection, document_id: int, library_course_id: int) -> bool:
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT EXISTS(SELECT 1 FROM documents WHERE id = %s AND course_id = %s);",
+            (document_id, library_course_id),
+        )
+        return bool(cur.fetchone()[0])

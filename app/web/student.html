@@ -38,6 +38,12 @@
       .citation-link { color: #0a6f71; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
       .source:target { border-color: #0f8b8d; box-shadow: 0 0 0 2px rgba(15, 139, 141, 0.16); border-radius: 10px; padding: 8px; }
       .source h4 { margin: 0 0 4px; font-size: 13px; }
+      .origin-tag {
+        display: inline-block; font-size: 11px; font-weight: 700;
+        padding: 1px 8px; border-radius: 999px; margin-left: 6px; vertical-align: middle;
+      }
+      .origin-course { background: rgba(15,139,141,0.14); color: #0a6f71; border: 1px solid rgba(15,139,141,0.35); }
+      .origin-library { background: rgba(255,127,17,0.12); color: #a35410; border: 1px solid rgba(255,127,17,0.4); }
       .source-snippet { background: #faf9f5; border: 1px solid #e2ddd3; border-radius: 8px; padding: 8px; margin-top: 6px; }
       .highlight-view { margin-top: 8px; }
       .highlight-view img { width: 100%; max-width: 700px; border: 1px solid #ddd8cf; border-radius: 8px; background: #fff; }
@@ -185,6 +191,8 @@
           loggedIn: "Logget ind.",
           done: "Færdig",
           sourceLabel: "kilder",
+          fromCurriculum: "pensum",
+          fromLibrary: "opslagsbibliotek",
           showInText: "📄 Vis i teksten",
           hideInText: "Skjul teksten",
           chunkLabel: "tekstuddrag",
@@ -216,6 +224,8 @@
           loggedIn: "Logged in.",
           done: "Done",
           sourceLabel: "sources",
+          fromCurriculum: "curriculum",
+          fromLibrary: "reference library",
           showInText: "📄 Show in the text",
           hideInText: "Hide the text",
           chunkLabel: "text excerpts",
@@ -363,7 +373,11 @@
           const div = document.createElement("div");
           div.className = "source";
           div.id = `student-source-ref-${ref}`;
-          div.innerHTML = `<h4>[${ref}] ${filename}</h4>${snippetHtml}`;
+          const origins = new Set(snippets.map((sn) => sn.origin || "course"));
+          const originTag = origins.has("library") && !origins.has("course")
+            ? `<span class="origin-tag origin-library">${escapeHtml(st("fromLibrary"))}</span>`
+            : `<span class="origin-tag origin-course">${escapeHtml(st("fromCurriculum"))}</span>`;
+          div.innerHTML = `<h4>[${ref}] ${filename}${originTag}</h4>${snippetHtml}`;
           container.appendChild(div);
         });
       }

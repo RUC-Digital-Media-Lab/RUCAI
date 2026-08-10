@@ -64,8 +64,9 @@ def test_student_highlight_scoped_to_own_instance(client: TestClient, monkeypatc
         "get_bot_instance_by_id",
         lambda conn, instance_id: {"id": instance_id, "is_active": True, "name": "Hold A"},
     )
-    # No matching row in this instance's frozen corpus.
+    # No matching row in this instance's frozen corpus, and no library attached.
     monkeypatch.setattr(main, "get_instance_chunk_content", lambda conn, inst, doc, idx: None)
+    monkeypatch.setattr(main, "get_instance_library_id", lambda conn, inst: None)
 
     token = create_student_session(42, load_settings())
     resp = client.get(
@@ -74,3 +75,53 @@ def test_student_highlight_scoped_to_own_instance(client: TestClient, monkeypatc
     )
     assert resp.status_code == 404
     assert "not found in this chat window" in resp.json()["detail"].lower()
+
+
+def test_student_highlight_allows_attached_library_document(client: TestClient, monkeypatch):
+    """A passage from the shared library attached to this window must render,
+    even though it is not part of the frozen course corpus."""
+    from app.auth import create_student_session
+    from app.config import load_settings
+
+    monkeypatch.setattr(
+        main,
+        "get_bot_instance_by_id",
+        lambda conn, instance_id: {"id": instance_id, "is_active": True, "name": "Hold A"},
+    )
+    monkeypatch.setattr(main, "get_instance_chunk_content", lambda conn, inst, doc, idx: None)
+    monkeypatch.setattr(main, "get_instance_library_id", lambda conn, inst: 99)
+    monkeypatch.setattr(main, "document_in_library", lambda conn, doc, lib: True)
+    monkeypatch.setattr(main, "get_chunk_content", lambda conn, doc, idx: "library passage")
+    monkeypatch.setattr(main, "get_document", lambda conn, doc: {"path": "/tmp/library.pdf"})
+    monkeypatch.setattr(
+        main, "render_highlighted_page", lambda path, page, passage: b"\xff\xd8jpeg"
+    )
+
+    token = create_student_session(42, load_settings())
+    resp = client.get(
+        "/student/highlight?document_id=7&page=1&chunk_index=0",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert resp.status_code == 200
+    assert resp.headers["content-type"] == "image/jpeg"
+
+
+def test_student_highlight_rejects_document_outside_attached_library(client: TestClient, monkeypatch):
+    monkeypatch.setattr(
+        main,
+        "get_bot_instance_by_id",
+        lambda conn, instance_id: {"id": instance_id, "is_active": True, "name": "Hold A"},
+    )
+    monkeypatch.setattr(main, "get_instance_chunk_content", lambda conn, inst, doc, idx: None)
+    monkeypatch.setattr(main, "get_instance_library_id", lambda conn, inst: 99)
+    monkeypatch.setattr(main, "document_in_library", lambda conn, doc, lib: False)
+
+    from app.auth import create_student_session
+    from app.config import load_settings
+
+    token = create_student_session(42, load_settings())
+    resp = client.get(
+        "/student/highlight?document_id=123&page=1&chunk_index=0",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert resp.status_code == 404

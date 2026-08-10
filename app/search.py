@@ -3,7 +3,7 @@ from typing import Any, Dict, List
 from pgvector import Vector
 
 from .config import Settings
-from .db import get_connection
+from .db import get_connection, get_instance_library_id
 from .embeddings import embed_text
 
 
@@ -192,36 +192,83 @@ def search_instance_chunks(
         filename_filter_sql = " AND (" + " OR ".join(clauses) + ")"
 
     with get_connection(settings) as conn:
+        library_id = get_instance_library_id(conn, instance_id)
         with conn.cursor() as cur:
-            cur.execute(
-                f"""
-                SELECT
-                    filename,
-                    page_start,
-                    chunk_index,
-                    chunk_role,
-                    content,
-                    source_document_id,
-                    (embedding <=> %s) AS distance
-                FROM bot_instance_chunks
-                WHERE embedding IS NOT NULL
-                  AND chunk_role = %s
-                  AND instance_id = %s
-                  {filename_filter_sql}
-                ORDER BY embedding <=> %s
-                LIMIT %s;
-                """,
-                tuple(
-                    [
-                    embedding,
-                    "reference" if include_reference_chunks else "content",
-                    instance_id,
-                    *filename_filter_params,
-                    embedding,
-                    top_k,
-                    ]
-                ),
-            )
+            role = "reference" if include_reference_chunks else "content"
+            if library_id:
+                # One ranked list across the frozen course corpus and the shared
+                # library, so the best passage wins regardless of where it lives.
+                lib_filter = filename_filter_sql.replace("LOWER(filename)", "LOWER(d.filename)")
+                cur.execute(
+                    f"""
+                    SELECT filename, page_start, chunk_index, chunk_role, content,
+                           source_document_id, 'course' AS origin, distance
+                    FROM (
+                        SELECT filename, page_start, chunk_index, chunk_role, content,
+                               source_document_id, (embedding <=> %s) AS distance
+                        FROM bot_instance_chunks
+                        WHERE embedding IS NOT NULL
+                          AND chunk_role = %s
+                          AND instance_id = %s
+                          {filename_filter_sql}
+                    ) course_hits
+                    UNION ALL
+                    SELECT COALESCE(NULLIF(d.display_name, ''), d.filename), c.page_start,
+                           c.chunk_index, c.chunk_role, c.content, d.id, 'library', (c.embedding <=> %s)
+                    FROM chunks c
+                    JOIN documents d ON d.id = c.document_id
+                    WHERE c.embedding IS NOT NULL
+                      AND c.chunk_role = %s
+                      AND d.course_id = %s
+                      {lib_filter}
+                    ORDER BY distance ASC
+                    LIMIT %s;
+                    """,
+                    tuple(
+                        [
+                            embedding,
+                            role,
+                            instance_id,
+                            *filename_filter_params,
+                            embedding,
+                            role,
+                            library_id,
+                            *filename_filter_params,
+                            top_k,
+                        ]
+                    ),
+                )
+            else:
+                cur.execute(
+                    f"""
+                    SELECT
+                        filename,
+                        page_start,
+                        chunk_index,
+                        chunk_role,
+                        content,
+                        source_document_id,
+                        'course' AS origin,
+                        (embedding <=> %s) AS distance
+                    FROM bot_instance_chunks
+                    WHERE embedding IS NOT NULL
+                      AND chunk_role = %s
+                      AND instance_id = %s
+                      {filename_filter_sql}
+                    ORDER BY embedding <=> %s
+                    LIMIT %s;
+                    """,
+                    tuple(
+                        [
+                            embedding,
+                            role,
+                            instance_id,
+                            *filename_filter_params,
+                            embedding,
+                            top_k,
+                        ]
+                    ),
+                )
             rows = cur.fetchall()
 
     return [
@@ -232,7 +279,8 @@ def search_instance_chunks(
             "chunk_role": row[3],
             "content": row[4],
             "document_id": row[5],
-            "distance": float(row[6]) if row[6] is not None else None,
+            "origin": row[6],
+            "distance": float(row[7]) if row[7] is not None else None,
         }
         for row in rows
     ]
