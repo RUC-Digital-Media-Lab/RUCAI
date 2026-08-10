@@ -150,6 +150,14 @@ def _generate_ollama(prompt: str, settings: Settings, model: str) -> str:
     response = data.get("response")
     if not isinstance(response, str):
         raise LlmError("Ollama response missing response.")
+    if not response.strip():
+        # An overlong prompt makes Ollama return an empty string rather than an
+        # error, which would otherwise surface as a blank answer.
+        raise LlmError(
+            "Modellen returnerede et tomt svar. Prompten er sandsynligvis længere end "
+            "modellens kontekstvindue (CHAT_NUM_CTX). Prøv færre kilder pr. svar, "
+            "eller hæv CHAT_NUM_CTX."
+        )
     return response.strip()
 
 
