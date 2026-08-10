@@ -196,48 +196,51 @@ def search_instance_chunks(
         with conn.cursor() as cur:
             role = "reference" if include_reference_chunks else "content"
             if library_id:
-                # One ranked list across the frozen course corpus and the shared
-                # library, so the best passage wins regardless of where it lives.
+                # Query the two corpora separately and reserve most slots for the
+                # course's own material. A shared library is typically far larger
+                # than a course corpus (thousands of chunks against dozens), so a
+                # single ranked UNION lets the library crowd out the very texts
+                # the teacher chose for this course.
                 lib_filter = filename_filter_sql.replace("LOWER(filename)", "LOWER(d.filename)")
                 cur.execute(
                     f"""
                     SELECT filename, page_start, chunk_index, chunk_role, content,
-                           source_document_id, 'course' AS origin, distance
-                    FROM (
-                        SELECT filename, page_start, chunk_index, chunk_role, content,
-                               source_document_id, (embedding <=> %s) AS distance
-                        FROM bot_instance_chunks
-                        WHERE embedding IS NOT NULL
-                          AND chunk_role = %s
-                          AND instance_id = %s
-                          {filename_filter_sql}
-                    ) course_hits
-                    UNION ALL
+                           source_document_id, (embedding <=> %s) AS distance
+                    FROM bot_instance_chunks
+                    WHERE embedding IS NOT NULL
+                      AND chunk_role = %s
+                      AND instance_id = %s
+                      {filename_filter_sql}
+                    ORDER BY embedding <=> %s
+                    LIMIT %s;
+                    """,
+                    tuple([embedding, role, instance_id, *filename_filter_params, embedding, top_k]),
+                )
+                course_rows = [tuple(r) + ("course",) for r in cur.fetchall()]
+                cur.execute(
+                    f"""
                     SELECT COALESCE(NULLIF(d.display_name, ''), d.filename), c.page_start,
-                           c.chunk_index, c.chunk_role, c.content, d.id, 'library', (c.embedding <=> %s)
+                           c.chunk_index, c.chunk_role, c.content, d.id, (c.embedding <=> %s) AS distance
                     FROM chunks c
                     JOIN documents d ON d.id = c.document_id
                     WHERE c.embedding IS NOT NULL
                       AND c.chunk_role = %s
                       AND d.course_id = %s
                       {lib_filter}
-                    ORDER BY distance ASC
+                    ORDER BY c.embedding <=> %s
                     LIMIT %s;
                     """,
-                    tuple(
-                        [
-                            embedding,
-                            role,
-                            instance_id,
-                            *filename_filter_params,
-                            embedding,
-                            role,
-                            library_id,
-                            *filename_filter_params,
-                            top_k,
-                        ]
-                    ),
+                    tuple([embedding, role, library_id, *filename_filter_params, embedding, top_k]),
                 )
+                library_rows = [tuple(r) + ("library",) for r in cur.fetchall()]
+
+                course_quota = max(1, -(-top_k * 2 // 3))  # ceil(top_k * 2/3)
+                chosen = course_rows[:course_quota]
+                chosen += library_rows[: max(0, top_k - len(chosen))]
+                # Anything still free goes to whichever corpus has more to offer.
+                if len(chosen) < top_k:
+                    chosen += course_rows[course_quota : course_quota + (top_k - len(chosen))]
+                rows = sorted(chosen, key=lambda r: r[6] if r[6] is not None else 1e9)[:top_k]
             else:
                 cur.execute(
                     f"""
@@ -248,8 +251,8 @@ def search_instance_chunks(
                         chunk_role,
                         content,
                         source_document_id,
-                        'course' AS origin,
-                        (embedding <=> %s) AS distance
+                        (embedding <=> %s) AS distance,
+                        'course' AS origin
                     FROM bot_instance_chunks
                     WHERE embedding IS NOT NULL
                       AND chunk_role = %s
@@ -269,7 +272,7 @@ def search_instance_chunks(
                         ]
                     ),
                 )
-            rows = cur.fetchall()
+                rows = cur.fetchall()
 
     return [
         {
@@ -279,8 +282,8 @@ def search_instance_chunks(
             "chunk_role": row[3],
             "content": row[4],
             "document_id": row[5],
-            "origin": row[6],
-            "distance": float(row[7]) if row[7] is not None else None,
+            "distance": float(row[6]) if row[6] is not None else None,
+            "origin": row[7],
         }
         for row in rows
     ]

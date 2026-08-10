@@ -256,6 +256,14 @@ def filter_contexts_for_explicit_doc_mention(
     explicit_doc_hint = _has_explicit_doc_hint(query)
     if not query_tokens:
         return contexts
+    # Only narrow to a named document when the reader actually referred to one
+    # ("teksten", "artiklen", "kapitel"). A bare word overlap is not a request:
+    # with a large shared library attached, ordinary subject terms collide with
+    # academic titles — asking "hvad er connective action?" would otherwise be
+    # read as a request for a paper that merely has "connective" in its name,
+    # discarding the course's own text on exactly that concept.
+    if not explicit_doc_hint:
+        return contexts
 
     matched_keys: set[str] = set()
     for item in contexts:
@@ -269,8 +277,6 @@ def filter_contexts_for_explicit_doc_mention(
 
     if not matched_keys:
         # Let caller run a targeted retrieval fallback before failing hard.
-        if explicit_doc_hint:
-            return contexts
         return contexts
 
     narrowed = [c for c in contexts if _canonical_document_key(c) in matched_keys]
