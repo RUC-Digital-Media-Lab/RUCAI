@@ -17,6 +17,9 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .auth import (
+    MIN_PASSWORD_LENGTH,
+    PasswordError,
+    change_password,
     clear_login_failures,
     create_session,
     create_student_session,
@@ -181,6 +184,11 @@ def _student_html() -> str:
 class LoginRequest(BaseModel):
     username: str = Field(min_length=1)
     password: str = Field(min_length=1)
+
+
+class PasswordChangeRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=200)
+    new_password: str = Field(min_length=1, max_length=200)
 
 
 class CourseRequest(BaseModel):
@@ -1732,6 +1740,40 @@ def rename_document(
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
         conn.commit()
     return {"ok": True, "document_id": document_id, "display_name": req.display_name.strip()}
+
+
+@app.get("/settings/profile")
+def read_profile(username: str = Depends(require_auth)) -> dict[str, object]:
+    settings = load_settings()
+    can_change = settings.auth_users_file.exists()
+    hashed = False
+    if can_change:
+        try:
+            users = json.loads(settings.auth_users_file.read_text(encoding="utf-8"))
+            hashed = any(
+                isinstance(u, dict) and u.get("username") == username and u.get("password_hash")
+                for u in users
+            )
+        except Exception:
+            can_change = False
+    return {
+        "username": username,
+        "can_change_password": can_change,
+        "password_is_hashed": hashed,
+        "min_password_length": MIN_PASSWORD_LENGTH,
+    }
+
+
+@app.post("/auth/password")
+def change_own_password(
+    req: PasswordChangeRequest, username: str = Depends(require_auth)
+) -> dict[str, object]:
+    settings = load_settings()
+    try:
+        change_password(username, req.current_password, req.new_password, settings)
+    except PasswordError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return {"ok": True}
 
 
 @app.get("/libraries")

@@ -366,6 +366,37 @@
       }
       @media (max-width: 900px) { .course-grid, .how-steps { grid-template-columns: repeat(2, 1fr); } }
       @media (max-width: 620px) { .course-grid, .how-steps { grid-template-columns: 1fr; } }
+      /* Slide-in side panel. Built generically so the sources/PDF panel can
+         reuse the same shell later. */
+      .side-panel-backdrop {
+        position: fixed; inset: 0; background: rgba(20, 22, 20, 0.28);
+        opacity: 0; pointer-events: none; transition: opacity 0.18s ease; z-index: 60;
+      }
+      .side-panel-backdrop.open { opacity: 1; pointer-events: auto; }
+      .side-panel {
+        position: fixed; top: 0; right: 0; height: 100vh;
+        width: min(560px, 96vw);
+        background: var(--bg);
+        border-left: 1px solid var(--border);
+        box-shadow: -14px 0 34px rgba(16, 22, 19, 0.16);
+        transform: translateX(100%); transition: transform 0.22s ease;
+        z-index: 61; display: flex; flex-direction: column;
+      }
+      .side-panel.open { transform: translateX(0); }
+      .side-panel-head {
+        display: flex; align-items: center; justify-content: space-between;
+        padding: 14px 18px; border-bottom: 1px solid var(--border);
+      }
+      .side-panel-head h3 { margin: 0; font-family: "Iowan Old Style", "Palatino Linotype", serif; }
+      .side-panel-body { overflow-y: auto; padding: 16px 18px 28px; }
+      .panel-section { border-top: 1px solid var(--border); padding-top: 14px; margin-top: 16px; }
+      .panel-section:first-child { border-top: 0; padding-top: 0; margin-top: 0; }
+      .panel-section h4 { margin: 0 0 4px; font-size: 15px; }
+      .icon-btn {
+        border: 1px solid var(--border); background: rgba(255,255,255,0.85);
+        border-radius: 10px; padding: 8px 12px; font-weight: 700;
+      }
+      .privacy-list { font-size: 13px; color: var(--muted); line-height: 1.6; margin: 6px 0 0; padding-left: 18px; }
     </style>
   </head>
   <body>
@@ -395,6 +426,7 @@
               <button id="uiLangDaBtn" type="button" class="lang-toggle-btn">DA</button>
               <button id="uiLangEnBtn" type="button" class="lang-toggle-btn">EN</button>
             </div>
+            <button id="openSettingsBtn" class="icon-btn" title="Indstillinger">⚙ Indstillinger</button>
             <button id="logoutTopBtn" class="warn">Log ud</button>
           </div>
           <nav id="workspaceNav" class="top-nav hidden" aria-label="Sider">
@@ -445,60 +477,6 @@
         <div id="coursesGrid" class="course-grid"></div>
       </section>
 
-      <section class="card">
-        <details id="llmSettingsDetails">
-          <summary id="llmSettingsSummary" style="cursor:pointer;font-weight:700;">AI-model og API-nøgle (avanceret)</summary>
-          <div id="llmSettingsSub" class="small">Vælg hvilken AI-model platformen bruger til chat og øvelser. Standard er den lokale model på Digital Media Lab.</div>
-
-          <div class="field-label" id="llmProviderLabel">Udbyder</div>
-          <div class="row">
-            <label style="display:flex;align-items:center;gap:6px;">
-              <input type="radio" name="llmProvider" id="llmProviderOllama" value="ollama" checked />
-              <span id="llmProviderOllamaLabel">Lokal model (Digital Media Lab)</span>
-            </label>
-            <label style="display:flex;align-items:center;gap:6px;">
-              <input type="radio" name="llmProvider" id="llmProviderOpenrouter" value="openrouter" />
-              <span id="llmProviderOpenrouterLabel">OpenRouter (ekstern udbyder)</span>
-            </label>
-          </div>
-
-          <div id="llmOllamaBox">
-            <div class="field-label" id="llmOllamaModelLabel">Lokal model</div>
-            <div class="row">
-              <select id="llmOllamaModel" style="min-width:260px;"></select>
-            </div>
-          </div>
-
-          <div id="llmOpenrouterBox" class="hidden">
-            <div id="llmPrivacyWarning" class="view-notice" style="margin-top:10px;">
-              Bemærk: med OpenRouter sendes spørgsmål og uddrag af pensum til en ekstern udbyder. Pensumfiler og embeddings forbliver lokale, men chat-indhold forlader serveren. Overvej dette i forhold til kursets data.
-            </div>
-            <div class="field-label" id="llmApiKeyLabel">OpenRouter API-nøgle</div>
-            <div class="small" id="llmApiKeyHelp">Opret en nøgle på openrouter.ai/keys og indsæt den her. Nøglen gemmes krypteret og vises aldrig igen.</div>
-            <div class="row">
-              <input id="llmApiKey" type="password" autocomplete="off" placeholder="sk-or-v1-..." />
-              <button id="llmClearKeyBtn" class="warn">Fjern nøgle</button>
-            </div>
-            <div id="llmKeyState" class="small"></div>
-            <div class="field-label" id="llmOpenrouterModelLabel">Model</div>
-            <div class="row">
-              <select id="llmOpenrouterModel" style="min-width:320px;"></select>
-            </div>
-            <div class="small" id="llmCustomModelHelp">Eller indtast et vilkårligt model-id fra openrouter.ai/models:</div>
-            <div class="row">
-              <input id="llmCustomModel" type="text" placeholder="fx deepseek/deepseek-v4-flash-0731" />
-            </div>
-          </div>
-
-          <div class="row" style="margin-top:12px;">
-            <button id="llmSaveBtn" class="primary">Bekræft og gem</button>
-            <button id="llmTestBtn">Test uden at gemme</button>
-          </div>
-          <div id="llmActiveState" class="small"></div>
-          <div id="llmSettingsState" class="small"></div>
-          <div class="small" id="llmEmbeddingNote"></div>
-        </details>
-      </section>
 
       </div>
 
@@ -785,6 +763,107 @@
 
     </main>
 
+    <div id="settingsBackdrop" class="side-panel-backdrop"></div>
+    <aside id="settingsPanel" class="side-panel" role="dialog" aria-modal="true" aria-labelledby="settingsPanelTitle">
+      <div class="side-panel-head">
+        <h3 id="settingsPanelTitle">Indstillinger</h3>
+        <button id="closeSettingsBtn" class="icon-btn" aria-label="Luk">✕</button>
+      </div>
+      <div class="side-panel-body">
+
+        <div class="panel-section">
+          <h4 id="settingsProfileTitle">Profil</h4>
+          <div class="small" id="settingsProfileWho"></div>
+          <div class="field-label"><span id="settingsPasswordLabel">Skift adgangskode</span></div>
+          <div class="row">
+            <input id="currentPassword" type="password" autocomplete="current-password" placeholder="Nuværende adgangskode" />
+          </div>
+          <div class="row">
+            <input id="newPassword" type="password" autocomplete="new-password" placeholder="Ny adgangskode (mindst 8 tegn)" />
+          </div>
+          <div class="row">
+            <button id="savePasswordBtn" class="primary">Skift adgangskode</button>
+          </div>
+          <div id="passwordState" class="small"></div>
+        </div>
+
+        <div class="panel-section">
+          <h4 id="settingsLangTitle">Sprog</h4>
+          <div class="row">
+            <div class="lang-toggle" role="group" aria-label="Sprog">
+              <button id="panelLangDaBtn" type="button" class="lang-toggle-btn">DA</button>
+              <button id="panelLangEnBtn" type="button" class="lang-toggle-btn">EN</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel-section" id="settingsLlmSection">
+          <h4 id="settingsLlmTitle">AI-model</h4>
+          <div id="llmSettingsSub" class="small">Vælg hvilken AI-model platformen bruger til chat og øvelser. Standard er den lokale model på Digital Media Lab.</div>
+
+          <div class="field-label" id="llmProviderLabel">Udbyder</div>
+          <div class="row">
+            <label style="display:flex;align-items:center;gap:6px;">
+              <input type="radio" name="llmProvider" id="llmProviderOllama" value="ollama" checked />
+              <span id="llmProviderOllamaLabel">Lokal model (Digital Media Lab)</span>
+            </label>
+            <label style="display:flex;align-items:center;gap:6px;">
+              <input type="radio" name="llmProvider" id="llmProviderOpenrouter" value="openrouter" />
+              <span id="llmProviderOpenrouterLabel">OpenRouter (ekstern udbyder)</span>
+            </label>
+          </div>
+
+          <div id="llmOllamaBox">
+            <div class="field-label" id="llmOllamaModelLabel">Lokal model</div>
+            <div class="row">
+              <select id="llmOllamaModel" style="min-width:260px;"></select>
+            </div>
+          </div>
+
+          <div id="llmOpenrouterBox" class="hidden">
+            <div id="llmPrivacyWarning" class="view-notice" style="margin-top:10px;">
+              Bemærk: med OpenRouter sendes spørgsmål og uddrag af pensum til en ekstern udbyder. Pensumfiler og embeddings forbliver lokale, men chat-indhold forlader serveren. Overvej dette i forhold til kursets data.
+            </div>
+            <div class="field-label" id="llmApiKeyLabel">OpenRouter API-nøgle</div>
+            <div class="small" id="llmApiKeyHelp">Opret en nøgle på openrouter.ai/keys og indsæt den her. Nøglen gemmes krypteret og vises aldrig igen.</div>
+            <div class="row">
+              <input id="llmApiKey" type="password" autocomplete="off" placeholder="sk-or-v1-..." />
+              <button id="llmClearKeyBtn" class="warn">Fjern nøgle</button>
+            </div>
+            <div id="llmKeyState" class="small"></div>
+            <div class="field-label" id="llmOpenrouterModelLabel">Model</div>
+            <div class="row">
+              <select id="llmOpenrouterModel" style="min-width:320px;"></select>
+            </div>
+            <div class="small" id="llmCustomModelHelp">Eller indtast et vilkårligt model-id fra openrouter.ai/models:</div>
+            <div class="row">
+              <input id="llmCustomModel" type="text" placeholder="fx deepseek/deepseek-v4-flash-0731" />
+            </div>
+          </div>
+
+          <div class="row" style="margin-top:12px;">
+            <button id="llmSaveBtn" class="primary">Bekræft og gem</button>
+            <button id="llmTestBtn">Test uden at gemme</button>
+          </div>
+          <div id="llmActiveState" class="small"></div>
+          <div id="llmSettingsState" class="small"></div>
+          <div class="small" id="llmEmbeddingNote"></div>
+        
+        </div>
+
+        <div class="panel-section">
+          <h4 id="settingsPrivacyTitle">Data og privatliv</h4>
+          <ul class="privacy-list" id="settingsPrivacyList"></ul>
+        </div>
+
+        <div class="panel-section">
+          <h4 id="settingsAboutTitle">Om RUCAI</h4>
+          <div class="small" id="settingsAboutBody"></div>
+        </div>
+
+      </div>
+    </aside>
+
     <script>
       let token = localStorage.getItem("rucai_token") || "";
       const browserLang = (navigator.language || "da").toLowerCase().startsWith("da") ? "da" : "en";
@@ -863,6 +942,23 @@
           aboutBody2: "Da platformen drives på lokale modeller gennem Digital Media Lab, ender hverken tekster eller samtaler på udenlandske servere, og de bruges ikke til at træne nye modeller.",
           coursesTitle: "Dine kurser",
           coursesSub: "Vælg et kursus for at åbne det, eller opret et nyt.",
+          settingsTitle: "Indstillinger",
+          settingsProfileTitle: "Profil",
+          settingsPasswordLabel: "Skift adgangskode",
+          currentPasswordPlaceholder: "Nuværende adgangskode",
+          newPasswordPlaceholder: "Ny adgangskode (mindst 8 tegn)",
+          savePasswordBtn: "Skift adgangskode",
+          pwChanged: "Adgangskoden er skiftet.",
+          pwFillBoth: "Udfyld begge felter.",
+          pwHashed: "adgangskode gemt krypteret",
+          pwNotHashed: "adgangskode ikke krypteret endnu — skift den for at sikre den",
+          pwUnavailable: "Adgangskoder styres via serverens konfiguration for denne installation.",
+          settingsLangTitle: "Sprog",
+          settingsLlmTitle: "AI-model",
+          settingsPrivacyTitle: "Data og privatliv",
+          settingsAboutTitle: "Om RUCAI",
+          settingsAboutBody: "RUCAI er en undervisningsplatform, der understøtter kursusplanlægning og afvikling af undervisning ved hjælp af kunstig intelligens. Udviklet på Roskilde Universitet og drevet på Digital Media Labs egen infrastruktur.",
+          openSettingsBtn: "⚙ Indstillinger",
           newCourseBtn: "Nyt kursus",
           newProjectBtn: "Nyt projekt (vejledning)",
           badgeSupervision: "vejledning",
@@ -1084,6 +1180,23 @@
           aboutBody2: "Because the platform runs on local models through the Digital Media Lab, neither texts nor conversations leave for external servers, and they are not used to train new models.",
           coursesTitle: "Your courses",
           coursesSub: "Pick a course to open it, or create a new one.",
+          settingsTitle: "Settings",
+          settingsProfileTitle: "Profile",
+          settingsPasswordLabel: "Change password",
+          currentPasswordPlaceholder: "Current password",
+          newPasswordPlaceholder: "New password (at least 8 characters)",
+          savePasswordBtn: "Change password",
+          pwChanged: "Password changed.",
+          pwFillBoth: "Fill in both fields.",
+          pwHashed: "password stored encrypted",
+          pwNotHashed: "password not yet encrypted — change it to secure it",
+          pwUnavailable: "Passwords are managed through server configuration for this installation.",
+          settingsLangTitle: "Language",
+          settingsLlmTitle: "AI model",
+          settingsPrivacyTitle: "Data and privacy",
+          settingsAboutTitle: "About RUCAI",
+          settingsAboutBody: "RUCAI is a teaching platform supporting course planning and delivery with the help of artificial intelligence. Developed at Roskilde University and running on the Digital Media Lab's own infrastructure.",
+          openSettingsBtn: "⚙ Settings",
           newCourseBtn: "New course",
           newProjectBtn: "New project (supervision)",
           badgeSupervision: "supervision",
@@ -1301,6 +1414,14 @@
       }
 
       function applyI18n() {
+        const pDa = document.getElementById("panelLangDaBtn");
+        const pEn = document.getElementById("panelLangEnBtn");
+        if (pDa) pDa.classList.toggle("active", uiLang === "da");
+        if (pEn) pEn.classList.toggle("active", uiLang === "en");
+        const curPw = document.getElementById("currentPassword");
+        if (curPw) curPw.placeholder = t("currentPasswordPlaceholder");
+        const newPw = document.getElementById("newPassword");
+        if (newPw) newPw.placeholder = t("newPasswordPlaceholder");
         uiLangDaBtn.classList.toggle("active", uiLang === "da");
         uiLangEnBtn.classList.toggle("active", uiLang === "en");
         uiLangDaBtn.setAttribute("aria-pressed", uiLang === "da" ? "true" : "false");
@@ -1311,6 +1432,16 @@
           ["aboutTitle", "aboutTitle"],
           ["aboutBody", "aboutBody"],
           ["aboutBody2", "aboutBody2"],
+          ["settingsPanelTitle", "settingsTitle"],
+          ["settingsProfileTitle", "settingsProfileTitle"],
+          ["settingsPasswordLabel", "settingsPasswordLabel"],
+          ["savePasswordBtn", "savePasswordBtn"],
+          ["settingsLangTitle", "settingsLangTitle"],
+          ["settingsLlmTitle", "settingsLlmTitle"],
+          ["settingsPrivacyTitle", "settingsPrivacyTitle"],
+          ["settingsAboutTitle", "settingsAboutTitle"],
+          ["settingsAboutBody", "settingsAboutBody"],
+          ["openSettingsBtn", "openSettingsBtn"],
           ["coursesTitle", "coursesTitle"],
           ["supervisionNotice", "supervisionNotice"],
           ["blocksTitle", "blocksTitle"],
@@ -2109,6 +2240,29 @@
         return document.getElementById("llmProviderOpenrouter").checked ? "openrouter" : "ollama";
       }
 
+      function renderPrivacyList(provider) {
+        const external = provider === "openrouter";
+        const items = uiLang === "en" ? [
+          "Uploaded texts and their search index stay on the server and are never sent to a model provider.",
+          "Chat history is stored in this installation's own database, per course and per student window.",
+          external
+            ? "Chat is currently routed through OpenRouter: questions and retrieved excerpts leave the server. Curriculum files do not."
+            : "Chat currently runs on a local model. Nothing leaves the server.",
+          "API keys are stored encrypted and are never shown again after saving.",
+          "Answers are grounded in the uploaded material and cite it, so claims can be checked.",
+        ] : [
+          "Uploadede tekster og deres søgeindeks bliver på serveren og sendes aldrig til en modeludbyder.",
+          "Chat-historik gemmes i denne installations egen database, pr. kursus og pr. studenter-chatvindue.",
+          external
+            ? "Chatten kører p.t. gennem OpenRouter: spørgsmål og fremfundne tekstuddrag forlader serveren. Pensumfilerne gør ikke."
+            : "Chatten kører p.t. på en lokal model. Intet forlader serveren.",
+          "API-nøgler gemmes krypteret og vises aldrig igen efter de er gemt.",
+          "Svar bygger på det uploadede materiale og henviser til det, så påstande kan efterprøves.",
+        ];
+        const el = document.getElementById("settingsPrivacyList");
+        if (el) el.innerHTML = items.map((i) => `<li>${escapeHtml(i)}</li>`).join("");
+      }
+
       function applyLlmProviderVisibility() {
         const isOpenrouter = llmSelectedProvider() === "openrouter";
         document.getElementById("llmOpenrouterBox").classList.toggle("hidden", !isOpenrouter);
@@ -2147,6 +2301,7 @@
             ? `<span class="ok">${escapeHtml(t("llmKeyStored"))} ${escapeHtml(data.api_key_hint || "")}</span>`
             : `<span class="small">${escapeHtml(t("llmKeyMissing"))}</span>`;
           document.getElementById("llmEmbeddingNote").textContent = data.embedding_note || "";
+          renderPrivacyList(provider);
           const activeEl = document.getElementById("llmActiveState");
           if (activeEl) {
             const providerName = provider === "openrouter" ? t("llmProviderOpenrouterLabel") : t("llmProviderOllamaLabel");
@@ -2625,21 +2780,11 @@
       });
 
       document.getElementById("exOpenLlmSettingsBtn").addEventListener("click", () => {
-        showView("landing");
-        const details = document.getElementById("llmSettingsDetails");
-        if (details) {
-          details.open = true;
-          details.scrollIntoView({ behavior: "smooth", block: "center" });
-        }
+        openSettingsPanel();
       });
 
       document.getElementById("openLlmSettingsBtn").addEventListener("click", () => {
-        showView("landing");
-        const details = document.getElementById("llmSettingsDetails");
-        if (details) {
-          details.open = true;
-          details.scrollIntoView({ behavior: "smooth", block: "center" });
-        }
+        openSettingsPanel();
       });
 
       document.getElementById("publishInstanceBtn").addEventListener("click", async () => {
@@ -3003,6 +3148,79 @@
           lockStateEl.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
         } finally {
           stopBusyButton(lockCourseBtnEl, timer);
+        }
+      });
+
+      const settingsPanelEl = document.getElementById("settingsPanel");
+      const settingsBackdropEl = document.getElementById("settingsBackdrop");
+
+      function openSettingsPanel() {
+        settingsPanelEl.classList.add("open");
+        settingsBackdropEl.classList.add("open");
+        refreshProfile();
+        refreshLlmSettings();
+      }
+
+      function closeSettingsPanel() {
+        settingsPanelEl.classList.remove("open");
+        settingsBackdropEl.classList.remove("open");
+        document.getElementById("currentPassword").value = "";
+        document.getElementById("newPassword").value = "";
+        document.getElementById("passwordState").innerHTML = "";
+      }
+
+      async function refreshProfile() {
+        const who = document.getElementById("settingsProfileWho");
+        try {
+          const p = await api("/settings/profile");
+          const state = p.password_is_hashed ? t("pwHashed") : t("pwNotHashed");
+          who.innerHTML = `<strong>${escapeHtml(p.username)}</strong> · ${escapeHtml(state)}`;
+          for (const id of ["currentPassword", "newPassword", "savePasswordBtn"]) {
+            document.getElementById(id).disabled = !p.can_change_password;
+          }
+          if (!p.can_change_password) {
+            document.getElementById("passwordState").innerHTML =
+              `<span class="small">${escapeHtml(t("pwUnavailable"))}</span>`;
+          }
+        } catch (err) {
+          who.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
+        }
+      }
+
+      document.getElementById("openSettingsBtn").addEventListener("click", openSettingsPanel);
+      document.getElementById("closeSettingsBtn").addEventListener("click", closeSettingsPanel);
+      settingsBackdropEl.addEventListener("click", closeSettingsPanel);
+      document.addEventListener("keydown", (ev) => {
+        if (ev.key === "Escape" && settingsPanelEl.classList.contains("open")) closeSettingsPanel();
+      });
+
+      document.getElementById("panelLangDaBtn").addEventListener("click", async () => { await setUiLang("da"); });
+      document.getElementById("panelLangEnBtn").addEventListener("click", async () => { await setUiLang("en"); });
+
+      document.getElementById("savePasswordBtn").addEventListener("click", async () => {
+        const btn = document.getElementById("savePasswordBtn");
+        const stateEl = document.getElementById("passwordState");
+        const current = document.getElementById("currentPassword").value;
+        const next = document.getElementById("newPassword").value;
+        if (!current || !next) {
+          stateEl.innerHTML = `<span class="err">${escapeHtml(t("pwFillBoth"))}</span>`;
+          return;
+        }
+        const timer = startBusyButton(btn, t("working"));
+        try {
+          await api("/auth/password", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ current_password: current, new_password: next }),
+          });
+          document.getElementById("currentPassword").value = "";
+          document.getElementById("newPassword").value = "";
+          stateEl.innerHTML = `<span class="ok">${escapeHtml(t("pwChanged"))}</span>`;
+          refreshProfile();
+        } catch (err) {
+          stateEl.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
+        } finally {
+          stopBusyButton(btn, timer);
         }
       });
 

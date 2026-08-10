@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import json
 import os
+from pathlib import Path
 from secrets import token_urlsafe
 from threading import Lock
 from typing import Optional
@@ -176,3 +177,92 @@ def require_student_auth(
                 detail="Student session expired or invalid.",
             )
     return instance_id
+
+
+class PasswordError(Exception):
+    """Raised when a password cannot be changed."""
+
+
+MIN_PASSWORD_LENGTH = 8
+
+
+def _write_users_atomically(users_file: Path, users: list[dict]) -> None:
+    """Write via a temp file in the same directory, then replace.
+
+    A half-written user file would lock every teacher out, so the file is only
+    ever swapped in once it is complete on disk.
+    """
+    tmp = users_file.with_suffix(users_file.suffix + ".tmp")
+    tmp.write_text(json.dumps(users, ensure_ascii=False, indent=2), encoding="utf-8")
+    try:
+        tmp.chmod(0o600)
+    except OSError:
+        pass
+    os.replace(tmp, users_file)
+
+
+def change_password(
+    username: str,
+    current_password: str,
+    new_password: str,
+    settings: Settings,
+) -> None:
+    if len(new_password) < MIN_PASSWORD_LENGTH:
+        raise PasswordError(
+            f"Den nye adgangskode skal være mindst {MIN_PASSWORD_LENGTH} tegn."
+        )
+    if new_password == current_password:
+        raise PasswordError("Den nye adgangskode skal være forskellig fra den nuværende.")
+    if not _is_valid_credential(username=username, password=current_password, settings=settings):
+        raise PasswordError("Den nuværende adgangskode er forkert.")
+
+    users_file = settings.auth_users_file
+    if not users_file.exists():
+        raise PasswordError(
+            "Adgangskoder styres via serverens konfiguration og kan ikke ændres her."
+        )
+    try:
+        users = json.loads(users_file.read_text(encoding="utf-8"))
+    except Exception as exc:
+        raise PasswordError(f"Kunne ikke læse brugerfilen: {exc}") from exc
+    if not isinstance(users, list):
+        raise PasswordError("Brugerfilen har et uventet format.")
+
+    found = False
+    for item in users:
+        if isinstance(item, dict) and item.get("username") == username:
+            item["password_hash"] = hash_password(new_password)
+            # Never leave the old plaintext behind next to the new hash.
+            item.pop("password", None)
+            found = True
+            break
+    if not found:
+        raise PasswordError("Brugeren blev ikke fundet.")
+
+    _write_users_atomically(users_file, users)
+
+
+def hash_plaintext_passwords(settings: Settings) -> int:
+    """One-off migration: replace plaintext passwords with hashes.
+
+    Logins keep working because _is_valid_credential already prefers a stored
+    hash and only falls back to plaintext.
+    """
+    users_file = settings.auth_users_file
+    if not users_file.exists():
+        return 0
+    users = json.loads(users_file.read_text(encoding="utf-8"))
+    if not isinstance(users, list):
+        return 0
+    migrated = 0
+    for item in users:
+        if not isinstance(item, dict):
+            continue
+        plain = item.get("password")
+        if isinstance(plain, str) and plain and not item.get("password_hash"):
+            item["password_hash"] = hash_password(plain)
+            item.pop("password", None)
+            migrated += 1
+    if migrated:
+        _write_users_atomically(users_file, users)
+    return migrated
