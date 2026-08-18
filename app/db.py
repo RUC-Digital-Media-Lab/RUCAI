@@ -286,6 +286,21 @@ def ensure_schema(settings: Settings) -> None:
                 cur.execute(
                     "ALTER TABLE courses ADD COLUMN workspace_type TEXT NOT NULL DEFAULT 'teaching';"
                 )
+            for column, ddl in (
+                ("term_year", "ALTER TABLE courses ADD COLUMN term_year INTEGER;"),
+                ("term_season", "ALTER TABLE courses ADD COLUMN term_season TEXT;"),
+            ):
+                cur.execute(
+                    """
+                    SELECT EXISTS (
+                        SELECT 1 FROM information_schema.columns
+                        WHERE table_name = 'courses' AND column_name = %s
+                    );
+                    """,
+                    (column,),
+                )
+                if not cur.fetchone()[0]:
+                    cur.execute(ddl)
             cur.execute(
                 """
                 SELECT EXISTS (
@@ -594,6 +609,8 @@ def _course_row_to_dict(row: tuple[Any, ...]) -> dict[str, Any]:
         "is_locked": row[5],
         "created_at": row[6].isoformat() if isinstance(row[6], datetime) else row[6],
         "workspace_type": row[7] if len(row) > 7 else "teaching",
+        "term_year": row[8] if len(row) > 8 else None,
+        "term_season": row[9] if len(row) > 9 else None,
     }
 
 
@@ -603,6 +620,8 @@ def create_or_activate_course(
     title: str,
     description: Optional[str],
     workspace_type: str = "teaching",
+    term_year: Optional[int] = None,
+    term_season: Optional[str] = None,
 ) -> dict[str, Any]:
     with conn.cursor() as cur:
         cur.execute(
@@ -611,11 +630,13 @@ def create_or_activate_course(
         )
         cur.execute(
             """
-            INSERT INTO courses (owner_username, title, description, is_active, workspace_type)
-            VALUES (%s, %s, %s, TRUE, %s)
-            RETURNING id, owner_username, title, description, is_active, is_locked, created_at, workspace_type;
+            INSERT INTO courses (owner_username, title, description, is_active, workspace_type,
+                                 term_year, term_season)
+            VALUES (%s, %s, %s, TRUE, %s, %s, %s)
+            RETURNING id, owner_username, title, description, is_active, is_locked, created_at, workspace_type,
+                   term_year, term_season;
             """,
-            (owner_username, title, description, workspace_type),
+            (owner_username, title, description, workspace_type, term_year, term_season),
         )
         row = cur.fetchone()
     return _course_row_to_dict(row)
@@ -625,7 +646,8 @@ def get_active_course(conn: psycopg.Connection, owner_username: str) -> Optional
     with conn.cursor() as cur:
         cur.execute(
             """
-            SELECT id, owner_username, title, description, is_active, is_locked, created_at, workspace_type
+            SELECT id, owner_username, title, description, is_active, is_locked, created_at, workspace_type,
+                   term_year, term_season
             FROM courses
             WHERE is_active = TRUE
               AND owner_username = %s
@@ -641,15 +663,44 @@ def list_courses(conn: psycopg.Connection, owner_username: str) -> list[dict[str
     with conn.cursor() as cur:
         cur.execute(
             """
-            SELECT id, owner_username, title, description, is_active, is_locked, created_at, workspace_type
+            SELECT id, owner_username, title, description, is_active, is_locked, created_at, workspace_type,
+                   term_year, term_season
             FROM courses
             WHERE owner_username = %s
-            ORDER BY is_active DESC, created_at DESC;
+            ORDER BY term_year DESC NULLS LAST,
+                     CASE term_season WHEN 'autumn' THEN 2 WHEN 'spring' THEN 1 ELSE 0 END DESC,
+                     created_at DESC;
             """,
             (owner_username,),
         )
         rows = cur.fetchall()
     return [_course_row_to_dict(row) for row in rows]
+
+
+def update_course_meta(
+    conn: psycopg.Connection,
+    owner_username: str,
+    course_id: int,
+    term_year: Optional[int],
+    term_season: Optional[str],
+    workspace_type: Optional[str] = None,
+) -> Optional[dict[str, Any]]:
+    """Set the semester and kind of a course. Ownership is part of the WHERE."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            UPDATE courses
+            SET term_year = %s,
+                term_season = %s,
+                workspace_type = COALESCE(%s, workspace_type)
+            WHERE id = %s AND owner_username = %s
+            RETURNING id, owner_username, title, description, is_active, is_locked, created_at, workspace_type,
+                      term_year, term_season;
+            """,
+            (term_year, term_season, workspace_type, course_id, owner_username),
+        )
+        row = cur.fetchone()
+    return _course_row_to_dict(row) if row else None
 
 
 def set_active_course_by_id(
@@ -675,7 +726,8 @@ def set_active_course_by_id(
         )
         cur.execute(
             """
-            SELECT id, owner_username, title, description, is_active, is_locked, created_at, workspace_type
+            SELECT id, owner_username, title, description, is_active, is_locked, created_at, workspace_type,
+                   term_year, term_season
             FROM courses
             WHERE id = %s
               AND owner_username = %s;
@@ -699,7 +751,8 @@ def set_course_locked(
             SET is_locked = %s
             WHERE id = %s
               AND owner_username = %s
-            RETURNING id, owner_username, title, description, is_active, is_locked, created_at, workspace_type;
+            RETURNING id, owner_username, title, description, is_active, is_locked, created_at, workspace_type,
+                   term_year, term_season;
             """,
             (locked, course_id, owner_username),
         )
@@ -1953,7 +2006,8 @@ def set_course_is_library(
             """
             UPDATE courses SET is_library = %s
             WHERE id = %s AND owner_username = %s
-            RETURNING id, owner_username, title, description, is_active, is_locked, created_at, workspace_type;
+            RETURNING id, owner_username, title, description, is_active, is_locked, created_at, workspace_type,
+                   term_year, term_season;
             """,
             (is_library, course_id, owner_username),
         )

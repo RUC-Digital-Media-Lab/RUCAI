@@ -52,6 +52,7 @@ from .db import (
     create_bot_instance,
     create_ingest_job,
     create_or_activate_course,
+    update_course_meta,
     count_active_instances_for_course,
     clear_llm_api_key,
     get_llm_settings,
@@ -195,6 +196,16 @@ class CourseRequest(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     description: Optional[str] = None
     workspace_type: Literal["teaching", "supervision"] = "teaching"
+    term_year: Optional[int] = Field(default=None, ge=2000, le=2100)
+    term_season: Optional[Literal["spring", "autumn"]] = None
+
+
+class CourseMetaRequest(BaseModel):
+    """Semester and kind — the two things a teacher re-files a course by."""
+
+    term_year: Optional[int] = Field(default=None, ge=2000, le=2100)
+    term_season: Optional[Literal["spring", "autumn"]] = None
+    workspace_type: Optional[Literal["teaching", "supervision"]] = None
 
 
 class CourseLockRequest(BaseModel):
@@ -991,12 +1002,15 @@ def student_chat(req: StudentChatRequest, instance_id: int = Depends(require_stu
 def set_active_course(req: CourseRequest, username: str = Depends(require_auth)) -> dict[str, object]:
     settings = load_settings()
     with get_connection(settings) as conn:
-        try:
-            course = create_or_activate_course(
-                conn, username, req.title, req.description, req.workspace_type
-            )
-        except TypeError:
-            course = create_or_activate_course(conn, req.title, req.description)  # type: ignore[misc]
+        course = create_or_activate_course(
+            conn,
+            username,
+            req.title,
+            req.description,
+            req.workspace_type,
+            req.term_year,
+            req.term_season,
+        )
         conn.commit()
     return {"course": course}
 
@@ -1007,6 +1021,28 @@ def read_courses(username: str = Depends(require_auth)) -> dict[str, object]:
     with get_connection(settings) as conn:
         courses = list_courses(conn, username)
     return {"courses": courses}
+
+
+@app.put("/course/{course_id}/meta")
+def update_course_meta_endpoint(
+    course_id: int,
+    req: CourseMetaRequest,
+    username: str = Depends(require_auth),
+) -> dict[str, object]:
+    if (req.term_year is None) != (req.term_season is None):
+        raise HTTPException(
+            status_code=400,
+            detail="Angiv både årstal og semester, eller ingen af delene.",
+        )
+    settings = load_settings()
+    with get_connection(settings) as conn:
+        course = update_course_meta(
+            conn, username, course_id, req.term_year, req.term_season, req.workspace_type
+        )
+        if course is None:
+            raise HTTPException(status_code=404, detail="Kurset blev ikke fundet.")
+        conn.commit()
+    return {"course": course}
 
 
 @app.post("/course/import")

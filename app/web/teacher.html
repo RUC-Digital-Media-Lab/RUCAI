@@ -388,6 +388,32 @@
         border: 1px solid rgba(15, 139, 141, 0.35); border-radius: 999px; padding: 4px 12px;
         background: rgba(255,255,255,0.75);
       }
+      .courses-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+      .courses-head h3 { margin: 0; }
+      .courses-head-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+      .filter-row { display: flex; gap: 6px; margin-top: 14px; flex-wrap: wrap; }
+      .filter-chip {
+        padding: 6px 14px; font-size: 13px; border-radius: 999px;
+        border: 1px solid var(--border); background: transparent; color: var(--muted); cursor: pointer;
+      }
+      .filter-chip:hover { background: rgba(15, 139, 141, 0.06); }
+      .filter-chip.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+      .term-heading {
+        margin: 22px 0 0; font-size: 13px; font-weight: 600; letter-spacing: 0.04em;
+        text-transform: uppercase; color: var(--muted);
+      }
+      .term-heading:first-child { margin-top: 12px; }
+      .course-card .card-actions button.ghost {
+        background: transparent; color: var(--muted); border: 1px solid var(--border);
+      }
+      .course-edit { border-top: 1px solid var(--border); padding-top: 10px; display: grid; gap: 8px; }
+      .course-edit select { width: 100%; font-size: 13px; padding: 6px 8px; }
+      .course-edit .edit-row { display: flex; gap: 6px; }
+      .course-edit .edit-actions { display: flex; gap: 6px; justify-content: space-between; align-items: center; }
+      .course-edit .link-danger {
+        background: none; border: none; color: var(--danger); font-size: 12px;
+        text-decoration: underline; cursor: pointer; padding: 0;
+      }
       @media (max-width: 900px) { .course-grid, .how-steps { grid-template-columns: repeat(2, 1fr); } }
       @media (max-width: 620px) { .course-grid, .how-steps { grid-template-columns: 1fr; } }
       /* Three-pane workspace: navigation left, chat fixed in the centre,
@@ -580,10 +606,8 @@
           RUCAI er en undervisningsplatform, der understøtter kursusplanlægning og afvikling af undervisning ved hjælp af kunstig intelligens (AI).
           På platformen kan undervisere tilrettelægge undervisning, udvikle øvelser og oprette dedikerede AI-chatbots til de studerende – med udgangspunkt i kursusbeskrivelse og pensum og ud fra de behov og ønsker, underviseren har til undervisningen.
         </p>
-        <p class="small" id="aboutBody2">
-          Da platformen drives på lokale modeller gennem Digital Media Lab, ender hverken tekster eller samtaler på udenlandske servere, og de bruges ikke til at træne nye modeller.
-        </p>
-        <h3 id="howItWorksTitle" style="margin-top:18px;">Sådan virker det</h3>
+        <details id="howItWorksDetails" style="margin-top:14px;">
+        <summary id="howItWorksTitle">Sådan virker det</summary>
         <div class="how-steps">
           <div class="how-step">
             <span class="step-num">1</span>
@@ -601,13 +625,27 @@
             <p id="howStep3Body">Oplev kurset præcis som de studerende ser det, før du deler det ud.</p>
           </div>
         </div>
+        </details>
       </section>
 
-      <section class="card">
-        <h3 id="coursesTitle">Dine kurser</h3>
-        <div class="small" id="coursesSub">Vælg et kursus for at åbne det, eller opret et nyt.</div>
+      <section class="card" id="coursesCard">
+        <div class="courses-head">
+          <div>
+            <h3 id="coursesTitle">Dine kurser</h3>
+            <div class="small" id="coursesSub">Vælg et kursus for at åbne det, eller opret et nyt.</div>
+          </div>
+          <div class="courses-head-actions">
+            <button class="primary" data-action="new-course" id="newCourseTopBtn">＋ Nyt kursus</button>
+            <button data-action="new-project" id="newProjectTopBtn">＋ Nyt vejledningsforløb</button>
+          </div>
+        </div>
+        <div class="filter-row" id="courseFilterRow" role="group" aria-label="Filtrér">
+          <button type="button" class="filter-chip active" data-filter="all" id="filterAllBtn">Alle</button>
+          <button type="button" class="filter-chip" data-filter="teaching" id="filterTeachingBtn">Kurser</button>
+          <button type="button" class="filter-chip" data-filter="supervision" id="filterSupervisionBtn">Vejledning</button>
+        </div>
         <div id="coursesState" class="small"></div>
-        <div id="coursesGrid" class="course-grid"></div>
+        <div id="coursesGroups"></div>
       </section>
 
 
@@ -1023,7 +1061,9 @@
       const workspaceNavEl = document.getElementById("workspaceNav");
       const navOverviewBtnEl = document.getElementById("navOverviewBtn");
       const activeCourseChipEl = document.getElementById("activeCourseChip");
-      const coursesGridEl = document.getElementById("coursesGrid");
+      const coursesGroupsEl = document.getElementById("coursesGroups");
+      const coursesCardEl = document.getElementById("coursesCard");
+      let courseFilter = "all";
       const lockPillEl = document.getElementById("lockPill");
       const lockCourseBtnEl = document.getElementById("lockCourseBtn");
       const lockStateEl = document.getElementById("lockState");
@@ -1072,7 +1112,6 @@
           passwordPlaceholder: "adgangskode",
           aboutTitle: "Hvad er RUCAI?",
           aboutBody: "RUCAI er en undervisningsplatform, der understøtter kursusplanlægning og afvikling af undervisning ved hjælp af kunstig intelligens (AI). På platformen kan undervisere tilrettelægge undervisning, udvikle øvelser og oprette dedikerede AI-chatbots til de studerende – med udgangspunkt i kursusbeskrivelse og pensum og ud fra de behov og ønsker, underviseren har til undervisningen.",
-          aboutBody2: "Da platformen drives på lokale modeller gennem Digital Media Lab, ender hverken tekster eller samtaler på udenlandske servere, og de bruges ikke til at træne nye modeller.",
           coursesTitle: "Dine kurser",
           coursesSub: "Vælg et kursus for at åbne det, eller opret et nyt.",
           settingsTitle: "Indstillinger",
@@ -1112,8 +1151,22 @@
           sbSettings: "⚙ Indstillinger",
           sbLogout: "Log ud",
           panelSources: "Kilder",
-          newCourseBtn: "Nyt kursus",
-          newProjectBtn: "Nyt projekt (vejledning)",
+          seasonSpring: "Forår",
+          seasonAutumn: "Efterår",
+          termNone: "Uden semester",
+          termLabel: "Semester",
+          typeLabel: "Type",
+          typeTeaching: "Kursus",
+          typeSupervision: "Vejledning",
+          editCourseBtn: "Rediger",
+          saveMetaBtn: "Gem",
+          filterAll: "Alle",
+          filterTeaching: "Kurser",
+          filterSupervision: "Vejledning",
+          noCoursesYet: "Du har ingen kurser endnu. Opret det første foroven.",
+          noCoursesInFilter: "Ingen i denne kategori.",
+          newCourseBtn: "＋ Nyt kursus",
+          newProjectBtn: "＋ Nyt vejledningsforløb",
           badgeSupervision: "vejledning",
           navProject: "1. Projekt",
           navPrepareSupervision: "2. Forbered vejledning",
@@ -1330,7 +1383,6 @@
           passwordPlaceholder: "password",
           aboutTitle: "What is RUCAI?",
           aboutBody: "RUCAI is a teaching platform that supports course planning and delivery using artificial intelligence (AI). Teachers can plan their teaching, develop exercises, and create dedicated AI chatbots for students — grounded in the course description and curriculum and shaped by the teacher's goals for the course.",
-          aboutBody2: "Because the platform runs on local models through the Digital Media Lab, neither texts nor conversations leave for external servers, and they are not used to train new models.",
           coursesTitle: "Your courses",
           coursesSub: "Pick a course to open it, or create a new one.",
           settingsTitle: "Settings",
@@ -1370,8 +1422,22 @@
           sbSettings: "⚙ Settings",
           sbLogout: "Log out",
           panelSources: "Sources",
-          newCourseBtn: "New course",
-          newProjectBtn: "New project (supervision)",
+          seasonSpring: "Spring",
+          seasonAutumn: "Autumn",
+          termNone: "No semester",
+          termLabel: "Semester",
+          typeLabel: "Type",
+          typeTeaching: "Course",
+          typeSupervision: "Supervision",
+          editCourseBtn: "Edit",
+          saveMetaBtn: "Save",
+          filterAll: "All",
+          filterTeaching: "Courses",
+          filterSupervision: "Supervision",
+          noCoursesYet: "You have no courses yet. Create your first one above.",
+          noCoursesInFilter: "None in this category.",
+          newCourseBtn: "＋ New course",
+          newProjectBtn: "＋ New supervision project",
           badgeSupervision: "supervision",
           navProject: "1. Project",
           navPrepareSupervision: "2. Prepare supervision",
@@ -1604,7 +1670,6 @@
         const byIdText = [
           ["aboutTitle", "aboutTitle"],
           ["aboutBody", "aboutBody"],
-          ["aboutBody2", "aboutBody2"],
           ["settingsPanelTitle", "settingsTitle"],
           ["settingsProfileTitle", "settingsProfileTitle"],
           ["settingsPasswordLabel", "settingsPasswordLabel"],
@@ -1643,6 +1708,11 @@
           ["instanceLibraryLabel", "instanceLibraryLabel"],
           ["instanceLibraryHelp", "instanceLibraryHelp"],
           ["coursesSub", "coursesSub"],
+          ["newCourseTopBtn", "newCourseBtn"],
+          ["newProjectTopBtn", "newProjectBtn"],
+          ["filterAllBtn", "filterAll"],
+          ["filterTeachingBtn", "filterTeaching"],
+          ["filterSupervisionBtn", "filterSupervision"],
           ["llmSettingsSummary", "llmSettingsSummary"],
           ["llmSettingsSub", "llmSettingsSub"],
           ["llmProviderLabel", "llmProviderLabel"],
@@ -2389,36 +2459,132 @@
         applyLockUI();
       }
 
+      function currentTerm() {
+        const now = new Date();
+        return { year: now.getFullYear(), season: now.getMonth() < 6 ? "spring" : "autumn" };
+      }
+
+      function seasonLabel(season) {
+        return t(season === "spring" ? "seasonSpring" : "seasonAutumn");
+      }
+
+      function termOf(c) {
+        const year = Number(c.term_year) || null;
+        const season = c.term_season === "spring" || c.term_season === "autumn" ? c.term_season : null;
+        return year && season ? { year, season } : null;
+      }
+
+      function termKey(c) {
+        const term = termOf(c);
+        return term ? `${term.year}-${term.season}` : "none";
+      }
+
+      function termHeading(c) {
+        const term = termOf(c);
+        return term ? `${seasonLabel(term.season)} ${term.year}` : t("termNone");
+      }
+
+      function courseEditHtml(c) {
+        const term = termOf(c);
+        const now = currentTerm();
+        const years = [];
+        for (let y = now.year + 1; y >= now.year - 3; y -= 1) years.push(y);
+        const yearOptions = [`<option value="">${escapeHtml(t("termNone"))}</option>`]
+          .concat(years.map((y) => `<option value="${y}"${term && term.year === y ? " selected" : ""}>${y}</option>`))
+          .join("");
+        const seasonOptions = ["autumn", "spring"]
+          .map((sea) => `<option value="${sea}"${term && term.season === sea ? " selected" : ""}>${escapeHtml(seasonLabel(sea))}</option>`)
+          .join("");
+        const typeOptions = ["teaching", "supervision"]
+          .map((ty) => `<option value="${ty}"${(c.workspace_type === "supervision" ? "supervision" : "teaching") === ty ? " selected" : ""}>${escapeHtml(t(ty === "supervision" ? "typeSupervision" : "typeTeaching"))}</option>`)
+          .join("");
+        return `
+          <div class="course-edit hidden" data-edit-for="${c.id}">
+            <div class="edit-row">
+              <select data-field="season" aria-label="${escapeHtml(t("termLabel"))}">${seasonOptions}</select>
+              <select data-field="year" aria-label="${escapeHtml(t("termLabel"))}">${yearOptions}</select>
+            </div>
+            <select data-field="type" aria-label="${escapeHtml(t("typeLabel"))}">${typeOptions}</select>
+            <div class="edit-actions">
+              <button class="primary" data-action="save-meta" data-id="${c.id}">${escapeHtml(t("saveMetaBtn"))}</button>
+              <button type="button" class="link-danger" data-action="delete-course" data-id="${c.id}" data-title="${escapeHtml(c.title)}">${escapeHtml(t("deleteBtn"))}</button>
+            </div>
+          </div>`;
+      }
+
       function courseCardHtml(c) {
         const badges = [];
         if (c.is_active) badges.push(`<span class="badge is-active">${escapeHtml(t("badgeActive"))}</span>`);
         if (c.is_locked) badges.push(`<span class="badge is-locked">${escapeHtml(t("badgeLocked"))}</span>`);
         if (c.workspace_type === "supervision") badges.push(`<span class="badge is-supervision">${escapeHtml(t("badgeSupervision"))}</span>`);
-        const desc = (c.description || "").trim();
-        const descHtml = desc ? escapeHtml(desc) : `<em>${escapeHtml(t("noCourseDescription"))}</em>`;
         return `
           <div class="course-card" data-id="${c.id}">
             <div class="badges">${badges.join("")}</div>
             <h4>${escapeHtml(c.title)}</h4>
-            <div class="desc">${descHtml}</div>
             <div class="card-actions">
               <button class="primary" data-action="open-course" data-id="${c.id}">${escapeHtml(t("openCourse"))}</button>
-              <button class="warn" data-action="delete-course" data-id="${c.id}" data-title="${escapeHtml(c.title)}">${escapeHtml(t("deleteBtn"))}</button>
+              <button class="ghost" data-action="edit-course" data-id="${c.id}">${escapeHtml(t("editCourseBtn"))}</button>
             </div>
+            ${courseEditHtml(c)}
           </div>`;
+      }
+
+      function matchesFilter(c) {
+        if (courseFilter === "all") return true;
+        const isSupervision = c.workspace_type === "supervision";
+        return courseFilter === "supervision" ? isSupervision : !isSupervision;
+      }
+
+      function courseGroupsHtml(items) {
+        const groups = new Map();
+        items.forEach((c) => {
+          const key = termKey(c);
+          if (!groups.has(key)) groups.set(key, { heading: termHeading(c), courses: [] });
+          groups.get(key).courses.push(c);
+        });
+        return Array.from(groups.values())
+          .map(
+            (group) =>
+              `<div class="term-heading">${escapeHtml(group.heading)}</div>`
+              + `<div class="course-grid">${group.courses.map(courseCardHtml).join("")}</div>`
+          )
+          .join("");
       }
 
       async function refreshCourses() {
         try {
           const data = await api("/courses");
-          const items = data.courses || [];
+          const all = data.courses || [];
+          const items = all.filter(matchesFilter);
           coursesState.innerHTML = "";
-          const newCard = `<div class="course-card new-card" data-action="new-course">＋ ${escapeHtml(t("newCourseBtn"))}</div>`
-            + `<div class="course-card new-card" data-action="new-project">＋ ${escapeHtml(t("newProjectBtn"))}</div>`;
-          coursesGridEl.innerHTML = items.map(courseCardHtml).join("") + newCard;
+          if (!items.length) {
+            coursesGroupsEl.innerHTML = `<div class="small" style="margin-top:14px;">${escapeHtml(all.length ? t("noCoursesInFilter") : t("noCoursesYet"))}</div>`;
+            return;
+          }
+          coursesGroupsEl.innerHTML = courseGroupsHtml(items);
         } catch (err) {
           coursesState.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
-          coursesGridEl.innerHTML = "";
+          coursesGroupsEl.innerHTML = "";
+        }
+      }
+
+      async function saveCourseMeta(courseId, editEl) {
+        const year = editEl.querySelector('[data-field="year"]').value;
+        const season = editEl.querySelector('[data-field="season"]').value;
+        const workspaceType = editEl.querySelector('[data-field="type"]').value;
+        try {
+          await api(`/course/${courseId}/meta`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              term_year: year ? Number(year) : null,
+              term_season: year ? season : null,
+              workspace_type: workspaceType,
+            }),
+          });
+          await refreshCourses();
+        } catch (err) {
+          coursesState.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
         }
       }
 
@@ -3058,7 +3224,14 @@
           await api("/course", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ title, description: description || null, workspace_type: newWorkspaceType }),
+            body: JSON.stringify({
+              title,
+              description: description || null,
+              workspace_type: newWorkspaceType,
+              // A new course is filed under the semester you are in; change it from the overview.
+              term_year: currentTerm().year,
+              term_season: currentTerm().season,
+            }),
           });
           await refreshActiveCourse();
           await refreshCourses();
@@ -3106,7 +3279,16 @@
         document.getElementById("courseTitle").focus();
       }
 
-      coursesGridEl.addEventListener("click", async (ev) => {
+      coursesCardEl.addEventListener("click", async (ev) => {
+        const chip = ev.target.closest("[data-filter]");
+        if (chip) {
+          courseFilter = chip.getAttribute("data-filter");
+          coursesCardEl.querySelectorAll(".filter-chip").forEach((el) => {
+            el.classList.toggle("active", el.getAttribute("data-filter") === courseFilter);
+          });
+          await refreshCourses();
+          return;
+        }
         const target = ev.target.closest("[data-action]");
         if (!target) return;
         const action = target.getAttribute("data-action");
@@ -3116,6 +3298,12 @@
           startNewCourse("supervision");
         } else if (action === "open-course") {
           await openCourse(target.getAttribute("data-id"));
+        } else if (action === "edit-course") {
+          const card = target.closest(".course-card");
+          card?.querySelector(".course-edit")?.classList.toggle("hidden");
+        } else if (action === "save-meta") {
+          const editEl = target.closest(".course-edit");
+          if (editEl) await saveCourseMeta(target.getAttribute("data-id"), editEl);
         } else if (action === "delete-course") {
           await deleteCourse(target.getAttribute("data-id"), target.getAttribute("data-title") || "");
         }

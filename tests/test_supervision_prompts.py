@@ -83,7 +83,7 @@ def test_supervision_uses_project_vocabulary():
 def test_create_supervision_workspace(client: TestClient, auth_headers, monkeypatch):
     captured = {}
 
-    def fake_create(conn, username, title, description, workspace_type="teaching"):
+    def fake_create(conn, username, title, description, workspace_type="teaching", term_year=None, term_season=None):
         captured["workspace_type"] = workspace_type
         return {
             "id": 1,
@@ -110,7 +110,7 @@ def test_create_supervision_workspace(client: TestClient, auth_headers, monkeypa
 def test_course_defaults_to_teaching(client: TestClient, auth_headers, monkeypatch):
     captured = {}
 
-    def fake_create(conn, username, title, description, workspace_type="teaching"):
+    def fake_create(conn, username, title, description, workspace_type="teaching", term_year=None, term_season=None):
         captured["workspace_type"] = workspace_type
         return {"id": 1, "title": title, "description": description, "is_active": True,
                 "is_locked": False, "workspace_type": workspace_type, "created_at": "x"}
