@@ -466,6 +466,9 @@
       .sidebar-btn.active { background: rgba(24, 24, 20, 0.06); color: var(--ink); }
       .sidebar-foot { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--border); }
       .autosave-state { min-height: 20px; margin-top: 6px; color: var(--muted); }
+      .md-heading { margin: 12px 0 4px; font-size: 14px; }
+      #sparringThread ul { margin: 4px 0; padding-left: 20px; }
+      #sparringThread p { margin: 4px 0; }
       #sparringCard { margin-top: 26px; }
       .sidebar-model { padding: 4px 11px 10px; }
       .sidebar-model label { display: block; margin-bottom: 4px; color: var(--muted); }
@@ -1999,6 +2002,11 @@
             continue;
           }
           if (inList) { out.push("</ul>"); inList = false; }
+          const heading = line.match(/^#{1,6}\s+(.+)$/);
+          if (heading) {
+            out.push(`<h4 class="md-heading">${inline(heading[1])}</h4>`);
+            continue;
+          }
           out.push(`<p>${inline(line)}</p>`);
         }
         if (inList) out.push("</ul>");
@@ -2778,7 +2786,11 @@
         thread.innerHTML = sparringHistory
           .map((turn) => {
             const who = turn.role === "user" ? t("sparringYou") : "AI";
-            return `<div class="small" style="margin-bottom:8px;"><strong>${escapeHtml(who)}:</strong> ${escapeHtml(turn.content)}</div>`;
+            // Models answer in markdown; rendering it raw shows the asterisks.
+            const body = turn.role === "user"
+              ? escapeHtml(turn.content)
+              : markdownToHtml(turn.content);
+            return `<div class="small" style="margin-bottom:10px;"><strong>${escapeHtml(who)}:</strong> ${body}</div>`;
           })
           .join("");
         document.getElementById("sparringStarters").classList.toggle("hidden", sparringHistory.length > 0);
