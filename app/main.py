@@ -109,6 +109,7 @@ from .db import (
 from .ingest import detect_scan_mode, process_ingest_job
 from .pdf_highlight import HighlightError, render_highlighted_page
 from .llm import (
+    OLLAMA_RECOMMENDED_MODELS,
     list_installed_ollama_models,
     OPENROUTER_RECOMMENDED_MODELS,
     LlmConfig,
@@ -499,12 +500,16 @@ def set_runtime_model(req: RuntimeModelRequest, username: str = Depends(require_
 def _chat_model_choices(settings) -> list[str]:
     """Local models offered in the model menu.
 
-    The configured list plus whatever is actually pulled on this machine, so
-    the menu reflects what can really be run. Kept out of _runtime_model_options
-    so that endpoint stays free of network calls.
+    The curated list, narrowed to what is actually pulled on this host. A
+    server may carry dozens of models; listing them all asks the teacher to
+    judge models we have not evaluated ourselves. Whatever is configured right
+    now is always included, so a deliberate choice is never dropped from the
+    menu it appears in.
     """
-    options = list(_runtime_model_options(settings))
-    for name in list_installed_ollama_models(settings):
+    curated = [m["id"] for m in OLLAMA_RECOMMENDED_MODELS]
+    installed = list_installed_ollama_models(settings)
+    options = [m for m in curated if m in installed] if installed else list(curated)
+    for name in _runtime_model_options(settings):
         if name not in options:
             options.append(name)
     return options

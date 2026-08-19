@@ -13,6 +13,16 @@ OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 
 # Curated shortlist shown in the teacher UI. Prices are per million tokens and
 # are only labels for the dropdown; OpenRouter remains the source of truth.
+# Curated rather than discovered: a machine may have thirty models pulled on
+# it, but a teacher choosing between them has no way to tell which are any
+# good. Only models we have actually evaluated belong in the menu.
+OLLAMA_RECOMMENDED_MODELS: list[dict[str, str]] = [
+    {
+        "id": "gemma4:12b",
+        "label": "Gemma 4 12B",
+    },
+]
+
 OPENROUTER_RECOMMENDED_MODELS: list[dict[str, str]] = [
     {
         "id": "deepseek/deepseek-v4-flash-0731",

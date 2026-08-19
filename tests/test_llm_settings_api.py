@@ -457,3 +457,31 @@ def test_unreachable_ollama_names_the_host(monkeypatch):
     with pytest.raises(llm.LlmError) as exc:
         llm._generate_ollama("Hi", settings, "gemma4:12b")
     assert settings.ollama_base_url in str(exc.value)
+
+
+def test_menu_offers_only_curated_models(monkeypatch):
+    """A server may carry thirty models; the menu must not ask the teacher
+    to judge ones we have never evaluated."""
+    monkeypatch.setattr(
+        main,
+        "list_installed_ollama_models",
+        lambda s: ["gemma4:12b", "gpt-oss:120b", "llama2:latest", "mistral:7b"],
+    )
+    monkeypatch.setattr(main, "_runtime_model_options", lambda s: ["gemma4:12b"])
+    assert main._chat_model_choices(_settings()) == ["gemma4:12b"]
+
+
+def test_menu_keeps_a_configured_model_that_is_not_curated(monkeypatch):
+    """Never drop the model actually in use from the menu that shows it."""
+    monkeypatch.setattr(main, "list_installed_ollama_models", lambda s: ["gemma4:12b"])
+    monkeypatch.setattr(main, "_runtime_model_options", lambda s: ["qwen3.6:27b"])
+    options = main._chat_model_choices(_settings())
+    assert "gemma4:12b" in options
+    assert "qwen3.6:27b" in options
+
+
+def test_menu_survives_an_unreachable_ollama(monkeypatch):
+    """With no way to ask what is installed, offer the curated list anyway."""
+    monkeypatch.setattr(main, "list_installed_ollama_models", lambda s: [])
+    monkeypatch.setattr(main, "_runtime_model_options", lambda s: [])
+    assert main._chat_model_choices(_settings()) == ["gemma4:12b"]
