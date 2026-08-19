@@ -689,6 +689,29 @@ def list_courses(conn: psycopg.Connection, owner_username: str) -> list[dict[str
     return [_course_row_to_dict(row) for row in rows]
 
 
+def update_course_info(
+    conn: psycopg.Connection,
+    owner_username: str,
+    course_id: int,
+    title: str,
+    description: Optional[str],
+) -> Optional[dict[str, Any]]:
+    """Edit a course in place. Ownership is part of the WHERE."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            UPDATE courses
+            SET title = %s, description = %s
+            WHERE id = %s AND owner_username = %s
+            RETURNING id, owner_username, title, description, is_active, is_locked, created_at, workspace_type,
+                      term_year, term_season;
+            """,
+            (title, description, course_id, owner_username),
+        )
+        row = cur.fetchone()
+    return _course_row_to_dict(row) if row else None
+
+
 def update_course_meta(
     conn: psycopg.Connection,
     owner_username: str,

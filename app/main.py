@@ -52,6 +52,7 @@ from .db import (
     create_bot_instance,
     create_ingest_job,
     create_or_activate_course,
+    update_course_info,
     update_course_meta,
     count_active_instances_for_course,
     clear_llm_api_key,
@@ -108,6 +109,7 @@ from .db import (
 from .ingest import detect_scan_mode, process_ingest_job
 from .pdf_highlight import HighlightError, render_highlighted_page
 from .llm import (
+    list_installed_ollama_models,
     OPENROUTER_RECOMMENDED_MODELS,
     LlmConfig,
     LlmError,
@@ -199,6 +201,11 @@ class CourseRequest(BaseModel):
     workspace_type: Literal["teaching", "supervision"] = "teaching"
     term_year: Optional[int] = Field(default=None, ge=2000, le=2100)
     term_season: Optional[Literal["spring", "autumn"]] = None
+
+
+class CourseInfoRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    description: Optional[str] = None
 
 
 class CourseMetaRequest(BaseModel):
@@ -489,6 +496,20 @@ def set_runtime_model(req: RuntimeModelRequest, username: str = Depends(require_
     }
 
 
+def _chat_model_choices(settings) -> list[str]:
+    """Local models offered in the model menu.
+
+    The configured list plus whatever is actually pulled on this machine, so
+    the menu reflects what can really be run. Kept out of _runtime_model_options
+    so that endpoint stays free of network calls.
+    """
+    options = list(_runtime_model_options(settings))
+    for name in list_installed_ollama_models(settings):
+        if name not in options:
+            options.append(name)
+    return options
+
+
 def _llm_settings_payload(settings) -> dict[str, object]:
     stored = None
     try:
@@ -507,7 +528,7 @@ def _llm_settings_payload(settings) -> dict[str, object]:
         "api_key_hint": hint,
         "updated_by": (stored or {}).get("updated_by"),
         "updated_at": (stored or {}).get("updated_at"),
-        "ollama_models": _runtime_model_options(settings),
+        "ollama_models": _chat_model_choices(settings),
         "openrouter_models": OPENROUTER_RECOMMENDED_MODELS,
         "embedding_note": (
             "Embeddings køres altid lokalt (bge-m3). Kun chat-svar sendes til den valgte udbyder."
@@ -1033,6 +1054,28 @@ def read_courses(username: str = Depends(require_auth)) -> dict[str, object]:
     with get_connection(settings) as conn:
         courses = list_courses(conn, username)
     return {"courses": courses}
+
+
+@app.put("/course/info")
+def update_active_course_info(
+    req: CourseInfoRequest, username: str = Depends(require_auth)
+) -> dict[str, object]:
+    """Edit the active course in place.
+
+    Saving used to go through POST /course, which creates a course -- so every
+    save produced a duplicate. Autosave makes that unacceptable.
+    """
+    settings = load_settings()
+    course = _active_course_for_request(username)
+    _reject_if_course_locked(course)
+    with get_connection(settings) as conn:
+        updated = update_course_info(
+            conn, username, int(course["id"]), req.title, req.description
+        )
+        if updated is None:
+            raise HTTPException(status_code=404, detail="Kurset blev ikke fundet.")
+        conn.commit()
+    return {"course": updated}
 
 
 @app.put("/course/{course_id}/meta")

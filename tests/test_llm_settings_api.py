@@ -388,3 +388,49 @@ def test_max_tokens_is_only_sent_when_asked_for(monkeypatch):
     assert "max_tokens" not in captured
     llm._generate_openrouter("Hi", "m", REAL_KEY, max_tokens=1234)
     assert captured["max_tokens"] == 1234
+
+
+def test_installed_models_are_offered_without_embedding_models(monkeypatch):
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"models": [{"name": "gemma4:12b"}, {"name": "bge-m3:latest"}, {"name": "qwen2.5:3b"}]}
+
+    class FakeClient:
+        def __init__(self, *a, **k):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def get(self, url):
+            return FakeResponse()
+
+    monkeypatch.setattr(llm.httpx, "Client", FakeClient)
+    names = llm.list_installed_ollama_models(_settings())
+    assert "gemma4:12b" in names
+    assert "qwen2.5:3b" in names
+    assert not any(n.startswith("bge-") for n in names), "an embedding model cannot answer"
+
+
+def test_unreachable_ollama_does_not_break_the_model_menu(monkeypatch):
+    class FakeClient:
+        def __init__(self, *a, **k):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def get(self, url):
+            raise RuntimeError("connection refused")
+
+    monkeypatch.setattr(llm.httpx, "Client", FakeClient)
+    assert llm.list_installed_ollama_models(_settings()) == []

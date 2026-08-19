@@ -126,6 +126,23 @@ def resolve_llm_config(settings: Settings) -> LlmConfig:
     return LlmConfig(provider="openrouter", model=model, api_key=api_key)
 
 
+def list_installed_ollama_models(settings: Settings) -> list[str]:
+    """Chat models actually pulled on this machine.
+
+    Never raises: the model menu is more useful with a short list than with an
+    error, and Ollama being unreachable is not a reason to break settings.
+    """
+    try:
+        with httpx.Client(timeout=3.0) as client:
+            resp = client.get(f"{settings.ollama_base_url}/api/tags")
+            resp.raise_for_status()
+            names = [str(m.get("name") or "") for m in resp.json().get("models") or []]
+    except Exception:
+        return []
+    # bge-m3 embeds; it cannot answer, so it must not appear as a chat choice.
+    return sorted(n for n in names if n and not n.startswith("bge-"))
+
+
 def _generate_ollama(
     prompt: str, settings: Settings, model: str, max_tokens: Optional[int] = None
 ) -> str:

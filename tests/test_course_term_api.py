@@ -88,3 +88,38 @@ def test_new_course_carries_the_term_through(client: TestClient, auth_headers, m
     )
     assert resp.status_code == 200
     assert seen == {"term_year": 2026, "term_season": "autumn", "workspace_type": "teaching"}
+
+
+def test_course_info_updates_in_place_instead_of_creating(client: TestClient, auth_headers, monkeypatch):
+    """Autosave through POST /course would create a duplicate on every save."""
+    saved = {}
+    monkeypatch.setattr(
+        main, "_active_course_for_request", lambda username: {"id": 9, "is_locked": False}
+    )
+
+    def fake_update(conn, owner, course_id, title, description):
+        saved.update(owner=owner, course_id=course_id, title=title, description=description)
+        return {"id": course_id, "title": title, "description": description}
+
+    monkeypatch.setattr(main, "update_course_info", fake_update)
+    created = []
+    monkeypatch.setattr(main, "create_or_activate_course", lambda *a, **k: created.append(1))
+
+    resp = client.put(
+        "/course/info", json={"title": "Nyt navn", "description": "Ny tekst"}, headers=auth_headers
+    )
+    assert resp.status_code == 200
+    assert saved == {"owner": "frede", "course_id": 9, "title": "Nyt navn", "description": "Ny tekst"}
+    assert not created, "saving must never create a second course"
+
+
+def test_course_info_requires_a_title(client: TestClient, auth_headers, monkeypatch):
+    monkeypatch.setattr(
+        main, "_active_course_for_request", lambda username: {"id": 9, "is_locked": False}
+    )
+    resp = client.put("/course/info", json={"title": ""}, headers=auth_headers)
+    assert resp.status_code == 422
+
+
+def test_course_info_requires_auth(client: TestClient):
+    assert client.put("/course/info", json={"title": "x"}).status_code == 401
