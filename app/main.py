@@ -711,7 +711,9 @@ def publish_instance(req: InstanceCreateRequest, username: str = Depends(require
         teacher_editable = get_course_prompt(conn, course_id) or DEFAULT_EDITABLE_INSTRUCTIONS
         student_editable = (
             (req.student_editable_instructions or "").strip()
-            or to_student_editable_instructions(teacher_editable, language=language)
+            or to_student_editable_instructions(
+                teacher_editable, language=language, workspace_type=_workspace_type(course)
+            )
         )
         effective_prompt = compose_system_prompt(
             student_editable,
@@ -1318,7 +1320,9 @@ def read_course_prompt(
     course_id = int(course["id"])
     with get_connection(settings) as conn:
         editable = get_course_prompt(conn, course_id) or DEFAULT_EDITABLE_INSTRUCTIONS
-    student_editable = to_student_editable_instructions(editable, language=language)
+    student_editable = to_student_editable_instructions(
+        editable, language=language, workspace_type=_workspace_type(course)
+    )
     teacher_preview = compose_system_prompt(
         editable,
         course_title=str(course.get("title") or ""),
@@ -1358,7 +1362,9 @@ def update_course_prompt(
     with get_connection(settings) as conn:
         upsert_course_prompt(conn, course_id, req.editable_instructions)
         conn.commit()
-    student_editable = to_student_editable_instructions(req.editable_instructions, language=language)
+    student_editable = to_student_editable_instructions(
+        req.editable_instructions, language=language, workspace_type=_workspace_type(course)
+    )
     teacher_preview = compose_system_prompt(
         req.editable_instructions,
         course_title=str(course.get("title") or ""),
@@ -1403,7 +1409,9 @@ def preview_course_prompt(
         req.course_description if req.course_description is not None else str(course.get("description") or "")
     )
 
-    student_editable = to_student_editable_instructions(editable, language=language)
+    student_editable = to_student_editable_instructions(
+        editable, language=language, workspace_type=_workspace_type(course)
+    )
     teacher_preview = compose_system_prompt(
         editable,
         course_title=title,

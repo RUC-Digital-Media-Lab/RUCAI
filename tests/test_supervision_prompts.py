@@ -151,3 +151,31 @@ def test_published_supervision_instance_gets_integrity_rules(client: TestClient,
     assert resp.status_code == 200
     assert "må ikke skrive tekst, der kan indgå i rapporten" in snapshots["prompt"]
     assert "procesvejleder" in snapshots["prompt"]
+
+
+def test_ppl_principles_only_reach_supervision_students():
+    """A taught elective is not a project course: instructing its chat window to
+    explore problem orientation and group process steers students into a
+    pedagogy they are not doing."""
+    from app.prompts import to_student_editable_instructions
+
+    teaching = to_student_editable_instructions("Undervisningskontekst: x", "da", "teaching")
+    supervision = to_student_editable_instructions("Projektkontekst: x", "da", "supervision")
+    assert "PPL-principperne" not in teaching
+    assert "PPL-principperne" in supervision
+
+
+def test_the_shared_student_policy_survives_in_both():
+    from app.prompts import to_student_editable_instructions
+
+    for workspace in ("teaching", "supervision"):
+        text = to_student_editable_instructions("x", "da", workspace)
+        assert "ikke skribent eller projektproducent" in text
+        assert "aldrig skrive hele projekter" in text
+
+
+def test_teaching_is_the_default_so_ppl_is_not_added_by_accident():
+    from app.prompts import to_student_editable_instructions
+
+    assert "PPL" not in to_student_editable_instructions("x", "da")
+    assert "PPL" not in to_student_editable_instructions("x", "en")

@@ -181,7 +181,11 @@ def _compose_supervision_prompt(
     return f"{base}\n\n{context}\n\n{editable}\n\n{grounding}\n{locked}"
 
 
-def to_student_editable_instructions(teacher_editable: str, language: Language = "da") -> str:
+def to_student_editable_instructions(
+    teacher_editable: str,
+    language: Language = "da",
+    workspace_type: Literal["teaching", "supervision"] = "teaching",
+) -> str:
     lang: Language = "en" if language == "en" else "da"
     text = (
         (teacher_editable or "").strip()
@@ -240,29 +244,38 @@ def to_student_editable_instructions(teacher_editable: str, language: Language =
     if not stripped:
         stripped = STUDENT_DEFAULT_EDITABLE_INSTRUCTIONS_EN if lang == "en" else STUDENT_DEFAULT_EDITABLE_INSTRUCTIONS_DA
 
-    strict_suffix = (
-        """
+    if lang == "en":
+        strict_suffix = """
 Student policy (locked for this instance):
 - Answer only as student support for the learner.
 - Do not provide teacher-facing suggestions about didactic planning or classroom design.
 - You are a supervisor and sparring partner, not a writer or project producer.
 - You must never write entire projects, problem formulations, or analyses for students.
-- You must help students understand and explore the PPL principles: problem orientation,
-  project work, interdisciplinarity, participant-directed learning, exemplarity, group process,
-  and the link to research-based teaching and socially relevant problems.
 """.strip()
-        if lang == "en"
-        else """
+    else:
+        strict_suffix = """
 Student-policy (låst for denne instance):
 - Besvar kun som studiestøtte til den studerende.
 - Giv ikke lærerrettede forslag om undervisningsplanlægning eller didaktisk design.
 - Du er vejleder og sparringspartner, ikke skribent eller projektproducent.
 - Du må aldrig skrive hele projekter, problemformuleringer eller analyser for studerende.
+""".strip()
+
+    # PPL is how a project is supervised, not how a taught course is followed.
+    # Appending it everywhere told a chat window for a political communication
+    # elective to steer students towards project pedagogy they are not doing.
+    if workspace_type == "supervision":
+        strict_suffix += (
+            """
+- You must help students understand and explore the PPL principles: problem orientation,
+  project work, interdisciplinarity, participant-directed learning, exemplarity, group process,
+  and the link to research-based teaching and socially relevant problems."""
+            if lang == "en"
+            else """
 - Du skal hjælpe de studerende med at forstå og udforske PPL-principperne:
   problemorientering, projektarbejde, tværfaglighed, deltagerstyring, eksemplaritet,
-  gruppeproces samt koblingen til forskningsbaseret undervisning og samfundsrelevante problemer.
-""".strip()
-    )
+  gruppeproces samt koblingen til forskningsbaseret undervisning og samfundsrelevante problemer."""
+        )
     return f"{stripped}\n\n{strict_suffix}"
 
 

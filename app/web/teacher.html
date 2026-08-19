@@ -978,10 +978,13 @@
 
       <section class="card">
         <h3 id="instancesTitle">Skab studenter-chatvinduer</h3>
-        <div id="instancesSub" class="small">Publicér en låst chatbot til studerende ud fra aktivt kursus.</div>
-        <div class="row">
-          <textarea id="instanceStudentPrompt" placeholder="Student-prompt (final for denne instance)" style="min-height:160px;"></textarea>
-        </div>
+        <div id="instancesSub" class="small">Udgiv et chatvindue til de studerende ud fra kursets materiale. Teksterne fastfryses ved publicering, så senere ændringer i kurset ikke påvirker et udgivet vindue.</div>
+        <details id="instancePromptDetails">
+          <summary id="instancePromptSummary">Student-prompt — se og redigér før publicering</summary>
+          <div class="row">
+            <textarea id="instanceStudentPrompt" placeholder="Student-prompt (final for denne instance)" style="min-height:200px;"></textarea>
+          </div>
+        </details>
         <div class="row">
           <label style="display:flex;align-items:center;gap:8px;">
             <input id="instancePromptReviewed" type="checkbox" />
@@ -1005,7 +1008,6 @@
         <div class="row">
           <input id="instancePassword" type="password" placeholder="Adgangskode til studerende" />
           <button id="publishInstanceBtn" class="primary">Publicér</button>
-          <button id="refreshInstancesBtn">Genindlæs chatvinduer</button>
         </div>
         <div id="instancesState" class="small"></div>
         <div id="instancesList" class="stack"></div>
@@ -1287,6 +1289,15 @@
           sparringMemoryNote: "Husker de seneste 16 beskeder — altså 8 spørgsmål og svar.",
           chatMemoryNote: "Husker de seneste 20 beskeder — altså 10 spørgsmål og svar.",
           exRenamePrompt: "Nyt navn til øvelsen:",
+          instancesSub: "Udgiv et chatvindue til de studerende ud fra kursets materiale. Teksterne fastfryses ved publicering, så senere ændringer i kurset ikke påvirker et udgivet vindue.",
+          instancePromptSummary: "Student-prompt — se og redigér før publicering",
+          instanceActive: "aktiv",
+          instanceInactive: "inaktiv",
+          instanceActivate: "Aktivér",
+          instanceDeactivate: "Deaktivér",
+          instanceNoMaterial: "Ingen tekster i dette vindue — de studerende får ingen kilder at svare ud fra. Slet det og publicér på ny.",
+          instancePasswordNote: "Adgangskoden gemmes ikke og vises kun ved oprettelse.",
+          copyInviteBtn: "Kopiér link",
           seasonSpring: "Forår",
           seasonAutumn: "Efterår",
           termNone: "Uden semester",
@@ -1460,14 +1471,12 @@
           chatBtn: "Spørg",
           newChatBtn: "＋ Ny samtale",
           instancesTitle: "Skab studenter-chatvinduer",
-          instancesSub: "Publicér en låst chatbot til studerende ud fra aktivt kursus.",
           instanceFieldsHint: "Chatvindue-navn er den interne titel i underviser-overblikket. Adgangskode er det, studerende bruger til login.",
           instanceNamePlaceholder: "Chatvindue-navn (fx Hold A Forår 2026)",
           instanceStudentPromptPlaceholder: "Student-prompt (final for denne instance)",
           instancePromptReviewedLabel: "Jeg har gennemgået student-prompten før publicering",
           instancePasswordPlaceholder: "Adgangskode til studerende",
           publishInstanceBtn: "Publicér",
-          refreshInstancesBtn: "Genindlæs chatvinduer",
           deleteBtn: "Slet",
           fullPromptTitle: "Samlet systemprompt (live preview)",
           fullPromptSub: "Endelig systemprompt, som modellen modtager.",
@@ -1582,6 +1591,15 @@
           sparringMemoryNote: "Remembers the last 16 messages — eight questions and answers.",
           chatMemoryNote: "Remembers the last 20 messages — ten questions and answers.",
           exRenamePrompt: "New name for the exercise:",
+          instancesSub: "Publish a chat window for students from the course material. The texts are frozen at publication, so later changes to the course do not affect a published window.",
+          instancePromptSummary: "Student prompt — read and edit before publishing",
+          instanceActive: "active",
+          instanceInactive: "inactive",
+          instanceActivate: "Activate",
+          instanceDeactivate: "Deactivate",
+          instanceNoMaterial: "No texts in this window — students get no sources to answer from. Delete it and publish again.",
+          instancePasswordNote: "The password is not stored and is shown only when the window is created.",
+          copyInviteBtn: "Copy link",
           seasonSpring: "Spring",
           seasonAutumn: "Autumn",
           termNone: "No semester",
@@ -1755,14 +1773,12 @@
           chatBtn: "Ask",
           newChatBtn: "＋ New conversation",
           instancesTitle: "Create student chat windows",
-          instancesSub: "Publish a locked chatbot for students from the active course.",
           instanceFieldsHint: "Chat window name is an internal teacher label. Student access password is what students use to log in.",
           instanceNamePlaceholder: "Chat window name (e.g., Group A Spring 2026)",
           instanceStudentPromptPlaceholder: "Student prompt (final for this instance)",
           instancePromptReviewedLabel: "I have reviewed the student prompt before publish",
           instancePasswordPlaceholder: "Student access password",
           publishInstanceBtn: "Publish",
-          refreshInstancesBtn: "Refresh chat windows",
           deleteBtn: "Delete",
           fullPromptTitle: "Full system prompt (live preview)",
           fullPromptSub: "Final system prompt received by the model.",
@@ -1872,6 +1888,7 @@
           ["sparringTitle", "sparringTitle"],
           ["sparringSub", "sparringSub"],
           ["sparringNewBtn", "sparringNewBtn"],
+          ["instancePromptSummary", "instancePromptSummary"],
           ["settingsMemoryTitle", "settingsMemoryTitle"],
           ["settingsMemoryBody", "settingsMemoryBody"],
           ["sparringMemoryNote", "sparringMemoryNote"],
@@ -1960,7 +1977,6 @@
           ["instanceFieldsHint", "instanceFieldsHint"],
           ["instancePromptReviewedLabel", "instancePromptReviewedLabel"],
           ["publishInstanceBtn", "publishInstanceBtn"],
-          ["refreshInstancesBtn", "refreshInstancesBtn"],
           ["fullPromptTitle", "fullPromptTitle"],
           ["fullPromptSub", "fullPromptSub"],
           ["logoutTopBtn", "logout"],
@@ -3279,18 +3295,25 @@
           const data = await api("/instances");
           const items = data.instances || [];
           instancesState.innerHTML = `<span class="ok">${items.length} chatvinduer</span>`;
-          instancesList.innerHTML = items.map((i) => `
-            <div class="small">
+          instancesList.innerHTML = items.map((i) => {
+            const empty = !i.chunk_count;
+            return `
+            <div class="small doc-item">
               <strong>${escapeHtml(i.name)}</strong>
-              <div class="mono">${escapeHtml(uiLang === "en" ? "password: not stored; shown only when created" : "adgangskode: gemmes ikke; vises kun ved oprettelse")} | tekstuddrag=${i.chunk_count} | status=${i.is_active ? "aktiv" : "inaktiv"}</div>
+              <span class="badge ${i.is_active ? "is-active" : ""}">${escapeHtml(i.is_active ? t("instanceActive") : t("instanceInactive"))}</span>
+              <div class="small" style="margin-top:4px;">
+                ${empty
+                  ? `<span class="err">${escapeHtml(t("instanceNoMaterial"))}</span>`
+                  : `${i.chunk_count} ${escapeHtml(t("chunkLabel"))}`}
+              </div>
+              <div class="small" style="color:var(--muted);">${escapeHtml(t("instancePasswordNote"))}</div>
               <div class="row">
-                <button data-action="copy-invite" data-id="${i.id}" data-code="${escapeHtml(i.instance_code)}">Kopiér link</button>
-                <button data-action="instance-on" data-id="${i.id}">Aktivér</button>
-                <button data-action="instance-off" data-id="${i.id}" class="warn">Deaktivér</button>
+                <button data-action="copy-invite" data-id="${i.id}" data-code="${escapeHtml(i.instance_code)}">${escapeHtml(t("copyInviteBtn"))}</button>
+                <button data-action="${i.is_active ? "instance-off" : "instance-on"}" data-id="${i.id}"${i.is_active ? ' class="warn"' : ""}>${escapeHtml(i.is_active ? t("instanceDeactivate") : t("instanceActivate"))}</button>
                 <button data-action="instance-delete" data-id="${i.id}" class="warn">${escapeHtml(t("deleteBtn"))}</button>
               </div>
-            </div>
-          `).join("");
+            </div>`;
+          }).join("");
         } catch (err) {
           if (isNoCourseError(err.message)) {
             instancesState.innerHTML = '<span class="ok">Opret et kursus for at publicere en instance.</span>';
@@ -3905,7 +3928,6 @@
         autosaveTimer = setTimeout(saveCourseInfoNow, 1200);
       }
 
-      document.getElementById("refreshInstancesBtn").addEventListener("click", refreshInstances);
       for (const id of ["courseTitle", "courseDesc"]) {
         document.getElementById(id).addEventListener("input", () => {
           scheduleLiveSystemPromptPreview();

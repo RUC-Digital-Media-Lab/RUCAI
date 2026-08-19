@@ -50,3 +50,24 @@ def test_the_api_cap_follows_the_prompt_limit():
     field = SparringRequest.model_fields["history"]
     caps = [m for m in field.metadata if getattr(m, "max_length", None) is not None]
     assert caps and caps[0].max_length == SPARRING_HISTORY_MESSAGES
+
+
+def test_no_duplicate_translation_keys():
+    """A key defined twice is silently overwritten by the later one, so editing
+    the first has no effect. This has now bitten twice: renamePrompt and
+    instancesSub."""
+    block = TEACHER_HTML[TEACHER_HTML.index("const I18N = {") : TEACHER_HTML.index("function applyI18n")]
+    for lang in ("da", "en"):
+        start = block.index(f"        {lang}: {{")
+        end = block.index("\n        },", start)
+        keys = re.findall(r"^\s{10}([A-Za-z_][\w]*):", block[start:end], flags=re.M)
+        duplicates = sorted({k for k in keys if keys.count(k) > 1})
+        assert not duplicates, f"{lang}: {duplicates}"
+
+
+def test_no_element_is_translated_twice():
+    table = TEACHER_HTML[TEACHER_HTML.index("const byIdText = ["):]
+    table = table[: table.index("];")]
+    ids = [a for a, _ in re.findall(r'\["([^"]+)", "([^"]+)"\]', table)]
+    duplicates = sorted({i for i in ids if ids.count(i) > 1})
+    assert not duplicates, duplicates
