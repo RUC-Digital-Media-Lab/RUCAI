@@ -484,11 +484,6 @@ def process_ingest_job(
                 document_id=doc_id,
             )
             conn.commit()
-
-        # The upload is complete at this point. Suggestions are a bonus on top,
-        # so they run afterwards and can never turn a good ingest into a failed
-        # one.
-        build_document_suggestions(settings, doc_id)
     except Exception as exc:
         logger.exception("Ingest job %s failed", job_id)
         with get_connection(settings) as conn:

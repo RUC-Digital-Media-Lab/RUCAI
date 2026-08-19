@@ -820,13 +820,6 @@
         </details>
       </section>
 
-      <section class="card try-card hidden" id="tryItCard">
-        <h3 id="tryItTitle">Pensum er klar. Prøv det.</h3>
-        <div class="small" id="tryItSub">Klik et spørgsmål, så svarer AI\'en ud fra teksten og viser dig siden, svaret kommer fra.</div>
-        <div id="tryItChips" class="try-chips"></div>
-        <div class="small" id="tryItCaveat">Hurtig test. Svarene bliver skarpere, når du har udfyldt kursusinformationen.</div>
-      </section>
-
       <section class="split-two">
         <section class="card">
           <h3 id="uploadTitle">Upload PDF/DOCX</h3>
@@ -873,32 +866,7 @@
 
       <section class="card">
         <h3 id="chatTitle">Chat</h3>
-        <div class="row">
-          <label id="topKLabel" for="topK" class="small">Kilder pr. svar (k)</label>
-          <select id="topK" style="max-width:120px;">
-            <option id="topKAutoOption" value="auto" selected>Auto</option>
-            <option value="1">1</option>
-            <option value="2">2</option>
-            <option value="3">3</option>
-            <option value="4">4</option>
-            <option value="5">5</option>
-            <option value="6">6</option>
-            <option value="7">7</option>
-            <option value="8">8</option>
-            <option value="10">10</option>
-          </select>
-          <label id="answerLangLabel" for="answerLangSelect" class="small">Svarsprog</label>
-          <select id="answerLangSelect" style="min-width:160px;">
-            <option id="answerLangAutoOption" value="auto">Auto (UI-sprog)</option>
-            <option value="da">Dansk</option>
-            <option value="en">English</option>
-          </select>
-        </div>
-        <div class="row">
-          <span class="small"><strong id="modelLabel">Aktiv AI-model:</strong> <span id="chatActiveModel" class="mono">…</span></span>
-          <button id="openLlmSettingsBtn">Skift model</button>
-        </div>
-        <div id="modelState" class="small"></div>
+        <div id="modelState" class="small hidden"></div>
         <div id="chatStatus" class="small"></div>
         <div id="answer" class="answer"></div>
         <div id="sources"></div>
@@ -945,10 +913,6 @@
         <div class="field-label"><label for="exTopic" id="exTopicFieldLabel">Hvad skal øvelsen handle om?</label> <span class="field-help" id="exTopicHelp">— skriv emnet med dine egne ord; AI finder de relevante steder i teksterne.</span></div>
         <div class="row">
           <input id="exTopic" type="text" placeholder="Fx 'framing i politisk kommunikation'" />
-        </div>
-        <div class="row" style="margin-bottom:6px;">
-          <span class="small"><strong id="exModelLabel">Aktiv AI-model:</strong> <span id="exActiveModel" class="mono">…</span></span>
-          <button id="exOpenLlmSettingsBtn">Skift model</button>
         </div>
         <div class="field-label"><span id="exBlockLabel">Undervisningsblok</span> <span class="field-help" id="exBlockHelp">— vælg en blok for automatisk at bruge dens tekster.</span></div>
         <div class="row">
@@ -1205,7 +1169,6 @@
       const instancesList = document.getElementById("instancesList");
       const uiLangDaBtn = document.getElementById("uiLangDaBtn");
       const uiLangEnBtn = document.getElementById("uiLangEnBtn");
-      const answerLangSelect = document.getElementById("answerLangSelect");
       let livePromptPreviewTimer = null;
 
       const I18N = {
@@ -1265,10 +1228,6 @@
           newCourseNeedsInput: "Skriv en titel eller indsæt et link.",
           newCourseFetching: "Henter kursusinfo fra study.ruc.dk …",
           newCourseWorking: "Opretter",
-          tryItReadySuffix: "er klar. Prøv det.",
-          tryItSearching: "Finder gode spørgsmål til teksten …",
-          tryItSub: "Klik et spørgsmål, så svarer AI\'en ud fra teksten og viser dig siden, svaret kommer fra.",
-          tryItCaveat: "Hurtig test. Svarene bliver skarpere, når du har udfyldt kursusinformationen.",
           sparringTitle: "Spar med AI'en om kurset",
           sparringSub: "Inden du går videre til forberedelse af øvelser og konkrete undervisningsblokke, så kan du vende idéer, vinkler og opbygning med udgangspunkt i kursusbeskrivelsen her.",
           sparringStarter1: "Er der noget i kursusbeskrivelsen, jeg bør være særligt opmærksom på?",
@@ -1385,7 +1344,6 @@
           noLibrary: "Intet — kun kursets pensum",
           instanceLibraryLabel: "Ekstra opslagsbibliotek (valgfrit)",
           instanceLibraryHelp: "— de studerende kan slå op i denne samling ud over kursets pensum. Kilderne markeres tydeligt.",
-          exModelLabel: "Aktiv AI-model:",
           exWrittenBy: "Skrevet af:",
           exBlockLabel: "Undervisningsblok",
           exBlockHelp: "— vælg en blok for automatisk at bruge dens tekster.",
@@ -1459,11 +1417,8 @@
           documentsTitle: "Dokumenter",
           refreshDocsBtn: "Genindlæs dokumentliste",
           chatTitle: "Chat",
-          topKLabel: "Kilder pr. svar (k)",
-          topKAuto: "Auto",
           answerLangLabel: "Svarsprog",
           answerLangAuto: "Auto (UI-sprog)",
-          modelLabel: "Aktiv AI-model:",
           saveModelBtn: "Skift model",
           chatHistoryTitle: "Samtalehistorik",
           referenceMentionsTitle: "Nævnt i pensumtekster (ikke pensumkilder)",
@@ -1568,10 +1523,6 @@
           newCourseNeedsInput: "Type a title or paste a link.",
           newCourseFetching: "Fetching course details from study.ruc.dk …",
           newCourseWorking: "Creating",
-          tryItReadySuffix: "is ready. Try it.",
-          tryItSearching: "Looking for good questions about the text …",
-          tryItSub: "Click a question and the AI answers from the text, showing you the page it came from.",
-          tryItCaveat: "A quick test. Answers get sharper once you have filled in the course information.",
           sparringTitle: "Spar with the AI about the course",
           sparringSub: "Before you move on to exercises and individual teaching blocks, you can test ideas, angles and structure against the course description here.",
           sparringStarter1: "Is there anything in the course description I should pay particular attention to?",
@@ -1688,7 +1639,6 @@
           noLibrary: "None — course curriculum only",
           instanceLibraryLabel: "Extra reference library (optional)",
           instanceLibraryHelp: "— students can look things up in this collection in addition to the course curriculum. Sources are marked clearly.",
-          exModelLabel: "Active AI model:",
           exWrittenBy: "Written by:",
           exBlockLabel: "Teaching block",
           exBlockHelp: "— pick a block to use its texts automatically.",
@@ -1762,11 +1712,8 @@
           documentsTitle: "Documents",
           refreshDocsBtn: "Refresh document list",
           chatTitle: "Chat",
-          topKLabel: "Sources per answer (k)",
-          topKAuto: "Auto",
           answerLangLabel: "Answer language",
           answerLangAuto: "Auto (UI language)",
-          modelLabel: "Active AI model:",
           saveModelBtn: "Change model",
           chatHistoryTitle: "Chat history",
           referenceMentionsTitle: "Mentioned in texts (not curriculum sources)",
@@ -1840,7 +1787,6 @@
         uiLangEnBtn.classList.toggle("active", uiLang === "en");
         uiLangDaBtn.setAttribute("aria-pressed", uiLang === "da" ? "true" : "false");
         uiLangEnBtn.setAttribute("aria-pressed", uiLang === "en" ? "true" : "false");
-        answerLangSelect.value = answerLangMode;
         document.documentElement.lang = uiLang;
         const byIdText = [
           ["aboutTitle", "aboutTitle"],
@@ -1877,8 +1823,6 @@
           ["blocksTitle", "blocksTitle"],
           ["blocksSub", "blocksSub"],
           ["addBlockBtn", "addBlockBtn"],
-          ["exModelLabel", "exModelLabel"],
-          ["exOpenLlmSettingsBtn", "saveModelBtn"],
           ["exBlockLabel", "exBlockLabel"],
           ["exBlockHelp", "exBlockHelp"],
           ["instanceBlockLabel", "instanceBlockLabel"],
@@ -1894,13 +1838,11 @@
           ["newCourseDialogHint", "newCourseDialogHint"],
           ["newCourseCreateBtn", "newCourseCreate"],
           ["newCourseCancelBtn", "newCourseCancel"],
-          ["tryItSub", "tryItSub"],
           ["sparringTitle", "sparringTitle"],
           ["sparringSub", "sparringSub"],
           ["sparringNewBtn", "sparringNewBtn"],
           ["sparringMenuRename", "renameBtn"],
           ["sparringMenuDelete", "deleteBtn"],
-          ["tryItCaveat", "tryItCaveat"],
           ["llmSettingsSummary", "llmSettingsSummary"],
           ["llmSettingsSub", "llmSettingsSub"],
           ["llmProviderLabel", "llmProviderLabel"],
@@ -1973,11 +1915,7 @@
           ["studentTestSub", "studentTestSub"],
           ["openPreviewBtn", "openPreviewBtn"],
           ["chatTitle", "chatTitle"],
-          ["topKLabel", "topKLabel"],
-          ["topKAutoOption", "topKAuto"],
           ["answerLangLabel", "answerLangLabel"],
-          ["modelLabel", "modelLabel"],
-          ["openLlmSettingsBtn", "saveModelBtn"],
           ["chatHistoryTitle", "chatHistoryTitle"],
           ["referenceMentionsTitle", "referenceMentionsTitle"],
           ["chatHistorySub", "chatHistorySub"],
@@ -2314,7 +2252,6 @@
         if (step === 2) {
           return [
             document.querySelector(".split-two"),
-            document.getElementById("tryItCard"),
             cardOf("blocksTitle"),
             cardOf("chatTitle"),
             cardOf("workshopTitle"),
@@ -3064,45 +3001,6 @@
         if (chip) sendSparring(chip.getAttribute("data-starter"));
       });
 
-      // ---- The payoff: three questions the syllabus can answer -------------
-      function renderTryIt(documents) {
-        const card = document.getElementById("tryItCard");
-        const withQuestions = (documents || []).find(
-          (d) => Array.isArray(d.suggested_questions) && d.suggested_questions.length
-        );
-        if (!withQuestions) {
-          card.classList.add("hidden");
-          return;
-        }
-        document.getElementById("tryItTitle").textContent =
-          `${docDisplayName(withQuestions)} ${t("tryItReadySuffix")}`;
-        document.getElementById("tryItChips").innerHTML = withQuestions.suggested_questions
-          .map((q) => `<button type="button" class="try-chip" data-question="${escapeHtml(q)}">${escapeHtml(q)}</button>`)
-          .join("");
-        card.classList.remove("hidden");
-      }
-
-      document.getElementById("tryItChips").addEventListener("click", async (ev) => {
-        const chip = ev.target.closest(".try-chip");
-        if (!chip) return;
-        document.getElementById("question").value = chip.getAttribute("data-question") || "";
-        showStep(2);
-        document.getElementById("chatBtn").click();
-      });
-
-      async function waitForSuggestions(rounds = 40) {
-        for (let i = 0; i < rounds; i += 1) {
-          const data = await api("/documents");
-          const items = data.documents || [];
-          if (items.some((d) => Array.isArray(d.suggested_questions) && d.suggested_questions.length)) {
-            renderTryIt(items);
-            return true;
-          }
-          await new Promise((r) => setTimeout(r, 3000));
-        }
-        return false;
-      }
-
       async function saveCourseMeta(courseId, editEl) {
         const year = editEl.querySelector('[data-field="year"]').value;
         const season = editEl.querySelector('[data-field="season"]').value;
@@ -3501,14 +3399,8 @@
             ? t("llmProviderOpenrouterLabel")
             : t("llmProviderOllamaLabel");
           const label = `${data.chat_model || "-"} (${providerName})`;
-          document.getElementById("chatActiveModel").textContent = label;
-          const exModel = document.getElementById("exActiveModel");
-          if (exModel) exModel.textContent = label;
           modelState.innerHTML = "";
         } catch (err) {
-          document.getElementById("chatActiveModel").textContent = "-";
-          const exModelErr = document.getElementById("exActiveModel");
-          if (exModelErr) exModelErr.textContent = "-";
           modelState.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
         }
       }
@@ -3542,7 +3434,6 @@
           const data = await api("/documents");
           const items = data.documents || [];
           renderExerciseDocChoices(items);
-          renderTryIt(items);
           docsState.innerHTML = `<span class="ok">${items.length} dokument(er)</span>`;
           docsList.innerHTML = items.map((d) => `
             <div class="small">
@@ -3555,8 +3446,6 @@
               </label>
               <div class="row">
                 <button data-action="rename-doc" data-id="${d.id}" data-current="${escapeHtml(docDisplayName(d))}">${escapeHtml(t("renameDocBtn"))}</button>
-                <button data-action="reingest-digital" data-id="${d.id}">Genindlæs digitalt</button>
-                <button data-action="reingest-scanned" data-id="${d.id}">Genindlæs håndscannet</button>
                 <button data-action="delete-doc" data-id="${d.id}" class="warn">Slet</button>
               </div>
             </div>
@@ -3761,11 +3650,6 @@
       uiLangDaBtn.addEventListener("click", async () => { await setUiLang("da"); });
       uiLangEnBtn.addEventListener("click", async () => { await setUiLang("en"); });
 
-      answerLangSelect.addEventListener("change", () => {
-        answerLangMode = answerLangSelect.value;
-        localStorage.setItem("rucai_answer_lang", answerLangMode);
-      });
-
       document.getElementById("logoutTopBtn").addEventListener("click", () => {
         token = "";
         localStorage.removeItem("rucai_token");
@@ -3945,16 +3829,8 @@
         }
       });
 
-      document.getElementById("exOpenLlmSettingsBtn").addEventListener("click", () => {
-        openSettingsPanel();
-      });
-
       document.getElementById("sbModelSelect").addEventListener("change", (ev) => {
         changeModelFromMenu(ev.target.value);
-      });
-
-      document.getElementById("openLlmSettingsBtn").addEventListener("click", () => {
-        openSettingsPanel();
       });
 
       document.getElementById("publishInstanceBtn").addEventListener("click", async () => {
@@ -4065,18 +3941,6 @@
           await new Promise((r) => setTimeout(r, 2000));
         }
         await refreshDocuments();
-        // Suggestions are generated after the job reports done, so they are
-        // not ready yet at this point. Nothing depends on them arriving.
-        if (uploads.some((u) => u.jobState === "done")) {
-          const card = document.getElementById("tryItCard");
-          if (card.classList.contains("hidden")) {
-            document.getElementById("tryItTitle").textContent = t("tryItSearching");
-            document.getElementById("tryItChips").innerHTML = "";
-            card.classList.remove("hidden");
-          }
-          const found = await waitForSuggestions();
-          if (!found) card.classList.add("hidden");
-        }
       }
 
       document.getElementById("uploadBtn").addEventListener("click", async () => {
@@ -4161,61 +4025,6 @@
           }
           if (action === "delete-doc") {
             await api(`/documents/${docId}`, { method: "DELETE" });
-          } else if (action === "reingest-digital") {
-            const queued = await api(`/documents/${docId}/reingest`, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ scan_mode: "digital" }),
-            });
-            queuedJobId = queued?.job_id ?? null;
-          } else if (action === "reingest-scanned") {
-            const queued = await api(`/documents/${docId}/reingest`, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ scan_mode: "hand_scanned" }),
-            });
-            queuedJobId = queued?.job_id ?? null;
-          }
-          if (queuedJobId) {
-            docsState.innerHTML = `<span class="ok">Genindlæsning startet (job ${escapeHtml(String(queuedJobId))})...</span>`;
-            for (let round = 0; round < 120; round += 1) {
-              const job = await checkJob(queuedJobId);
-              if (!job) break;
-              const statusText = `${job.status} (${job.progress}%)${job.error ? ` - ${job.error}` : ""}`;
-              const statusClass = job.status === "failed" ? "err" : "ok";
-              docsState.innerHTML = `<span class="${statusClass}">Job ${escapeHtml(String(queuedJobId))}: ${escapeHtml(statusText)}</span>${infoBadges(job.document_language, job.chunk_count)}`;
-              if (job.status === "done" || job.status === "failed") break;
-              await new Promise((r) => setTimeout(r, 1500));
-            }
-          }
-          await refreshDocuments();
-        } catch (err) {
-          docsState.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
-        }
-      });
-
-      instancesList.addEventListener("click", async (ev) => {
-        const target = ev.target;
-        if (!(target instanceof HTMLElement)) return;
-        const action = target.getAttribute("data-action");
-        const instanceId = target.getAttribute("data-id");
-        if (!action) return;
-        try {
-          if (action === "copy-invite") {
-            const code = target.getAttribute("data-code");
-            if (!code) return;
-            const studentUrl = buildStudentUrl(code);
-            await copyToClipboard(studentUrl);
-            instancesState.innerHTML = '<span class="ok">Link kopieret.</span>';
-            return;
-          }
-          if (!instanceId) return;
-          if (action === "instance-on") {
-            await api(`/instances/${instanceId}/status`, {
-              method: "PUT",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ is_active: true }),
-            });
           } else if (action === "instance-off") {
             await api(`/instances/${instanceId}/status`, {
               method: "PUT",
@@ -4236,7 +4045,8 @@
         const busyTimer = startBusyButton(chatBtn, t("working"));
         try {
           const message = document.getElementById("question").value.trim();
-          const selectedK = document.getElementById("topK").value || "auto";
+          // No chooser any more: the server picks k per question.
+          const selectedK = "auto";
           const k = selectedK === "auto" ? "auto" : Number(selectedK);
           if (!message) {
             chatStatus.innerHTML = `<span class="err">${escapeHtml(t("writeQuestionError"))}</span>`;
