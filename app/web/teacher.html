@@ -117,7 +117,7 @@
       }
       input[type="text"], input[type="password"], textarea { flex: 1 1 280px; }
       textarea { min-height: 110px; resize: vertical; }
-      #courseDesc { min-height: 140px; }
+      #courseDesc { min-height: 187px; }
       button {
         border: 1px solid var(--border);
         border-radius: 10px;
@@ -466,6 +466,7 @@
       .sidebar-btn.active { background: rgba(24, 24, 20, 0.06); color: var(--ink); }
       .sidebar-foot { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--border); }
       .autosave-state { min-height: 20px; margin-top: 6px; color: var(--muted); }
+      #sparringCard { margin-top: 26px; }
       .sidebar-model { padding: 4px 11px 10px; }
       .sidebar-model label { display: block; margin-bottom: 4px; color: var(--muted); }
       .sidebar-model select { width: 100%; font-size: 12.5px; padding: 6px 8px; }
@@ -727,7 +728,7 @@
 
       <section class="card" id="sparringCard">
         <h3 id="sparringTitle">Spar med AI'en om kurset</h3>
-        <div class="small" id="sparringSub">Klar med det samme — pensum behøver ikke være på plads. Brug den til at vende idéer, vinkler og opbygning, mens kurset tager form.</div>
+        <div class="small" id="sparringSub">Inden du går videre til forberedelse af øvelser og konkrete undervisningsblokke, så kan du vende idéer, vinkler og opbygning med udgangspunkt i kursusbeskrivelsen her.</div>
         <div id="sparringStarters" class="try-chips" style="margin-top:10px;"></div>
         <div id="sparringThread" class="history" style="margin-top:6px;"></div>
         <div id="sparringState" class="small"></div>
@@ -1215,7 +1216,7 @@
           tryItSub: "Klik et spørgsmål, så svarer AI\'en ud fra teksten og viser dig siden, svaret kommer fra.",
           tryItCaveat: "Hurtig test. Svarene bliver skarpere, når du har udfyldt kursusinformationen.",
           sparringTitle: "Spar med AI'en om kurset",
-          sparringSub: "Klar med det samme — pensum behøver ikke være på plads. Brug den til at vende idéer, vinkler og opbygning, mens kurset tager form.",
+          sparringSub: "Inden du går videre til forberedelse af øvelser og konkrete undervisningsblokke, så kan du vende idéer, vinkler og opbygning med udgangspunkt i kursusbeskrivelsen her.",
           sparringStarter1: "Er der noget i kursusbeskrivelsen, jeg bør være særligt opmærksom på?",
           sparringStarter2: "Foreslå en rød tråd gennem kurset ud fra beskrivelsen.",
           sparringStarter3: "Hvilke temaer bør kurset dække, som beskrivelsen ikke nævner?",
@@ -1515,7 +1516,7 @@
           tryItSub: "Click a question and the AI answers from the text, showing you the page it came from.",
           tryItCaveat: "A quick test. Answers get sharper once you have filled in the course information.",
           sparringTitle: "Spar with the AI about the course",
-          sparringSub: "Ready right away — the syllabus can come later. Use it to test ideas, angles and structure while the course takes shape.",
+          sparringSub: "Before you move on to exercises and individual teaching blocks, you can test ideas, angles and structure against the course description here.",
           sparringStarter1: "Is there anything in the course description I should pay particular attention to?",
           sparringStarter2: "Suggest a through-line for the course based on the description.",
           sparringStarter3: "Which themes should the course cover that the description leaves out?",
