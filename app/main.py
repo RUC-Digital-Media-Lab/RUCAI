@@ -73,6 +73,7 @@ from .db import (
     create_exercise,
     delete_course,
     delete_exercise,
+    rename_exercise,
     list_exercises_for_course,
     delete_chat_messages_for_course,
     delete_document,
@@ -1216,6 +1217,24 @@ def read_exercises(username: str = Depends(require_auth)) -> dict[str, object]:
     with get_connection(settings) as conn:
         items = list_exercises_for_course(conn, int(course["id"]))
     return {"course_id": int(course["id"]), "exercises": items}
+
+
+class ExerciseRenameRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+
+
+@app.put("/exercises/{exercise_id}/title")
+def rename_saved_exercise(
+    exercise_id: int, req: ExerciseRenameRequest, username: str = Depends(require_auth)
+) -> dict[str, object]:
+    settings = load_settings()
+    course = _active_course_for_request(username)
+    with get_connection(settings) as conn:
+        renamed = rename_exercise(conn, int(course["id"]), exercise_id, req.title)
+        conn.commit()
+    if not renamed:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Exercise not found.")
+    return {"exercise_id": exercise_id, "title": req.title.strip()}
 
 
 @app.delete("/exercises/{exercise_id}")

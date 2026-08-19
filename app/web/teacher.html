@@ -941,7 +941,7 @@
         <div class="row">
           <select id="exBlockSelect" style="min-width:280px;"></select>
         </div>
-        <div class="field-label"><span id="exDocsLabel">Byg på disse tekster</span> <span class="field-help" id="exDocsHelp">— vælg mindst én, eller lad alle stå fravalgt for at bruge hele pensum.</span></div>
+        <div class="field-label"><span id="exDocsLabel">Byg på disse tekster</span> <span class="field-help" id="exDocsHelp">— alle er valgt som standard; fravælg dem, øvelsen ikke skal bygge på.</span></div>
         <div id="exDocsList" class="stack"></div>
         <div class="field-label"><label for="exWishes" id="exWishesFieldLabel">Særlige ønsker (valgfrit)</label></div>
         <div class="row">
@@ -1286,6 +1286,7 @@
           settingsMemoryBody: "AI'en har ingen hukommelse i sig selv. Hver gang du spørger, sender RUCAI de seneste beskeder fra den åbne samtale med. Et spørgsmål og dets svar tæller som to beskeder: sparringen om kurset husker 16, altså 8 spørgsmål og svar, og chatten med pensum husker 20, hvor der også skal være plads til de fremfundne tekstuddrag. Alt ældre end det er gemt og kan læses i listen, men indgår ikke i svaret. Starter du en ny samtale, begynder hukommelsen forfra; ingen samtale kan se ind i en anden. Samtaler gemmes per kursus og deles ikke med de studerende.",
           sparringMemoryNote: "Husker de seneste 16 beskeder — altså 8 spørgsmål og svar.",
           chatMemoryNote: "Husker de seneste 20 beskeder — altså 10 spørgsmål og svar.",
+          exRenamePrompt: "Nyt navn til øvelsen:",
           seasonSpring: "Forår",
           seasonAutumn: "Efterår",
           termNone: "Uden semester",
@@ -1412,7 +1413,7 @@
           courseDescHelp: "— AI'en bruger den som baggrundsviden om kurset, når den svarer og designer øvelser.",
           exTopicFieldLabel: "Hvad skal øvelsen handle om?",
           exTopicHelp: "— skriv emnet med dine egne ord; AI finder de relevante steder i teksterne.",
-          exDocsHelp: "— vælg mindst én, eller lad alle stå fravalgt for at bruge hele pensum.",
+          exDocsHelp: "— alle er valgt som standard; fravælg dem, øvelsen ikke skal bygge på.",
           exWishesFieldLabel: "Særlige ønsker (valgfrit)",
           exSaveLabel: "Gem udkastet i kurset",
           exSaveHelp: "— giv øvelsen en titel, du kan genkende, fx med ugenummer.",
@@ -1580,6 +1581,7 @@
           settingsMemoryBody: "The AI has no memory of its own. Each time you ask, RUCAI sends the most recent messages from the open conversation along. A question and its answer count as two messages: the course sparring remembers 16, that is eight exchanges, and the syllabus chat remembers 20, where the retrieved passages also need room. Anything older is stored and readable in the list, but does not shape the answer. Starting a new conversation starts the memory over; no conversation can see into another. Conversations are stored per course and never shared with students.",
           sparringMemoryNote: "Remembers the last 16 messages — eight questions and answers.",
           chatMemoryNote: "Remembers the last 20 messages — ten questions and answers.",
+          exRenamePrompt: "New name for the exercise:",
           seasonSpring: "Spring",
           seasonAutumn: "Autumn",
           termNone: "No semester",
@@ -1706,7 +1708,7 @@
           courseDescHelp: "— the AI uses it as background knowledge about the course when answering and designing exercises.",
           exTopicFieldLabel: "What should the exercise be about?",
           exTopicHelp: "— describe the topic in your own words; the AI finds the relevant passages in the texts.",
-          exDocsHelp: "— pick at least one, or leave all unchecked to use the whole curriculum.",
+          exDocsHelp: "— all are selected by default; untick the ones the exercise should not build on.",
           exWishesFieldLabel: "Special wishes (optional)",
           exSaveLabel: "Save the draft to the course",
           exSaveHelp: "— give the exercise a title you will recognise, e.g. with a week number.",
@@ -3540,7 +3542,7 @@
         // though the teacher sees any renamed display name.
         holder.innerHTML = items.map((d) => `
           <label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;">
-            <input type="checkbox" class="ex-doc-check" value="${escapeHtml(String(d.filename || ""))}" />
+            <input type="checkbox" class="ex-doc-check" checked value="${escapeHtml(String(d.filename || ""))}" />
             <span>${escapeHtml(docDisplayName(d))}</span>
           </label>
         `).join("");
@@ -3668,7 +3670,13 @@
 
       document.getElementById("exGenerateBtn").addEventListener("click", async () => {
         const btn = document.getElementById("exGenerateBtn");
-        const chosenDocs = Array.from(document.querySelectorAll(".ex-doc-check:checked")).map((c) => c.value);
+        const allBoxes = Array.from(document.querySelectorAll(".ex-doc-check"));
+        const ticked = allBoxes.filter((c) => c.checked);
+        // The server caps an explicit list at 20 filenames, so "everything is
+        // ticked" must go as no filter at all -- otherwise a course with more
+        // than twenty texts would quietly lose the rest.
+        const chosenDocs =
+          allBoxes.length && ticked.length === allBoxes.length ? [] : ticked.map((c) => c.value);
         const busyTimer = startBusyButton(btn, t("working"));
         startThinking(exStateEl, t("exGenerating"));
         exDraftEl.innerHTML = "";
@@ -3729,8 +3737,26 @@
         }
       });
 
+      async function renameSavedExercise(exerciseId, current) {
+        const next = prompt(t("exRenamePrompt"), current || "");
+        if (next === null) return;
+        const title = next.trim();
+        if (!title) return;
+        try {
+          await api(`/exercises/${exerciseId}/title`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ title }),
+          });
+          await refreshSavedExercises();
+        } catch (err) {
+          exSavedStateEl.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
+        }
+      }
+
       SIDE_MENU_ACTIONS.exercise = {
         open: openSavedExercise,
+        rename: renameSavedExercise,
         delete: deleteSavedExercise,
       };
       bindSideList("exSavedList", "exercise");
@@ -4410,7 +4436,9 @@
           const ids = new Set(blockDocumentIds(exBlockSelectEl.value));
           document.querySelectorAll("#exDocsList input[type=checkbox]").forEach((box) => {
             const doc = courseDocuments.find((d) => documentLabel(d) === box.value || String(d.filename) === box.value);
-            box.checked = exBlockSelectEl.value ? Boolean(doc && ids.has(doc.id)) : false;
+            // No block means the whole syllabus, which reads as everything
+            // ticked rather than everything cleared.
+            box.checked = exBlockSelectEl.value ? Boolean(doc && ids.has(doc.id)) : true;
           });
         });
       }

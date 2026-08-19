@@ -1955,6 +1955,23 @@ def list_exercises_for_course(conn: psycopg.Connection, course_id: int) -> list[
     ]
 
 
+def rename_exercise(
+    conn: psycopg.Connection, course_id: int, exercise_id: int, title: str
+) -> bool:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            UPDATE exercises
+            SET title = %s
+            WHERE id = %s
+              AND course_id = %s
+            RETURNING id;
+            """,
+            ((title or "").strip()[:200], exercise_id, course_id),
+        )
+        return bool(cur.fetchone())
+
+
 def delete_exercise(conn: psycopg.Connection, course_id: int, exercise_id: int) -> bool:
     with conn.cursor() as cur:
         cur.execute(

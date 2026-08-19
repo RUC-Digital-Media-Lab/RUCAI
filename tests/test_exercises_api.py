@@ -255,3 +255,38 @@ def test_english_exercise_prompt_carries_course_knowledge():
     )
     assert "second-semester" in prompt
     assert "About the course" in prompt
+
+
+def test_rename_saved_exercise(client, auth_headers, monkeypatch):
+    import app.main as main
+
+    monkeypatch.setattr(
+        main, "_active_course_for_request", lambda username: {"id": 5, "title": "K"}
+    )
+    seen = {}
+
+    def fake_rename(conn, course_id, exercise_id, title):
+        seen.update(course_id=course_id, exercise_id=exercise_id, title=title)
+        return True
+
+    monkeypatch.setattr(main, "rename_exercise", fake_rename)
+    resp = client.put(
+        "/exercises/4/title", json={"title": "Uge 46: Framing"}, headers=auth_headers
+    )
+    assert resp.status_code == 200
+    assert seen == {"course_id": 5, "exercise_id": 4, "title": "Uge 46: Framing"}
+
+
+def test_renaming_another_courses_exercise_is_404(client, auth_headers, monkeypatch):
+    import app.main as main
+
+    monkeypatch.setattr(
+        main, "_active_course_for_request", lambda username: {"id": 5, "title": "K"}
+    )
+    monkeypatch.setattr(main, "rename_exercise", lambda *a: False)
+    resp = client.put("/exercises/4/title", json={"title": "x"}, headers=auth_headers)
+    assert resp.status_code == 404
+
+
+def test_exercise_rename_requires_auth(client):
+    assert client.put("/exercises/1/title", json={"title": "x"}).status_code == 401
