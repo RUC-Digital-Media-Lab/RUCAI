@@ -146,3 +146,40 @@ def test_conversation_endpoints_require_auth(client):
     assert client.get("/course/sparring/conversations").status_code == 401
     assert client.get("/course/sparring/conversations/1").status_code == 401
     assert client.delete("/course/sparring/conversations/1").status_code == 401
+
+
+def test_rename_conversation(client, auth_headers, monkeypatch):
+    _fake_course(monkeypatch)
+    saved = {}
+
+    def fake_rename(conn, course_id, conversation_id, title):
+        saved.update(course_id=course_id, conversation_id=conversation_id, title=title)
+        return True
+
+    monkeypatch.setattr(main, "rename_sparring_conversation", fake_rename)
+    resp = client.put(
+        "/course/sparring/conversations/7/title", json={"title": "Opbygning uge 1-3"}, headers=auth_headers
+    )
+    assert resp.status_code == 200
+    assert saved == {"course_id": 5, "conversation_id": 7, "title": "Opbygning uge 1-3"}
+
+
+def test_rename_rejects_an_empty_title(client, auth_headers, monkeypatch):
+    _fake_course(monkeypatch)
+    resp = client.put(
+        "/course/sparring/conversations/7/title", json={"title": ""}, headers=auth_headers
+    )
+    assert resp.status_code == 422
+
+
+def test_renaming_another_courses_conversation_is_404(client, auth_headers, monkeypatch):
+    _fake_course(monkeypatch)
+    monkeypatch.setattr(main, "rename_sparring_conversation", lambda *a: False)
+    resp = client.put(
+        "/course/sparring/conversations/7/title", json={"title": "x"}, headers=auth_headers
+    )
+    assert resp.status_code == 404
+
+
+def test_rename_requires_auth(client):
+    assert client.put("/course/sparring/conversations/1/title", json={"title": "x"}).status_code == 401

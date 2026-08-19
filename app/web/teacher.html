@@ -485,12 +485,26 @@
       }
       .sparring-item button.open:hover { background: rgba(24, 24, 20, 0.05); }
       .sparring-item button.open.active { background: rgba(24, 24, 20, 0.08); }
-      .sparring-item button.remove {
+      .sparring-item { position: relative; }
+      .sparring-item button.more {
         border-color: transparent; background: transparent; color: var(--muted);
-        padding: 6px 8px; font-size: 13px; opacity: 0;
+        padding: 6px 8px; font-size: 15px; line-height: 1; opacity: 0;
       }
-      .sparring-item:hover button.remove { opacity: 1; }
-      .sparring-item button.remove:hover { color: var(--danger); }
+      .sparring-item:hover button.more,
+      .sparring-item button.more[aria-expanded="true"] { opacity: 1; }
+      .sparring-item button.more:hover { background: rgba(24, 24, 20, 0.08); }
+      .sparring-menu {
+        position: absolute; right: 0; top: 100%; z-index: 20; min-width: 150px;
+        background: #fff; border: 1px solid var(--border); border-radius: 10px;
+        box-shadow: 0 8px 24px rgba(24, 24, 20, 0.14); padding: 4px; display: flex;
+        flex-direction: column;
+      }
+      .sparring-menu button {
+        text-align: left; border-color: transparent; background: transparent;
+        font-size: 13px; padding: 8px 10px;
+      }
+      .sparring-menu button:hover { background: rgba(24, 24, 20, 0.06); }
+      .sparring-menu button.danger { color: var(--danger); }
       @media (max-width: 900px) { .sparring-layout { grid-template-columns: 1fr; } .sparring-side { border-left: none; padding-left: 0; } }
       #sparringThread ul { margin: 4px 0; padding-left: 20px; }
       #sparringThread p { margin: 4px 0; }
@@ -1267,6 +1281,9 @@
           sparringNewBtn: "＋ Ny samtale",
           sparringNoHistory: "Ingen tidligere samtaler.",
           sparringUntitled: "Uden titel",
+          renameBtn: "Omdøb",
+          sparringRenamePrompt: "Nyt navn til samtalen:",
+          sparringMoreLabel: "Flere handlinger",
           seasonSpring: "Forår",
           seasonAutumn: "Efterår",
           termNone: "Uden semester",
@@ -1353,7 +1370,6 @@
           blockSaved: "Blokken er gemt.",
           blockNeedsName: "Giv blokken et navn.",
           deleteBlockConfirm: "Slet denne blok? Teksterne slettes ikke.",
-          renamePrompt: "Nyt navn:",
           alwaysIncluded: "gennemgående",
           appliesToAllBlocks: "Gennemgående tekst (med i alle blokke)",
           textsWord: "tekster",
@@ -1568,6 +1584,9 @@
           sparringNewBtn: "＋ New conversation",
           sparringNoHistory: "No earlier conversations.",
           sparringUntitled: "Untitled",
+          renameBtn: "Rename",
+          sparringRenamePrompt: "New name for the conversation:",
+          sparringMoreLabel: "More actions",
           seasonSpring: "Spring",
           seasonAutumn: "Autumn",
           termNone: "No semester",
@@ -1654,7 +1673,6 @@
           blockSaved: "Block saved.",
           blockNeedsName: "Give the block a name.",
           deleteBlockConfirm: "Delete this block? The texts are not deleted.",
-          renamePrompt: "New name:",
           alwaysIncluded: "recurring",
           appliesToAllBlocks: "Recurring text (included in all blocks)",
           textsWord: "texts",
@@ -2858,10 +2876,13 @@
             .map((c) => {
               const title = (c.title || "").trim() || t("sparringUntitled");
               const active = String(c.id) === String(sparringConversationId) ? " active" : "";
-              return `<div class="sparring-item">`
+              return `<div class="sparring-item" data-id="${c.id}">`
                 + `<button type="button" class="open${active}" data-open="${c.id}" title="${escapeHtml(title)}">${escapeHtml(title)}</button>`
-                + `<button type="button" class="remove" data-remove="${c.id}" title="${escapeHtml(t("deleteBtn"))}" aria-label="${escapeHtml(t("deleteBtn"))}">×</button>`
-                + `</div>`;
+                + `<button type="button" class="more" data-more="${c.id}" aria-haspopup="true" aria-expanded="false" aria-label="${escapeHtml(t("sparringMoreLabel"))}">⋯</button>`
+                + `<div class="sparring-menu hidden" data-menu="${c.id}">`
+                + `<button type="button" data-rename="${c.id}" data-title="${escapeHtml(title)}">${escapeHtml(t("renameBtn"))}</button>`
+                + `<button type="button" class="danger" data-remove="${c.id}">${escapeHtml(t("deleteBtn"))}</button>`
+                + `</div></div>`;
             })
             .join("");
         } catch (err) {
@@ -2947,11 +2968,66 @@
         }
       });
       document.getElementById("sparringNewBtn").addEventListener("click", startNewSparring);
+      function closeSparringMenus() {
+        document.querySelectorAll(".sparring-menu").forEach((m) => m.classList.add("hidden"));
+        document.querySelectorAll("[data-more]").forEach((b) => b.setAttribute("aria-expanded", "false"));
+      }
+
+      async function renameSparringConversation(conversationId, current) {
+        const next = prompt(t("sparringRenamePrompt"), current || "");
+        if (next === null) return;
+        const title = next.trim();
+        if (!title) return;
+        try {
+          await api(`/course/sparring/conversations/${conversationId}/title`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ title }),
+          });
+          await refreshSparringList();
+        } catch (err) {
+          document.getElementById("sparringState").innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
+        }
+      }
+
       document.getElementById("sparringList").addEventListener("click", async (ev) => {
-        const open = ev.target.closest("[data-open]");
-        if (open) return openSparringConversation(open.getAttribute("data-open"));
+        const more = ev.target.closest("[data-more]");
+        if (more) {
+          const menu = document.querySelector(`.sparring-menu[data-menu="${more.getAttribute("data-more")}"]`);
+          const wasOpen = menu && !menu.classList.contains("hidden");
+          closeSparringMenus();
+          if (menu && !wasOpen) {
+            menu.classList.remove("hidden");
+            more.setAttribute("aria-expanded", "true");
+          }
+          return;
+        }
+        const rename = ev.target.closest("[data-rename]");
+        if (rename) {
+          closeSparringMenus();
+          return renameSparringConversation(
+            rename.getAttribute("data-rename"),
+            rename.getAttribute("data-title")
+          );
+        }
         const remove = ev.target.closest("[data-remove]");
-        if (remove) await deleteSparringConversation(remove.getAttribute("data-remove"));
+        if (remove) {
+          closeSparringMenus();
+          return deleteSparringConversation(remove.getAttribute("data-remove"));
+        }
+        const open = ev.target.closest("[data-open]");
+        if (open) {
+          closeSparringMenus();
+          return openSparringConversation(open.getAttribute("data-open"));
+        }
+      });
+
+      // A menu left open behind a click elsewhere is a stuck menu.
+      document.addEventListener("click", (ev) => {
+        if (!ev.target.closest("#sparringList")) closeSparringMenus();
+      });
+      document.addEventListener("keydown", (ev) => {
+        if (ev.key === "Escape") closeSparringMenus();
       });
       document.getElementById("sparringStarters").addEventListener("click", (ev) => {
         const chip = ev.target.closest("[data-starter]");

@@ -51,6 +51,7 @@ from .db import (
     add_sparring_messages,
     create_sparring_conversation,
     delete_sparring_conversation,
+    rename_sparring_conversation,
     get_sparring_conversation,
     list_sparring_conversations,
     course_belongs_to_owner,
@@ -2185,6 +2186,28 @@ def read_sparring_conversation(
     if messages is None:
         raise HTTPException(status_code=404, detail="Samtalen blev ikke fundet.")
     return {"conversation_id": conversation_id, "messages": messages}
+
+
+class SparringRenameRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+
+
+@app.put("/course/sparring/conversations/{conversation_id}/title")
+def rename_sparring(
+    conversation_id: int,
+    req: SparringRenameRequest,
+    username: str = Depends(require_auth),
+) -> dict[str, object]:
+    settings = load_settings()
+    course = _active_course_for_request(username)
+    with get_connection(settings) as conn:
+        renamed = rename_sparring_conversation(
+            conn, int(course["id"]), conversation_id, req.title
+        )
+        conn.commit()
+    if not renamed:
+        raise HTTPException(status_code=404, detail="Samtalen blev ikke fundet.")
+    return {"conversation_id": conversation_id, "title": req.title.strip()}
 
 
 @app.delete("/course/sparring/conversations/{conversation_id}")

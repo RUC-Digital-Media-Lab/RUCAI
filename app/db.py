@@ -1255,6 +1255,20 @@ def get_sparring_conversation(
         return [{"role": r[0], "content": r[1]} for r in cur.fetchall()]
 
 
+def rename_sparring_conversation(
+    conn: psycopg.Connection,
+    course_id: int,
+    conversation_id: int,
+    title: str,
+) -> bool:
+    with conn.cursor() as cur:
+        cur.execute(
+            "UPDATE sparring_conversations SET title = %s WHERE id = %s AND course_id = %s;",
+            ((title or "").strip()[:SPARRING_TITLE_CHARS], conversation_id, course_id),
+        )
+        return cur.rowcount > 0
+
+
 def delete_sparring_conversation(
     conn: psycopg.Connection, course_id: int, conversation_id: int
 ) -> bool:
