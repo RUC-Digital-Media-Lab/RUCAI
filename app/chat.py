@@ -502,11 +502,17 @@ def _run_retrieval_round(
     )
 
 
+# A conversation now runs until the teacher starts a new one, so its length is
+# unbounded. Only the recent turns are worth their place in the prompt, and an
+# overflowing prompt makes Ollama return an empty answer rather than an error.
+MAX_HISTORY_MESSAGES = 20
+
+
 def _format_history(history: List[Dict[str, object]]) -> str:
     if not history:
         return "Ingen tidligere beskeder."
     lines: List[str] = []
-    for item in history:
+    for item in history[-MAX_HISTORY_MESSAGES:]:
         role = str(item.get("role", "user")).upper()
         content = str(item.get("content", "")).strip()
         if not content:

@@ -80,3 +80,22 @@ def test_chat_answer_survives_a_failed_save(client: TestClient, auth_headers, mo
     assert resp.status_code == 200
     assert resp.json()["answer"] == "svar"
     assert resp.json()["conversation_id"] is None
+
+
+def test_only_recent_turns_reach_the_prompt():
+    """A conversation runs until the teacher starts a new one, so its length is
+    unbounded; an overflowing prompt makes Ollama answer with an empty string."""
+    from app.chat import MAX_HISTORY_MESSAGES, _format_history
+
+    history = [{"role": "user", "content": f"besked {i}"} for i in range(60)]
+    text = _format_history(history)
+    assert text.count("\n") + 1 == MAX_HISTORY_MESSAGES
+    assert "besked 59" in text, "the newest turn must survive"
+    assert "besked 0" not in text, "the oldest must not"
+
+
+def test_history_formatting_still_handles_a_short_conversation():
+    from app.chat import _format_history
+
+    assert _format_history([]) == "Ingen tidligere beskeder."
+    assert "USER: hej" in _format_history([{"role": "user", "content": "hej"}])
