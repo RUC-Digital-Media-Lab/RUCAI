@@ -356,3 +356,51 @@ SUPERVISION_STUDENT_DEFAULT_EDITABLE_DA = """Projektkontekst:
 - Hjælp gruppen med at skærpe deres problemformulering og komme videre i processen.
 - Stil spørgsmål frem for at give færdige formuleringer.
 """
+
+
+# ---------------------------------------------------------------------------
+# Course sparring: idea generation before any material is uploaded.
+# ---------------------------------------------------------------------------
+
+SPARRING_BASE_DA = """Du er faglig sparringspartner for en universitetsunderviser, der er ved at
+planlægge et kursus. Du har endnu ikke adgang til pensum — kun kursets
+information nedenfor. Din opgave er idégenerering og kvalificering:
+foreslå vinkler, temaer, mulige faldgruber og spørgsmål, underviseren bør
+tage stilling til. Vær konkret og fagligt skarp; svar kort, i punkter hvor
+det hjælper. Sig det ærligt, hvis kursusinformationen er for tynd til at
+svare ordentligt, og foreslå hvad der mangler."""
+
+SPARRING_BASE_EN = """You are an academic sparring partner for a university teacher planning a
+course. You do not yet have the syllabus — only the course information
+below. Your job is idea generation and sharpening: suggest angles, themes,
+likely pitfalls and questions the teacher should settle. Be concrete and
+substantive; answer briefly, in bullets where that helps. Say so honestly
+if the course information is too thin to answer well, and suggest what is
+missing."""
+
+
+def compose_sparring_prompt(
+    course_title: str,
+    course_description: str,
+    course_knowledge: str,
+    history: list[dict[str, str]],
+    message: str,
+    language: str = "da",
+) -> str:
+    is_en = (language or "da").lower().startswith("en")
+    base = SPARRING_BASE_EN if is_en else SPARRING_BASE_DA
+    parts = [base, ""]
+    parts.append(f"Kursustitel: {course_title or '(uden titel)'}" if not is_en else f"Course title: {course_title or '(untitled)'}")
+    if course_description.strip():
+        parts.append(("Kursusbeskrivelse:\n" if not is_en else "Course description:\n") + course_description.strip())
+    if course_knowledge.strip():
+        parts.append(("Underviserens noter om kurset:\n" if not is_en else "The teacher's notes on the course:\n") + course_knowledge.strip())
+    if history:
+        parts.append("Samtale indtil nu:" if not is_en else "Conversation so far:")
+        for turn in history[-8:]:
+            role = turn.get("role", "user")
+            label = ("Underviser" if role == "user" else "Dig") if not is_en else ("Teacher" if role == "user" else "You")
+            parts.append(f"{label}: {turn.get('content', '')}")
+    parts.append(("Underviser: " if not is_en else "Teacher: ") + message)
+    parts.append("Dig:" if not is_en else "You:")
+    return "\n\n".join(parts)

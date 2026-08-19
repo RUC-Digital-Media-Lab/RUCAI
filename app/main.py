@@ -118,6 +118,7 @@ from .llm import (
 )
 from .secrets_store import SecretsError, decrypt_secret, encrypt_secret, mask_secret
 from .prompts import (
+    compose_sparring_prompt,
     DEFAULT_EDITABLE_INSTRUCTIONS,
     LOCKED_SAFETY_BLOCK,
     LOCKED_SAFETY_BLOCK_DA,
@@ -239,6 +240,17 @@ class ChatRequest(BaseModel):
     k: Union[int, Literal["auto"]] = "auto"
     ui_language: Literal["da", "en"] = "da"
     answer_language: Optional[Literal["da", "en"]] = None
+
+
+class SparringTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(max_length=4000)
+
+
+class SparringRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=4000)
+    history: list[SparringTurn] = Field(default_factory=list, max_length=16)
+    ui_language: Literal["da", "en"] = "da"
 
 
 class PromptRequest(BaseModel):
@@ -2038,6 +2050,35 @@ def clear_chat_history(username: str = Depends(require_auth)) -> dict[str, objec
         deleted_count = delete_chat_messages_for_course(conn, course_id)
         conn.commit()
     return {"course_id": course_id, "deleted_count": deleted_count}
+
+
+@app.post("/course/sparring")
+def course_sparring(req: SparringRequest, username: str = Depends(require_auth)) -> dict[str, object]:
+    """Idea-generation chat grounded in the course information alone.
+
+    Works from the moment a course exists: no documents, no retrieval. The
+    conversation lives in the client; nothing is persisted server-side.
+    """
+    settings = load_settings()
+    course = _active_course_for_request(username)
+    try:
+        with get_connection(settings) as conn:
+            course_knowledge = get_course_prompt(conn, int(course["id"])) or ""
+    except Exception:
+        course_knowledge = ""
+    prompt = compose_sparring_prompt(
+        course_title=str(course.get("title") or ""),
+        course_description=str(course.get("description") or ""),
+        course_knowledge=course_knowledge,
+        history=[t.model_dump() for t in req.history],
+        message=req.message,
+        language=req.ui_language,
+    )
+    try:
+        answer = generate_answer(prompt, settings)
+    except httpx.HTTPError as exc:
+        raise _llm_http_error(exc, req.ui_language) from exc
+    return {"answer": answer, "course_id": int(course["id"])}
 
 
 @app.post("/chat")

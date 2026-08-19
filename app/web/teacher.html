@@ -563,13 +563,14 @@
             <div id="sbCourseName" class="small" style="padding:0 4px 6px;"></div>
           </div>
           <div class="sidebar-group">
-            <h5 id="sbStep1Label">1. Kursets materiale</h5>
+            <h5 id="sbStep1Label">1. Kursus</h5>
             <button class="sidebar-btn" data-panel="courseInfo" id="sbCourseInfo">Kursusinfo</button>
-            <button class="sidebar-btn" data-panel="documents" id="sbDocuments">Dokumenter</button>
-            <button class="sidebar-btn" data-panel="blocks" id="sbBlocks">Undervisningsblokke</button>
           </div>
           <div class="sidebar-group">
-            <h5 id="sbStep2Label">2. Forbered undervisning</h5>
+            <h5 id="sbStep2Label">2. Design undervisning</h5>
+            <button class="sidebar-btn" data-panel="documents" id="sbDocuments">Dokumenter</button>
+            <button class="sidebar-btn" data-panel="blocks" id="sbBlocks">Undervisningsblokke</button>
+            <button class="sidebar-btn" data-panel="chat" id="sbChat">Chat med pensum</button>
             <button class="sidebar-btn" data-panel="workshop" id="sbWorkshop">Øvelser</button>
             <button class="sidebar-btn" data-rail="sources" id="sbSources">Kilder</button>
           </div>
@@ -722,6 +723,21 @@
         </div>
         <div id="lockHint" class="small">Når kurset er låst, kan materialer og prompt ikke ændres, før du låser op igen.</div>
         <div id="lockState" class="small"></div>
+      </section>
+
+      <section class="card" id="sparringCard">
+        <h3 id="sparringTitle">Spar med AI'en om kurset</h3>
+        <div class="small" id="sparringSub">Klar med det samme — pensum behøver ikke være på plads. Brug den til at vende idéer, vinkler og opbygning, mens kurset tager form.</div>
+        <div id="sparringStarters" class="try-chips" style="margin-top:10px;"></div>
+        <div id="sparringThread" class="history" style="margin-top:6px;"></div>
+        <div id="sparringState" class="small"></div>
+        <div class="chat-compose">
+          <textarea id="sparringInput" placeholder="Fx: Hvilke temaer bør kurset dække, som beskrivelsen ikke nævner?"></textarea>
+          <div class="chat-actions">
+            <button id="sparringSendBtn" class="primary">Spørg</button>
+            <button id="sparringResetBtn" class="warn">Ny samtale</button>
+          </div>
+        </div>
       </section>
 
       <section class="card">
@@ -1169,8 +1185,8 @@
           settingsAboutBody: "RUCAI er en undervisningsplatform, der understøtter kursusplanlægning og afvikling af undervisning ved hjælp af kunstig intelligens. Udviklet på Roskilde Universitet og drevet på Digital Media Labs egen infrastruktur.",
           openSettingsBtn: "⚙ Indstillinger",
           sbCourseLabel: "Kursus",
-          sbStep1Label: "1. Kursets materiale",
-          sbStep2Label: "2. Forbered undervisning",
+          sbStep1Label: "1. Kursus",
+          sbStep2Label: "2. Design undervisning",
           sbStep3Label: "3. Publicér til studerende",
           sbExercises: "Øvelser",
           sbCourseInfoShort: "Kursusinfo",
@@ -1200,6 +1216,15 @@
           tryItSearching: "Finder gode spørgsmål til teksten …",
           tryItSub: "Klik et spørgsmål, så svarer AI\'en ud fra teksten og viser dig siden, svaret kommer fra.",
           tryItCaveat: "Hurtig test. Svarene bliver skarpere, når du har udfyldt kursusinformationen.",
+          sparringTitle: "Spar med AI'en om kurset",
+          sparringSub: "Klar med det samme — pensum behøver ikke være på plads. Brug den til at vende idéer, vinkler og opbygning, mens kurset tager form.",
+          sparringStarter1: "Er der noget i kursusbeskrivelsen, jeg bør være særligt opmærksom på?",
+          sparringStarter2: "Foreslå en rød tråd gennem kurset ud fra beskrivelsen.",
+          sparringStarter3: "Hvilke temaer bør kurset dække, som beskrivelsen ikke nævner?",
+          sparringPlaceholder: "Fx: Hvordan kunne jeg bygge de første tre kursusgange op?",
+          sparringThinking: "Tænker",
+          sparringYou: "Dig",
+          sbChat: "Chat med pensum",
           seasonSpring: "Forår",
           seasonAutumn: "Efterår",
           termNone: "Uden semester",
@@ -1452,8 +1477,8 @@
           settingsAboutBody: "RUCAI is a teaching platform supporting course planning and delivery with the help of artificial intelligence. Developed at Roskilde University and running on the Digital Media Lab's own infrastructure.",
           openSettingsBtn: "⚙ Settings",
           sbCourseLabel: "Course",
-          sbStep1Label: "1. Course material",
-          sbStep2Label: "2. Prepare teaching",
+          sbStep1Label: "1. Course",
+          sbStep2Label: "2. Design teaching",
           sbStep3Label: "3. Publish to students",
           sbExercises: "Exercises",
           sbCourseInfoShort: "Course info",
@@ -1483,6 +1508,15 @@
           tryItSearching: "Looking for good questions about the text …",
           tryItSub: "Click a question and the AI answers from the text, showing you the page it came from.",
           tryItCaveat: "A quick test. Answers get sharper once you have filled in the course information.",
+          sparringTitle: "Spar with the AI about the course",
+          sparringSub: "Ready right away — the syllabus can come later. Use it to test ideas, angles and structure while the course takes shape.",
+          sparringStarter1: "Is there anything in the course description I should pay particular attention to?",
+          sparringStarter2: "Suggest a through-line for the course based on the description.",
+          sparringStarter3: "Which themes should the course cover that the description leaves out?",
+          sparringPlaceholder: "E.g.: How could I structure the first three sessions?",
+          sparringThinking: "Thinking",
+          sparringYou: "You",
+          sbChat: "Chat with the syllabus",
           seasonSpring: "Spring",
           seasonAutumn: "Autumn",
           termNone: "No semester",
@@ -1722,6 +1756,9 @@
         if (curPw) curPw.placeholder = t("currentPasswordPlaceholder");
         const newCourseInputEl = document.getElementById("newCourseInput");
         if (newCourseInputEl) newCourseInputEl.placeholder = t("newCourseInputPlaceholder");
+        const sparringInputEl = document.getElementById("sparringInput");
+        if (sparringInputEl) sparringInputEl.placeholder = t("sparringPlaceholder");
+        if (document.getElementById("sparringStarters")) renderSparringStarters();
         const newPw = document.getElementById("newPassword");
         if (newPw) newPw.placeholder = t("newPasswordPlaceholder");
         uiLangDaBtn.classList.toggle("active", uiLang === "da");
@@ -1754,6 +1791,7 @@
           ["sbCourseInfo", "sbCourseInfoShort"],
           ["sbDocuments", "documentsTitle"],
           ["sbBlocks", "blocksTitle"],
+          ["sbChat", "sbChat"],
           ["sbWorkshop", "sbExercises"],
           ["sbPublish", "sbPublishShort"],
           ["sbPreview", "sbPreviewShort"],
@@ -1781,6 +1819,8 @@
           ["newCourseCreateBtn", "newCourseCreate"],
           ["newCourseCancelBtn", "newCourseCancel"],
           ["tryItSub", "tryItSub"],
+          ["sparringTitle", "sparringTitle"],
+          ["sparringSub", "sparringSub"],
           ["tryItCaveat", "tryItCaveat"],
           ["llmSettingsSummary", "llmSettingsSummary"],
           ["llmSettingsSub", "llmSettingsSub"],
@@ -2169,8 +2209,8 @@
         sources: { title: () => t("panelSources"),     pick: () => [document.getElementById("sourcesPanelCard")] },
       };
       const STEP_OF_PANEL = {
-        courseInfo: 1, documents: 1, blocks: 1,
-        workshop: 2, chat: 2,
+        courseInfo: 1,
+        documents: 2, blocks: 2, workshop: 2, chat: 2,
         publish: 3,
       };
       const SCROLL_TARGET = {
@@ -2188,18 +2228,19 @@
 
       function stepCards(step) {
         if (step === 1) {
-          // Course information first: it is what a teacher expects to work on
-          // when they open a course. The try-it card follows the upload that
-          // produced it.
+          // The course step is information plus sparring: planning starts in
+          // conversation, before any material exists to design with.
+          return [cardOf("courseInfoTitle"), cardOf("sparringTitle")];
+        }
+        if (step === 2) {
           return [
-            cardOf("courseInfoTitle"),
+            document.getElementById("chatLockNotice"),
             document.querySelector(".split-two"),
             document.getElementById("tryItCard"),
             cardOf("blocksTitle"),
+            cardOf("chatTitle"),
+            cardOf("workshopTitle"),
           ];
-        }
-        if (step === 2) {
-          return [document.getElementById("chatLockNotice"), cardOf("chatTitle"), cardOf("workshopTitle")];
         }
         return [cardOf("instancesTitle")];
       }
@@ -2214,7 +2255,7 @@
           b.classList.toggle("active", STEP_OF_PANEL[b.dataset.panel] === step);
         });
         if (step === 3) refreshInstances();
-        if (step === 1) { refreshDocuments(); refreshBlocks(); }
+        if (step === 2) { refreshDocuments(); refreshBlocks(); }
         centre.scrollTop = 0;
         if (scrollToId) {
           const el = document.getElementById(scrollToId);
@@ -2733,6 +2774,77 @@
         }
       });
 
+      // ---- Sparring on the course information -----------------------------
+      let sparringHistory = [];
+
+      function renderSparringThread() {
+        const thread = document.getElementById("sparringThread");
+        thread.innerHTML = sparringHistory
+          .map((turn) => {
+            const who = turn.role === "user" ? t("sparringYou") : "AI";
+            return `<div class="small" style="margin-bottom:8px;"><strong>${escapeHtml(who)}:</strong> ${escapeHtml(turn.content)}</div>`;
+          })
+          .join("");
+        document.getElementById("sparringStarters").classList.toggle("hidden", sparringHistory.length > 0);
+        thread.scrollTop = thread.scrollHeight;
+      }
+
+      function renderSparringStarters() {
+        const starters = [t("sparringStarter1"), t("sparringStarter2"), t("sparringStarter3")];
+        document.getElementById("sparringStarters").innerHTML = starters
+          .map((q) => `<button type="button" class="try-chip" data-starter="${escapeHtml(q)}">${escapeHtml(q)}</button>`)
+          .join("");
+      }
+
+      async function sendSparring(message) {
+        const text = (message || "").trim();
+        if (!text) return;
+        const stateEl = document.getElementById("sparringState");
+        const sendBtn = document.getElementById("sparringSendBtn");
+        const priorHistory = sparringHistory.slice(-8);
+        sparringHistory.push({ role: "user", content: text });
+        renderSparringThread();
+        document.getElementById("sparringInput").value = "";
+        const busyTimer = startBusyButton(sendBtn, t("sparringThinking"));
+        try {
+          const data = await api("/course/sparring", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ message: text, history: priorHistory, ui_language: uiLang }),
+          });
+          sparringHistory.push({ role: "assistant", content: data.answer || "" });
+          stateEl.innerHTML = "";
+          renderSparringThread();
+        } catch (err) {
+          // Let the question survive the failure so it can be retried.
+          sparringHistory.pop();
+          renderSparringThread();
+          document.getElementById("sparringInput").value = text;
+          stateEl.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
+        } finally {
+          stopBusyButton(sendBtn, busyTimer);
+        }
+      }
+
+      document.getElementById("sparringSendBtn").addEventListener("click", () => {
+        sendSparring(document.getElementById("sparringInput").value);
+      });
+      document.getElementById("sparringInput").addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter" && !ev.shiftKey) {
+          ev.preventDefault();
+          sendSparring(ev.target.value);
+        }
+      });
+      document.getElementById("sparringResetBtn").addEventListener("click", () => {
+        sparringHistory = [];
+        document.getElementById("sparringState").innerHTML = "";
+        renderSparringThread();
+      });
+      document.getElementById("sparringStarters").addEventListener("click", (ev) => {
+        const chip = ev.target.closest("[data-starter]");
+        if (chip) sendSparring(chip.getAttribute("data-starter"));
+      });
+
       // ---- The payoff: three questions the syllabus can answer -------------
       function renderTryIt(documents) {
         const card = document.getElementById("tryItCard");
@@ -2795,6 +2907,7 @@
       async function openCourse(courseId) {
         try {
           await api(`/course/active/${courseId}`, { method: "PUT" });
+          resetSparring();
           await refreshActiveCourse();
           await refreshPrompt();
           await refreshModel();
@@ -3464,6 +3577,14 @@
       document.getElementById("courseDesc").addEventListener("input", scheduleLiveSystemPromptPreview);
       promptEditableEl.addEventListener("input", scheduleLiveSystemPromptPreview);
       let newWorkspaceType = "teaching";
+
+      function resetSparring() {
+        sparringHistory = [];
+        const stateEl = document.getElementById("sparringState");
+        if (stateEl) stateEl.innerHTML = "";
+        renderSparringStarters();
+        renderSparringThread();
+      }
 
       function startNewCourse(workspaceType) {
         newWorkspaceType = workspaceType === "supervision" ? "supervision" : "teaching";
