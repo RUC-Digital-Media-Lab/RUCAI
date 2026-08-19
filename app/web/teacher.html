@@ -462,11 +462,8 @@
         padding: 9px 11px; border-radius: 9px; border: 1px solid transparent;
         background: transparent; font-weight: 600; font-size: 13.5px; color: var(--ink);
       }
-      .sidebar-btn:hover { background: rgba(15, 139, 141, 0.08); }
-      .sidebar-btn.active {
-        background: linear-gradient(135deg, var(--accent), var(--accent-dark));
-        color: #fff;
-      }
+      .sidebar-btn:hover { background: rgba(24, 24, 20, 0.05); }
+      .sidebar-btn.active { background: rgba(24, 24, 20, 0.06); color: var(--ink); }
       .sidebar-foot { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--border); }
       .center-pane { overflow-y: auto; padding: 18px 20px 40px; min-width: 0; }
       /* A locked course is read-only: grey the text so it reads as settled
@@ -2191,16 +2188,15 @@
 
       function stepCards(step) {
         if (step === 1) {
-          const tryIt = document.getElementById("tryItCard");
-          const upload = document.querySelector(".split-two");
-          const info = cardOf("courseInfoTitle");
-          const blocks = cardOf("blocksTitle");
-          // An empty course leads with the drop zone: uploading one PDF is the
-          // shortest path to seeing the platform do something. Course details
-          // matter, but they are easier to write once you have seen an answer.
-          return courseHasDocuments
-            ? [info, tryIt, upload, blocks]
-            : [upload, tryIt, info, blocks];
+          // Course information first: it is what a teacher expects to work on
+          // when they open a course. The try-it card follows the upload that
+          // produced it.
+          return [
+            cardOf("courseInfoTitle"),
+            document.querySelector(".split-two"),
+            document.getElementById("tryItCard"),
+            cardOf("blocksTitle"),
+          ];
         }
         if (step === 2) {
           return [document.getElementById("chatLockNotice"), cardOf("chatTitle"), cardOf("workshopTitle")];
@@ -2738,8 +2734,6 @@
       });
 
       // ---- The payoff: three questions the syllabus can answer -------------
-      let courseHasDocuments = false;
-
       function renderTryIt(documents) {
         const card = document.getElementById("tryItCard");
         const withQuestions = (documents || []).find(
@@ -3166,7 +3160,6 @@
         try {
           const data = await api("/documents");
           const items = data.documents || [];
-          courseHasDocuments = items.length > 0;
           renderExerciseDocChoices(items);
           renderTryIt(items);
           docsState.innerHTML = `<span class="ok">${items.length} dokument(er)</span>`;
