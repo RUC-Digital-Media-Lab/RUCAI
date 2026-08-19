@@ -21,6 +21,10 @@ OLLAMA_RECOMMENDED_MODELS: list[dict[str, str]] = [
         "id": "gemma4:12b",
         "label": "Gemma 4 12B",
     },
+    {
+        "id": "qwen2.5:14b",
+        "label": "Qwen 2.5 14B",
+    },
 ]
 
 OPENROUTER_RECOMMENDED_MODELS: list[dict[str, str]] = [

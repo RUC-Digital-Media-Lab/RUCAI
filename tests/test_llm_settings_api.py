@@ -484,4 +484,6 @@ def test_menu_survives_an_unreachable_ollama(monkeypatch):
     """With no way to ask what is installed, offer the curated list anyway."""
     monkeypatch.setattr(main, "list_installed_ollama_models", lambda s: [])
     monkeypatch.setattr(main, "_runtime_model_options", lambda s: [])
-    assert main._chat_model_choices(_settings()) == ["gemma4:12b"]
+    assert main._chat_model_choices(_settings()) == [
+        m["id"] for m in llm.OLLAMA_RECOMMENDED_MODELS
+    ]
