@@ -328,3 +328,63 @@ def test_draft_test_rejects_non_ascii_key_with_400(client: TestClient, auth_head
     )
     assert resp.status_code == 400
     assert "ugyldige tegn" in resp.json()["detail"]
+
+
+def test_truncated_reasoning_answer_explains_itself(monkeypatch):
+    """A cap eaten by reasoning returns content=None; the error must say why."""
+
+    class FakeResponse:
+        status_code = 200
+
+        def json(self):
+            return {"choices": [{"message": {"content": None}, "finish_reason": "length"}]}
+
+    class FakeClient:
+        def __init__(self, *a, **k):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def post(self, *a, **k):
+            return FakeResponse()
+
+    monkeypatch.setattr(llm.httpx, "Client", FakeClient)
+    with pytest.raises(llm.LlmError) as exc:
+        llm._generate_openrouter("Hi", "deepseek/deepseek-v4-flash-0731", REAL_KEY, max_tokens=400)
+    message = str(exc.value)
+    assert "svarlængde" in message
+    assert "deepseek/deepseek-v4-flash-0731" in message
+
+
+def test_max_tokens_is_only_sent_when_asked_for(monkeypatch):
+    captured = {}
+
+    class FakeResponse:
+        status_code = 200
+
+        def json(self):
+            return {"choices": [{"message": {"content": "ok"}}]}
+
+    class FakeClient:
+        def __init__(self, *a, **k):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def post(self, url, json=None, headers=None):
+            captured.update(json or {})
+            return FakeResponse()
+
+    monkeypatch.setattr(llm.httpx, "Client", FakeClient)
+    llm._generate_openrouter("Hi", "m", REAL_KEY)
+    assert "max_tokens" not in captured
+    llm._generate_openrouter("Hi", "m", REAL_KEY, max_tokens=1234)
+    assert captured["max_tokens"] == 1234

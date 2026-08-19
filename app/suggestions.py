@@ -19,9 +19,8 @@ from .llm import generate_answer
 logger = logging.getLogger("rucai.suggestions")
 
 MAX_QUESTIONS = 3
-# Local models are slow enough that prompt size is felt directly by the
-# teacher waiting for the card to appear; three shorter excerpts are plenty
-# to ground three questions.
+# Three shorter excerpts are enough to ground three questions, and keep the
+# prompt small enough that the card appears while the teacher is still there.
 MAX_EXCERPT_CHARS = 700
 MAX_QUESTION_CHARS = 160
 

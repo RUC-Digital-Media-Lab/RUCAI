@@ -22,8 +22,9 @@ def test_sparring_answers_from_course_info_alone(client: TestClient, auth_header
     monkeypatch.setattr(main, "get_course_prompt", lambda conn, cid: "Nordisk fokus.")
     seen = {}
 
-    def fake_generate(prompt, settings):
+    def fake_generate(prompt, settings, max_tokens=None):
         seen["prompt"] = prompt
+        seen["max_tokens"] = max_tokens
         return "Overvej forholdet mellem platforme og redaktionelle medier."
 
     monkeypatch.setattr(main, "generate_answer", fake_generate)
@@ -38,13 +39,17 @@ def test_sparring_answers_from_course_info_alone(client: TestClient, auth_header
     assert "Politisk kommunikation" in seen["prompt"]
     assert "Hybride mediesystemer." in seen["prompt"]
     assert "Nordisk fokus." in seen["prompt"]
+    # No token cap: reasoning models spend it on thinking and return a
+    # truncated answer. Length is asked for in the prompt instead.
+    assert seen["max_tokens"] is None
+    assert "150 ord" in seen["prompt"]
 
 
 def test_sparring_history_is_included(client: TestClient, auth_headers, monkeypatch):
     _fake_course(monkeypatch)
     monkeypatch.setattr(main, "get_course_prompt", lambda conn, cid: "")
     seen = {}
-    monkeypatch.setattr(main, "generate_answer", lambda p, s: seen.update(prompt=p) or "ok")
+    monkeypatch.setattr(main, "generate_answer", lambda p, s, max_tokens=None: seen.update(prompt=p) or "ok")
     resp = client.post(
         "/course/sparring",
         json={
@@ -69,7 +74,7 @@ def test_sparring_survives_missing_course_knowledge(client: TestClient, auth_hea
         raise RuntimeError("db down")
 
     monkeypatch.setattr(main, "get_course_prompt", boom)
-    monkeypatch.setattr(main, "generate_answer", lambda p, s: "ok")
+    monkeypatch.setattr(main, "generate_answer", lambda p, s, max_tokens=None: "ok")
     resp = client.post("/course/sparring", json={"message": "Hej"}, headers=auth_headers)
     assert resp.status_code == 200
 

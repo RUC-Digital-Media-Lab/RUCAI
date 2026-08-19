@@ -126,7 +126,9 @@ def resolve_llm_config(settings: Settings) -> LlmConfig:
     return LlmConfig(provider="openrouter", model=model, api_key=api_key)
 
 
-def _generate_ollama(prompt: str, settings: Settings, model: str) -> str:
+def _generate_ollama(
+    prompt: str, settings: Settings, model: str, max_tokens: Optional[int] = None
+) -> str:
     url = f"{settings.ollama_base_url}/api/generate"
     keep_alive = os.getenv("CHAT_KEEP_ALIVE", "60s").strip() or "60s"
     payload: Dict[str, object] = {
@@ -138,6 +140,9 @@ def _generate_ollama(prompt: str, settings: Settings, model: str) -> str:
             "num_ctx": _chat_num_ctx(),
         },
     }
+    if max_tokens:
+        # A ceiling, not the target -- the prompt asks for brevity first.
+        payload["options"]["num_predict"] = max_tokens  # type: ignore[index]
     with httpx.Client(timeout=_chat_timeout_seconds()) as client:
         resp = client.post(url, json=payload)
         if resp.status_code == 404:
@@ -174,13 +179,17 @@ def _openrouter_headers(api_key: str) -> Dict[str, str]:
     return headers
 
 
-def _generate_openrouter(prompt: str, model: str, api_key: str) -> str:
+def _generate_openrouter(
+    prompt: str, model: str, api_key: str, max_tokens: Optional[int] = None
+) -> str:
     api_key = sanitize_api_key(api_key)
     payload: Dict[str, object] = {
         "model": model,
         "messages": [{"role": "user", "content": prompt}],
         "stream": False,
     }
+    if max_tokens:
+        payload["max_tokens"] = max_tokens
     with httpx.Client(timeout=_chat_timeout_seconds()) as client:
         resp = client.post(
             f"{OPENROUTER_BASE_URL}/chat/completions",
@@ -208,19 +217,33 @@ def _generate_openrouter(prompt: str, model: str, api_key: str) -> str:
         raise LlmError("OpenRouter returned no choices.")
     content = (choices[0].get("message") or {}).get("content")
     if not isinstance(content, str) or not content.strip():
+        # Reasoning models spend the completion budget on thinking before they
+        # write anything, so a token cap can consume the whole answer and
+        # return nothing at all. Say that, rather than "empty message".
+        if choices[0].get("finish_reason") == "length":
+            raise LlmError(
+                f"Modellen '{model}' nåede sin grænse for svarlængde, før den skrev et svar. "
+                "Ræsonnerende modeller bruger budgettet på at tænke først — hæv eller fjern grænsen."
+            )
         raise LlmError("OpenRouter returned an empty message.")
     return content.strip()
 
 
-def generate_with_config(prompt: str, settings: Settings, config: LlmConfig) -> str:
+def generate_with_config(
+    prompt: str, settings: Settings, config: LlmConfig, max_tokens: Optional[int] = None
+) -> str:
     if config.provider == "openrouter":
         if not config.api_key:
             raise LlmError("Missing OpenRouter API key.")
-        return _generate_openrouter(prompt, config.model, config.api_key)
-    return _generate_ollama(prompt, settings, config.model)
+        return _generate_openrouter(prompt, config.model, config.api_key, max_tokens)
+    return _generate_ollama(prompt, settings, config.model, max_tokens)
 
 
-def generate_answer(prompt: str, settings: Settings) -> str:
-    """Single entry point used by chat, exercises, and course import."""
+def generate_answer(prompt: str, settings: Settings, max_tokens: Optional[int] = None) -> str:
+    """Single entry point used by chat, exercises, and course import.
+
+    max_tokens caps the answer where a long one would cost more in waiting
+    than it adds in substance; omitted everywhere else.
+    """
     config = resolve_llm_config(settings)
-    return generate_with_config(prompt, settings, config)
+    return generate_with_config(prompt, settings, config, max_tokens)

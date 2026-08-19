@@ -2075,6 +2075,10 @@ def course_sparring(req: SparringRequest, username: str = Depends(require_auth))
         language=req.ui_language,
     )
     try:
+        # Length is controlled by the prompt, not by a token cap: reasoning
+        # models spend the cap on thinking and return a truncated answer or
+        # none at all. Measured against deepseek-v4-flash, a 400-token cap
+        # produced 452 reasoning tokens and an answer cut mid-word.
         answer = generate_answer(prompt, settings)
     except httpx.HTTPError as exc:
         raise _llm_http_error(exc, req.ui_language) from exc
