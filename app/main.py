@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import time
 
@@ -47,6 +48,11 @@ from .config import ensure_data_dirs, load_settings
 from .course_import import CourseImportError, import_course_from_url
 from .exercises import EXERCISE_TYPES, generate_exercise
 from .db import (
+    add_sparring_messages,
+    create_sparring_conversation,
+    delete_sparring_conversation,
+    get_sparring_conversation,
+    list_sparring_conversations,
     course_belongs_to_owner,
     copy_course_chunks_to_instance,
     create_bot_instance,
@@ -130,6 +136,8 @@ from .prompts import (
     to_student_editable_instructions,
 )
 from .search import list_instance_representative_chunks, search_chunks, search_instance_chunks
+
+logger = logging.getLogger("rucai.api")
 
 app = FastAPI(title="RUCAI")
 LOGO_DIR = Path(__file__).resolve().parent.parent / "logo"
@@ -259,6 +267,7 @@ class SparringRequest(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
     history: list[SparringTurn] = Field(default_factory=list, max_length=16)
     ui_language: Literal["da", "en"] = "da"
+    conversation_id: Optional[int] = None
 
 
 class PromptRequest(BaseModel):
@@ -2132,7 +2141,64 @@ def course_sparring(req: SparringRequest, username: str = Depends(require_auth))
         answer = generate_answer(prompt, settings)
     except httpx.HTTPError as exc:
         raise _llm_http_error(exc, req.ui_language) from exc
-    return {"answer": answer, "course_id": int(course["id"])}
+
+    course_id = int(course["id"])
+    conversation_id = req.conversation_id
+    try:
+        with get_connection(settings) as conn:
+            if conversation_id is None:
+                conversation_id = create_sparring_conversation(conn, course_id, req.message)
+            elif get_sparring_conversation(conn, course_id, conversation_id) is None:
+                # Someone else's conversation, or a deleted one: start a fresh
+                # thread rather than writing into it or losing the answer.
+                conversation_id = create_sparring_conversation(conn, course_id, req.message)
+            add_sparring_messages(
+                conn,
+                conversation_id,
+                [("user", req.message), ("assistant", answer)],
+            )
+            conn.commit()
+    except Exception:
+        logger.warning("Could not save sparring conversation", exc_info=True)
+        conversation_id = None
+
+    return {"answer": answer, "course_id": course_id, "conversation_id": conversation_id}
+
+
+@app.get("/course/sparring/conversations")
+def read_sparring_conversations(username: str = Depends(require_auth)) -> dict[str, object]:
+    settings = load_settings()
+    course = _active_course_for_request(username)
+    with get_connection(settings) as conn:
+        items = list_sparring_conversations(conn, int(course["id"]))
+    return {"conversations": items}
+
+
+@app.get("/course/sparring/conversations/{conversation_id}")
+def read_sparring_conversation(
+    conversation_id: int, username: str = Depends(require_auth)
+) -> dict[str, object]:
+    settings = load_settings()
+    course = _active_course_for_request(username)
+    with get_connection(settings) as conn:
+        messages = get_sparring_conversation(conn, int(course["id"]), conversation_id)
+    if messages is None:
+        raise HTTPException(status_code=404, detail="Samtalen blev ikke fundet.")
+    return {"conversation_id": conversation_id, "messages": messages}
+
+
+@app.delete("/course/sparring/conversations/{conversation_id}")
+def remove_sparring_conversation(
+    conversation_id: int, username: str = Depends(require_auth)
+) -> dict[str, object]:
+    settings = load_settings()
+    course = _active_course_for_request(username)
+    with get_connection(settings) as conn:
+        deleted = delete_sparring_conversation(conn, int(course["id"]), conversation_id)
+        conn.commit()
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Samtalen blev ikke fundet.")
+    return {"deleted": conversation_id}
 
 
 @app.post("/chat")

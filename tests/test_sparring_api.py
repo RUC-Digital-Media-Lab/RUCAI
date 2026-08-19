@@ -86,3 +86,63 @@ def test_sparring_rejects_oversized_history(client: TestClient, auth_headers, mo
         "/course/sparring", json={"message": "Hej", "history": history}, headers=auth_headers
     )
     assert resp.status_code == 422
+
+
+def test_sparring_saves_the_exchange_and_returns_its_conversation(client, auth_headers, monkeypatch):
+    _fake_course(monkeypatch)
+    monkeypatch.setattr(main, "get_course_prompt", lambda conn, cid: "")
+    monkeypatch.setattr(main, "generate_answer", lambda p, s: "Overvej afgrænsningen.")
+    monkeypatch.setattr(main, "create_sparring_conversation", lambda conn, cid, title: 77)
+    saved = {}
+    monkeypatch.setattr(
+        main, "add_sparring_messages", lambda conn, cid, turns: saved.update(cid=cid, turns=turns)
+    )
+
+    resp = client.post("/course/sparring", json={"message": "Hvad mangler?"}, headers=auth_headers)
+    assert resp.status_code == 200
+    assert resp.json()["conversation_id"] == 77
+    assert saved["turns"] == [("user", "Hvad mangler?"), ("assistant", "Overvej afgrænsningen.")]
+
+
+def test_sparring_answer_survives_a_failed_save(client, auth_headers, monkeypatch):
+    """Losing the transcript is bad; losing the answer the teacher waited for
+    is worse."""
+    _fake_course(monkeypatch)
+    monkeypatch.setattr(main, "get_course_prompt", lambda conn, cid: "")
+    monkeypatch.setattr(main, "generate_answer", lambda p, s: "Et svar")
+
+    def boom(*a, **k):
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(main, "create_sparring_conversation", boom)
+    resp = client.post("/course/sparring", json={"message": "Hej"}, headers=auth_headers)
+    assert resp.status_code == 200
+    assert resp.json()["answer"] == "Et svar"
+    assert resp.json()["conversation_id"] is None
+
+
+def test_writing_into_another_courses_conversation_starts_a_new_one(client, auth_headers, monkeypatch):
+    _fake_course(monkeypatch)
+    monkeypatch.setattr(main, "get_course_prompt", lambda conn, cid: "")
+    monkeypatch.setattr(main, "generate_answer", lambda p, s: "svar")
+    monkeypatch.setattr(main, "get_sparring_conversation", lambda conn, cid, conv: None)
+    monkeypatch.setattr(main, "create_sparring_conversation", lambda conn, cid, title: 99)
+    monkeypatch.setattr(main, "add_sparring_messages", lambda *a, **k: None)
+
+    resp = client.post(
+        "/course/sparring", json={"message": "Hej", "conversation_id": 5}, headers=auth_headers
+    )
+    assert resp.status_code == 200
+    assert resp.json()["conversation_id"] == 99
+
+
+def test_reading_a_conversation_from_another_course_is_404(client, auth_headers, monkeypatch):
+    _fake_course(monkeypatch)
+    monkeypatch.setattr(main, "get_sparring_conversation", lambda conn, cid, conv: None)
+    assert client.get("/course/sparring/conversations/5", headers=auth_headers).status_code == 404
+
+
+def test_conversation_endpoints_require_auth(client):
+    assert client.get("/course/sparring/conversations").status_code == 401
+    assert client.get("/course/sparring/conversations/1").status_code == 401
+    assert client.delete("/course/sparring/conversations/1").status_code == 401

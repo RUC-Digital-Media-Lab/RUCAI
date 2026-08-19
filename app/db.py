@@ -254,6 +254,35 @@ def ensure_schema(settings: Settings) -> None:
             )
             cur.execute(
                 """
+                CREATE TABLE IF NOT EXISTS sparring_conversations (
+                    id BIGSERIAL PRIMARY KEY,
+                    course_id BIGINT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+                    title TEXT NOT NULL DEFAULT '',
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                );
+                """
+            )
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS sparring_messages (
+                    id BIGSERIAL PRIMARY KEY,
+                    conversation_id BIGINT NOT NULL
+                        REFERENCES sparring_conversations(id) ON DELETE CASCADE,
+                    role TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                );
+                """
+            )
+            cur.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_sparring_messages_conversation
+                ON sparring_messages(conversation_id);
+                """
+            )
+            cur.execute(
+                """
                 CREATE TABLE IF NOT EXISTS exercises (
                     id BIGSERIAL PRIMARY KEY,
                     course_id BIGINT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
@@ -1146,6 +1175,95 @@ def get_ingest_job(conn: psycopg.Connection, job_id: int) -> Optional[dict[str, 
         "document_language": row[10],
         "chunk_count": row[11],
     }
+
+
+SPARRING_TITLE_CHARS = 60
+
+
+def create_sparring_conversation(conn: psycopg.Connection, course_id: int, title: str) -> int:
+    with conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO sparring_conversations (course_id, title) VALUES (%s, %s) RETURNING id;",
+            (course_id, (title or "").strip()[:SPARRING_TITLE_CHARS]),
+        )
+        return int(cur.fetchone()[0])
+
+
+def add_sparring_messages(
+    conn: psycopg.Connection,
+    conversation_id: int,
+    turns: list[tuple[str, str]],
+) -> None:
+    with conn.cursor() as cur:
+        for role, content in turns:
+            cur.execute(
+                "INSERT INTO sparring_messages (conversation_id, role, content) VALUES (%s, %s, %s);",
+                (conversation_id, role, content),
+            )
+        cur.execute(
+            "UPDATE sparring_conversations SET updated_at = NOW() WHERE id = %s;",
+            (conversation_id,),
+        )
+
+
+def list_sparring_conversations(conn: psycopg.Connection, course_id: int) -> list[dict[str, Any]]:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT c.id, c.title, c.updated_at, COUNT(m.id)
+            FROM sparring_conversations c
+            LEFT JOIN sparring_messages m ON m.conversation_id = c.id
+            WHERE c.course_id = %s
+            GROUP BY c.id
+            ORDER BY c.updated_at DESC;
+            """,
+            (course_id,),
+        )
+        rows = cur.fetchall()
+    return [
+        {
+            "id": r[0],
+            "title": r[1],
+            "updated_at": r[2].isoformat() if isinstance(r[2], datetime) else r[2],
+            "message_count": r[3],
+        }
+        for r in rows
+    ]
+
+
+def get_sparring_conversation(
+    conn: psycopg.Connection,
+    course_id: int,
+    conversation_id: int,
+) -> Optional[list[dict[str, str]]]:
+    """None when the conversation is not this course's -- the course scope is
+    the authorisation check, so it belongs in the query."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT 1 FROM sparring_conversations WHERE id = %s AND course_id = %s;",
+            (conversation_id, course_id),
+        )
+        if cur.fetchone() is None:
+            return None
+        cur.execute(
+            """
+            SELECT role, content FROM sparring_messages
+            WHERE conversation_id = %s ORDER BY id;
+            """,
+            (conversation_id,),
+        )
+        return [{"role": r[0], "content": r[1]} for r in cur.fetchall()]
+
+
+def delete_sparring_conversation(
+    conn: psycopg.Connection, course_id: int, conversation_id: int
+) -> bool:
+    with conn.cursor() as cur:
+        cur.execute(
+            "DELETE FROM sparring_conversations WHERE id = %s AND course_id = %s;",
+            (conversation_id, course_id),
+        )
+        return cur.rowcount > 0
 
 
 def insert_chat_message(conn: psycopg.Connection, course_id: int, role: str, content: str) -> None:

@@ -467,6 +467,31 @@
       .sidebar-foot { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--border); }
       .autosave-state { min-height: 20px; margin-top: 6px; color: var(--muted); }
       .md-heading { margin: 12px 0 4px; font-size: 14px; }
+      .sparring-layout { display: grid; grid-template-columns: 1fr 220px; gap: 16px; margin-top: 10px; }
+      .sparring-main { min-width: 0; }
+      /* The thread is the thing being read, so it does not use .small. */
+      #sparringThread { font-size: 15px; line-height: 1.55; max-height: 460px; }
+      #sparringThread .turn { margin-bottom: 14px; }
+      #sparringThread .turn-who { color: var(--muted); font-size: 12.5px; text-transform: uppercase; letter-spacing: 0.04em; }
+      .sparring-side { border-left: 1px solid var(--border); padding-left: 14px; min-width: 0; }
+      .sparring-new {
+        width: 100%; text-align: left; font-size: 13px; padding: 8px 10px; margin-bottom: 8px;
+      }
+      .sparring-list { display: flex; flex-direction: column; gap: 2px; max-height: 420px; overflow: auto; }
+      .sparring-item { display: flex; align-items: center; gap: 4px; }
+      .sparring-item button.open {
+        flex: 1; text-align: left; font-size: 13px; padding: 7px 9px; border-color: transparent;
+        background: transparent; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      }
+      .sparring-item button.open:hover { background: rgba(24, 24, 20, 0.05); }
+      .sparring-item button.open.active { background: rgba(24, 24, 20, 0.08); }
+      .sparring-item button.remove {
+        border-color: transparent; background: transparent; color: var(--muted);
+        padding: 6px 8px; font-size: 13px; opacity: 0;
+      }
+      .sparring-item:hover button.remove { opacity: 1; }
+      .sparring-item button.remove:hover { color: var(--danger); }
+      @media (max-width: 900px) { .sparring-layout { grid-template-columns: 1fr; } .sparring-side { border-left: none; padding-left: 0; } }
       #sparringThread ul { margin: 4px 0; padding-left: 20px; }
       #sparringThread p { margin: 4px 0; }
       #sparringCard { margin-top: 26px; }
@@ -732,15 +757,22 @@
       <section class="card" id="sparringCard">
         <h3 id="sparringTitle">Spar med AI'en om kurset</h3>
         <div class="small" id="sparringSub">Inden du går videre til forberedelse af øvelser og konkrete undervisningsblokke, så kan du vende idéer, vinkler og opbygning med udgangspunkt i kursusbeskrivelsen her.</div>
-        <div id="sparringStarters" class="try-chips" style="margin-top:10px;"></div>
-        <div id="sparringThread" class="history" style="margin-top:6px;"></div>
-        <div id="sparringState" class="small"></div>
-        <div class="chat-compose">
-          <textarea id="sparringInput" placeholder="Fx: Hvilke temaer bør kurset dække, som beskrivelsen ikke nævner?"></textarea>
-          <div class="chat-actions">
-            <button id="sparringSendBtn" class="primary">Spørg</button>
-            <button id="sparringResetBtn" class="warn">Ny samtale</button>
+        <div class="sparring-layout">
+          <div class="sparring-main">
+            <div id="sparringStarters" class="try-chips" style="margin-top:10px;"></div>
+            <div id="sparringThread" class="history"></div>
+            <div id="sparringState" class="small"></div>
+            <div class="chat-compose">
+              <textarea id="sparringInput" placeholder="Fx: Hvilke temaer bør kurset dække, som beskrivelsen ikke nævner?"></textarea>
+              <div class="chat-actions">
+                <button id="sparringSendBtn" class="primary">Spørg</button>
+              </div>
+            </div>
           </div>
+          <aside class="sparring-side">
+            <button id="sparringNewBtn" class="sparring-new">＋ Ny samtale</button>
+            <div id="sparringList" class="sparring-list"></div>
+          </aside>
         </div>
       </section>
 
@@ -1232,6 +1264,9 @@
           autosaveSaved: "Kursusinformation er gemt.",
           autosaveUnsaved: "Ikke gemt endnu…",
           autosaveNeedsTitle: "Giv kurset en titel, så gemmes det automatisk.",
+          sparringNewBtn: "＋ Ny samtale",
+          sparringNoHistory: "Ingen tidligere samtaler.",
+          sparringUntitled: "Uden titel",
           seasonSpring: "Forår",
           seasonAutumn: "Efterår",
           termNone: "Uden semester",
@@ -1530,6 +1565,9 @@
           autosaveSaved: "Course information saved.",
           autosaveUnsaved: "Not saved yet…",
           autosaveNeedsTitle: "Give the course a title and it saves itself.",
+          sparringNewBtn: "＋ New conversation",
+          sparringNoHistory: "No earlier conversations.",
+          sparringUntitled: "Untitled",
           seasonSpring: "Spring",
           seasonAutumn: "Autumn",
           termNone: "No semester",
@@ -1833,6 +1871,7 @@
           ["tryItSub", "tryItSub"],
           ["sparringTitle", "sparringTitle"],
           ["sparringSub", "sparringSub"],
+          ["sparringNewBtn", "sparringNewBtn"],
           ["tryItCaveat", "tryItCaveat"],
           ["llmSettingsSummary", "llmSettingsSummary"],
           ["llmSettingsSub", "llmSettingsSub"],
@@ -2780,6 +2819,7 @@
 
       // ---- Sparring on the course information -----------------------------
       let sparringHistory = [];
+      let sparringConversationId = null;
 
       function renderSparringThread() {
         const thread = document.getElementById("sparringThread");
@@ -2788,9 +2828,9 @@
             const who = turn.role === "user" ? t("sparringYou") : "AI";
             // Models answer in markdown; rendering it raw shows the asterisks.
             const body = turn.role === "user"
-              ? escapeHtml(turn.content)
+              ? `<p>${escapeHtml(turn.content)}</p>`
               : markdownToHtml(turn.content);
-            return `<div class="small" style="margin-bottom:10px;"><strong>${escapeHtml(who)}:</strong> ${body}</div>`;
+            return `<div class="turn"><div class="turn-who">${escapeHtml(who)}</div>${body}</div>`;
           })
           .join("");
         document.getElementById("sparringStarters").classList.toggle("hidden", sparringHistory.length > 0);
@@ -2802,6 +2842,62 @@
         document.getElementById("sparringStarters").innerHTML = starters
           .map((q) => `<button type="button" class="try-chip" data-starter="${escapeHtml(q)}">${escapeHtml(q)}</button>`)
           .join("");
+      }
+
+      async function refreshSparringList() {
+        const list = document.getElementById("sparringList");
+        if (!list || !activeCourseId) return;
+        try {
+          const data = await api("/course/sparring/conversations");
+          const items = data.conversations || [];
+          if (!items.length) {
+            list.innerHTML = `<div class="small" style="padding:6px 2px;">${escapeHtml(t("sparringNoHistory"))}</div>`;
+            return;
+          }
+          list.innerHTML = items
+            .map((c) => {
+              const title = (c.title || "").trim() || t("sparringUntitled");
+              const active = String(c.id) === String(sparringConversationId) ? " active" : "";
+              return `<div class="sparring-item">`
+                + `<button type="button" class="open${active}" data-open="${c.id}" title="${escapeHtml(title)}">${escapeHtml(title)}</button>`
+                + `<button type="button" class="remove" data-remove="${c.id}" title="${escapeHtml(t("deleteBtn"))}" aria-label="${escapeHtml(t("deleteBtn"))}">×</button>`
+                + `</div>`;
+            })
+            .join("");
+        } catch (err) {
+          list.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
+        }
+      }
+
+      async function openSparringConversation(conversationId) {
+        try {
+          const data = await api(`/course/sparring/conversations/${conversationId}`);
+          sparringConversationId = Number(conversationId);
+          sparringHistory = (data.messages || []).map((m) => ({ role: m.role, content: m.content }));
+          document.getElementById("sparringState").innerHTML = "";
+          renderSparringThread();
+          await refreshSparringList();
+        } catch (err) {
+          document.getElementById("sparringState").innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
+        }
+      }
+
+      async function deleteSparringConversation(conversationId) {
+        const wasOpen = String(conversationId) === String(sparringConversationId);
+        try {
+          await api(`/course/sparring/conversations/${conversationId}`, { method: "DELETE" });
+          if (wasOpen) startNewSparring();
+          await refreshSparringList();
+        } catch (err) {
+          document.getElementById("sparringState").innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
+        }
+      }
+
+      function startNewSparring() {
+        sparringConversationId = null;
+        sparringHistory = [];
+        document.getElementById("sparringState").innerHTML = "";
+        renderSparringThread();
       }
 
       async function sendSparring(message) {
@@ -2818,11 +2914,18 @@
           const data = await api("/course/sparring", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ message: text, history: priorHistory, ui_language: uiLang }),
+            body: JSON.stringify({
+              message: text,
+              history: priorHistory,
+              ui_language: uiLang,
+              conversation_id: sparringConversationId,
+            }),
           });
           sparringHistory.push({ role: "assistant", content: data.answer || "" });
+          if (data.conversation_id) sparringConversationId = Number(data.conversation_id);
           stateEl.innerHTML = "";
           renderSparringThread();
+          await refreshSparringList();
         } catch (err) {
           // Let the question survive the failure so it can be retried.
           sparringHistory.pop();
@@ -2843,10 +2946,12 @@
           sendSparring(ev.target.value);
         }
       });
-      document.getElementById("sparringResetBtn").addEventListener("click", () => {
-        sparringHistory = [];
-        document.getElementById("sparringState").innerHTML = "";
-        renderSparringThread();
+      document.getElementById("sparringNewBtn").addEventListener("click", startNewSparring);
+      document.getElementById("sparringList").addEventListener("click", async (ev) => {
+        const open = ev.target.closest("[data-open]");
+        if (open) return openSparringConversation(open.getAttribute("data-open"));
+        const remove = ev.target.closest("[data-remove]");
+        if (remove) await deleteSparringConversation(remove.getAttribute("data-remove"));
       });
       document.getElementById("sparringStarters").addEventListener("click", (ev) => {
         const chip = ev.target.closest("[data-starter]");
@@ -3676,11 +3781,13 @@
       let newWorkspaceType = "teaching";
 
       function resetSparring() {
+        sparringConversationId = null;
         sparringHistory = [];
         const stateEl = document.getElementById("sparringState");
         if (stateEl) stateEl.innerHTML = "";
         renderSparringStarters();
         renderSparringThread();
+        refreshSparringList();
       }
 
       function startNewCourse(workspaceType) {
