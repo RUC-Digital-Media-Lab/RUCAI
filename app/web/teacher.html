@@ -1275,7 +1275,7 @@
           sparringStarter2: "Foreslå en rød tråd gennem kurset ud fra beskrivelsen.",
           sparringStarter3: "Hvilke temaer bør kurset dække, som beskrivelsen ikke nævner?",
           sparringPlaceholder: "Fx: Hvordan kunne jeg bygge de første tre kursusgange op?",
-          sparringThinking: "Tænker",
+          sparringThinking: "Arbejder",
           sparringYou: "Dig",
           sbChat: "Chat med pensum",
           sbModelLabel: "AI-model",
@@ -1502,7 +1502,7 @@
           choosePreviewInstance: "Vælg chatvindue...",
           previewLoaded: "Forhåndsvisning indlæst. Det du ser nedenfor, er de studerendes visning.",
           working: "Arbejder",
-          thinking: "Tænker",
+          thinking: "Arbejder",
           writeQuestionError: "Skriv et spørgsmål.",
           writeCoursePrompt: "Vælg eller opret et kursus for at redigere course prompt.",
           noMessages: "Ingen beskeder endnu.",
@@ -1578,7 +1578,7 @@
           sparringStarter2: "Suggest a through-line for the course based on the description.",
           sparringStarter3: "Which themes should the course cover that the description leaves out?",
           sparringPlaceholder: "E.g.: How could I structure the first three sessions?",
-          sparringThinking: "Thinking",
+          sparringThinking: "Working",
           sparringYou: "You",
           sbChat: "Chat with the syllabus",
           sbModelLabel: "AI model",
@@ -1805,7 +1805,7 @@
           choosePreviewInstance: "Choose chat window...",
           previewLoaded: "Preview loaded. What you see below is the student view.",
           working: "Working",
-          thinking: "Thinking",
+          thinking: "Working",
           writeQuestionError: "Enter a question.",
           writeCoursePrompt: "Select or create a course to edit the course prompt.",
           noMessages: "No messages yet.",
@@ -4081,7 +4081,7 @@
 
       document.getElementById("uploadBtn").addEventListener("click", async () => {
         const uploadBtn = document.getElementById("uploadBtn");
-        const busyTimer = startBusyButton(uploadBtn, "Arbejder");
+        const busyTimer = startBusyButton(uploadBtn, t("working"));
         try {
           const fileInput = document.getElementById("docFile");
           if (!fileInput.files || !fileInput.files[0]) {
