@@ -1136,6 +1136,14 @@
       </div>
     </aside>
 
+    <!-- A direct child of <body>, and before the script that binds it: inside
+         the conversation list a positioned menu is clipped by the scrolling,
+         and inside #viewLanding it is display:none whenever a course is open. -->
+    <div id="sparringMenu" class="sparring-menu hidden" role="menu">
+      <button type="button" role="menuitem" data-menu-action="rename" id="sparringMenuRename">Omdøb</button>
+      <button type="button" role="menuitem" class="danger" data-menu-action="delete" id="sparringMenuDelete">Slet</button>
+    </div>
+
     <script>
       let token = localStorage.getItem("rucai_token") || "";
       const browserLang = (navigator.language || "da").toLowerCase().startsWith("da") ? "da" : "en";
@@ -4588,13 +4596,5 @@
         }
       })();
     </script>
-    <!-- Deliberately a direct child of <body>: inside the conversation list a
-         positioned menu is clipped by its scrolling, and inside #viewLanding it
-         is display:none the moment a course is open. -->
-    <div id="sparringMenu" class="sparring-menu hidden" role="menu">
-      <button type="button" role="menuitem" data-menu-action="rename" id="sparringMenuRename">Omdøb</button>
-      <button type="button" role="menuitem" class="danger" data-menu-action="delete" id="sparringMenuDelete">Slet</button>
-    </div>
-
   </body>
 </html>
