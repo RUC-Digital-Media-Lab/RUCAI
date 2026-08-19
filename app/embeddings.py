@@ -1,3 +1,4 @@
+import logging
 import os
 from typing import List
 
@@ -6,7 +7,49 @@ import httpx
 from .config import Settings
 
 
+logger = logging.getLogger("rucai.embeddings")
+
+# bge-m3 accepts 8192 tokens, but dense academic prose -- citations, DOIs,
+# hyphenation -- tokenises far above the usual ratio, so an 800-word chunk can
+# still overflow. Measured identically against two hosts: the ceiling sits near
+# 6100 characters for that kind of text.
+EMBED_OVERFLOW_MARKER = "exceeds the context length"
+EMBED_SHRINK_FACTOR = 0.8
+EMBED_MIN_CHARS = 500
+EMBED_MAX_ATTEMPTS = 6
+
+
 def embed_text(text: str, settings: Settings) -> List[float]:
+    """Embed a chunk, shrinking it if the model refuses its length.
+
+    A chunk too long for the embedder used to fail the whole document. The
+    stored text is unaffected -- only the vector is built from a prefix, which
+    costs some retrieval precision on that one chunk and saves the upload.
+    """
+    attempt = text
+    for _ in range(EMBED_MAX_ATTEMPTS):
+        try:
+            return _embed_once(attempt, settings)
+        except httpx.HTTPStatusError as exc:
+            body = ""
+            try:
+                body = exc.response.text
+            except Exception:
+                body = ""
+            too_long = EMBED_OVERFLOW_MARKER in body
+            if not too_long or len(attempt) <= EMBED_MIN_CHARS:
+                raise
+            shortened = max(EMBED_MIN_CHARS, int(len(attempt) * EMBED_SHRINK_FACTOR))
+            logger.warning(
+                "Embedding input too long (%s chars); retrying with %s.",
+                len(attempt),
+                shortened,
+            )
+            attempt = attempt[:shortened]
+    raise RuntimeError("Could not embed the text even after shortening it.")
+
+
+def _embed_once(text: str, settings: Settings) -> List[float]:
     keep_alive = os.getenv("EMBED_KEEP_ALIVE", "45s").strip() or "45s"
     legacy_url = f"{settings.ollama_base_url}/api/embeddings"
     legacy_payload = {
