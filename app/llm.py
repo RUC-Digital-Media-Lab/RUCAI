@@ -161,7 +161,16 @@ def _generate_ollama(
         # A ceiling, not the target -- the prompt asks for brevity first.
         payload["options"]["num_predict"] = max_tokens  # type: ignore[index]
     with httpx.Client(timeout=_chat_timeout_seconds()) as client:
-        resp = client.post(url, json=payload)
+        try:
+            resp = client.post(url, json=payload)
+        except httpx.ConnectError as exc:
+            # The host is configurable (a laptop's own Ollama, or the lab's
+            # GPU server through a tunnel), so the error has to say which one
+            # failed -- otherwise a dropped tunnel looks like a broken model.
+            raise LlmError(
+                f"Kunne ikke nå Ollama på {settings.ollama_base_url}. "
+                "Kører serveren, og er forbindelsen til den åben?"
+            ) from exc
         if resp.status_code == 404:
             raise LlmError(
                 f"Modellen '{model}' findes ikke i Ollama. "

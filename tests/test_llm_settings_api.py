@@ -434,3 +434,26 @@ def test_unreachable_ollama_does_not_break_the_model_menu(monkeypatch):
 
     monkeypatch.setattr(llm.httpx, "Client", FakeClient)
     assert llm.list_installed_ollama_models(_settings()) == []
+
+
+def test_unreachable_ollama_names_the_host(monkeypatch):
+    """With a configurable host, "could not reach Ollama" must say which one."""
+
+    class FakeClient:
+        def __init__(self, *a, **k):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def post(self, *a, **k):
+            raise llm.httpx.ConnectError("connection refused")
+
+    monkeypatch.setattr(llm.httpx, "Client", FakeClient)
+    settings = _settings()
+    with pytest.raises(llm.LlmError) as exc:
+        llm._generate_ollama("Hi", settings, "gemma4:12b")
+    assert settings.ollama_base_url in str(exc.value)
