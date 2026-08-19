@@ -133,6 +133,7 @@ from .llm import (
 )
 from .secrets_store import SecretsError, decrypt_secret, encrypt_secret, mask_secret
 from .prompts import (
+    SPARRING_HISTORY_MESSAGES,
     compose_sparring_prompt,
     DEFAULT_EDITABLE_INSTRUCTIONS,
     LOCKED_SAFETY_BLOCK,
@@ -276,7 +277,10 @@ class SparringTurn(BaseModel):
 
 class SparringRequest(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
-    history: list[SparringTurn] = Field(default_factory=list, max_length=16)
+    # Bound to the same constant the prompt uses, so the two cannot drift.
+    history: list[SparringTurn] = Field(
+        default_factory=list, max_length=SPARRING_HISTORY_MESSAGES
+    )
     ui_language: Literal["da", "en"] = "da"
     conversation_id: Optional[int] = None
 

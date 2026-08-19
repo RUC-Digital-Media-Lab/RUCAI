@@ -1273,9 +1273,9 @@
           sparringRenamePrompt: "Nyt navn til samtalen:",
           sparringMoreLabel: "Flere handlinger",
           settingsMemoryTitle: "Hukommelse i samtaler",
-          settingsMemoryBody: "AI'en har ingen hukommelse i sig selv. Hver gang du spørger, sender RUCAI de seneste beskeder fra den åbne samtale med — 8 i sparringen om kurset, 20 i chatten med pensum, hvor der også skal være plads til de fremfundne tekstuddrag. Alt ældre end det er gemt og kan læses i listen, men indgår ikke i svaret. Starter du en ny samtale, begynder hukommelsen forfra; ingen samtale kan se ind i en anden. Samtaler gemmes per kursus og deles ikke med de studerende.",
-          sparringMemoryNote: "Husker de seneste 8 beskeder i denne samtale.",
-          chatMemoryNote: "Husker de seneste 20 beskeder i denne samtale.",
+          settingsMemoryBody: "AI'en har ingen hukommelse i sig selv. Hver gang du spørger, sender RUCAI de seneste beskeder fra den åbne samtale med. Et spørgsmål og dets svar tæller som to beskeder: sparringen om kurset husker 16, altså 8 spørgsmål og svar, og chatten med pensum husker 20, hvor der også skal være plads til de fremfundne tekstuddrag. Alt ældre end det er gemt og kan læses i listen, men indgår ikke i svaret. Starter du en ny samtale, begynder hukommelsen forfra; ingen samtale kan se ind i en anden. Samtaler gemmes per kursus og deles ikke med de studerende.",
+          sparringMemoryNote: "Husker de seneste 16 beskeder — altså 8 spørgsmål og svar.",
+          chatMemoryNote: "Husker de seneste 20 beskeder — altså 10 spørgsmål og svar.",
           seasonSpring: "Forår",
           seasonAutumn: "Efterår",
           termNone: "Uden semester",
@@ -1569,9 +1569,9 @@
           sparringRenamePrompt: "New name for the conversation:",
           sparringMoreLabel: "More actions",
           settingsMemoryTitle: "Memory in conversations",
-          settingsMemoryBody: "The AI has no memory of its own. Each time you ask, RUCAI sends the most recent messages from the open conversation along — 8 in the course sparring, 20 in the syllabus chat, where the retrieved passages also need room. Anything older is stored and readable in the list, but does not shape the answer. Starting a new conversation starts the memory over; no conversation can see into another. Conversations are stored per course and never shared with students.",
-          sparringMemoryNote: "Remembers the last 8 messages in this conversation.",
-          chatMemoryNote: "Remembers the last 20 messages in this conversation.",
+          settingsMemoryBody: "The AI has no memory of its own. Each time you ask, RUCAI sends the most recent messages from the open conversation along. A question and its answer count as two messages: the course sparring remembers 16, that is eight exchanges, and the syllabus chat remembers 20, where the retrieved passages also need room. Anything older is stored and readable in the list, but does not shape the answer. Starting a new conversation starts the memory over; no conversation can see into another. Conversations are stored per course and never shared with students.",
+          sparringMemoryNote: "Remembers the last 16 messages — eight questions and answers.",
+          chatMemoryNote: "Remembers the last 20 messages — ten questions and answers.",
           seasonSpring: "Spring",
           seasonAutumn: "Autumn",
           termNone: "No semester",
@@ -2897,7 +2897,8 @@
         if (!text) return;
         const stateEl = document.getElementById("sparringState");
         const sendBtn = document.getElementById("sparringSendBtn");
-        const priorHistory = sparringHistory.slice(-8);
+        // Matches SPARRING_HISTORY_MESSAGES: 16 messages, eight exchanges.
+        const priorHistory = sparringHistory.slice(-16);
         sparringHistory.push({ role: "user", content: text });
         renderSparringThread();
         document.getElementById("sparringInput").value = "";

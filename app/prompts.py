@@ -362,11 +362,11 @@ SUPERVISION_STUDENT_DEFAULT_EDITABLE_DA = """Projektkontekst:
 # Course sparring: idea generation before any material is uploaded.
 # ---------------------------------------------------------------------------
 
-# How much of the conversation is replayed to the model. Sparring carries no
-# retrieved passages, so it can afford fewer turns than the syllabus chat needs
-# for the same feel; the numbers are surfaced in the interface, so changing one
-# means changing the copy that states it.
-SPARRING_HISTORY_MESSAGES = 8
+# How much of the conversation is replayed to the model, counted in messages:
+# a question and its answer are two. 16 gives eight exchanges, which is what a
+# teacher thinks of as "the conversation so far". The number is stated in the
+# interface, so changing it means changing the copy that quotes it.
+SPARRING_HISTORY_MESSAGES = 16
 
 SPARRING_BASE_DA = """Du er faglig sparringspartner for en universitetsunderviser, der er ved at
 planlægge et kursus. Du har endnu ikke adgang til pensum — kun kursets

@@ -40,3 +40,13 @@ def test_the_two_limits_are_actually_different():
     """If they are ever unified, the copy that explains the difference is wrong
     and this test should be the thing that says so."""
     assert SPARRING_HISTORY_MESSAGES != MAX_HISTORY_MESSAGES
+
+
+def test_the_api_cap_follows_the_prompt_limit():
+    """The endpoint used to hardcode its own ceiling; raising one without the
+    other silently truncates the conversation the interface promises."""
+    from app.main import SparringRequest
+
+    field = SparringRequest.model_fields["history"]
+    caps = [m for m in field.metadata if getattr(m, "max_length", None) is not None]
+    assert caps and caps[0].max_length == SPARRING_HISTORY_MESSAGES
