@@ -494,7 +494,7 @@
       .sparring-item button.more[aria-expanded="true"] { opacity: 1; }
       .sparring-item button.more:hover { background: rgba(24, 24, 20, 0.08); }
       .sparring-menu {
-        position: absolute; right: 0; top: 100%; z-index: 20; min-width: 150px;
+        position: fixed; z-index: 400; min-width: 160px;
         background: #fff; border: 1px solid var(--border); border-radius: 10px;
         box-shadow: 0 8px 24px rgba(24, 24, 20, 0.14); padding: 4px; display: flex;
         flex-direction: column;
@@ -1890,6 +1890,8 @@
           ["sparringTitle", "sparringTitle"],
           ["sparringSub", "sparringSub"],
           ["sparringNewBtn", "sparringNewBtn"],
+          ["sparringMenuRename", "renameBtn"],
+          ["sparringMenuDelete", "deleteBtn"],
           ["tryItCaveat", "tryItCaveat"],
           ["llmSettingsSummary", "llmSettingsSummary"],
           ["llmSettingsSub", "llmSettingsSub"],
@@ -2878,11 +2880,8 @@
               const active = String(c.id) === String(sparringConversationId) ? " active" : "";
               return `<div class="sparring-item" data-id="${c.id}">`
                 + `<button type="button" class="open${active}" data-open="${c.id}" title="${escapeHtml(title)}">${escapeHtml(title)}</button>`
-                + `<button type="button" class="more" data-more="${c.id}" aria-haspopup="true" aria-expanded="false" aria-label="${escapeHtml(t("sparringMoreLabel"))}">⋯</button>`
-                + `<div class="sparring-menu hidden" data-menu="${c.id}">`
-                + `<button type="button" data-rename="${c.id}" data-title="${escapeHtml(title)}">${escapeHtml(t("renameBtn"))}</button>`
-                + `<button type="button" class="danger" data-remove="${c.id}">${escapeHtml(t("deleteBtn"))}</button>`
-                + `</div></div>`;
+                + `<button type="button" class="more" data-more="${c.id}" data-title="${escapeHtml(title)}" aria-haspopup="true" aria-expanded="false" aria-label="${escapeHtml(t("sparringMoreLabel"))}">⋯</button>`
+                + `</div>`;
             })
             .join("");
         } catch (err) {
@@ -2969,8 +2968,28 @@
       });
       document.getElementById("sparringNewBtn").addEventListener("click", startNewSparring);
       function closeSparringMenus() {
-        document.querySelectorAll(".sparring-menu").forEach((m) => m.classList.add("hidden"));
+        const menu = document.getElementById("sparringMenu");
+        if (menu) {
+          menu.classList.add("hidden");
+          menu.dataset.conversationId = "";
+        }
         document.querySelectorAll("[data-more]").forEach((b) => b.setAttribute("aria-expanded", "false"));
+      }
+
+      function openSparringMenu(trigger) {
+        const menu = document.getElementById("sparringMenu");
+        menu.dataset.conversationId = trigger.getAttribute("data-more");
+        menu.dataset.conversationTitle = trigger.getAttribute("data-title") || "";
+        // Show it before measuring: a hidden element has no dimensions.
+        menu.classList.remove("hidden");
+        const box = trigger.getBoundingClientRect();
+        const size = menu.getBoundingClientRect();
+        const gap = 4;
+        const fitsBelow = box.bottom + gap + size.height <= window.innerHeight;
+        menu.style.top = `${fitsBelow ? box.bottom + gap : box.top - gap - size.height}px`;
+        menu.style.left = `${Math.max(8, Math.min(box.right - size.width, window.innerWidth - size.width - 8))}px`;
+        trigger.setAttribute("aria-expanded", "true");
+        menu.querySelector("button")?.focus();
       }
 
       async function renameSparringConversation(conversationId, current) {
@@ -2990,45 +3009,48 @@
         }
       }
 
-      document.getElementById("sparringList").addEventListener("click", async (ev) => {
+      document.getElementById("sparringList").addEventListener("click", (ev) => {
         const more = ev.target.closest("[data-more]");
         if (more) {
-          const menu = document.querySelector(`.sparring-menu[data-menu="${more.getAttribute("data-more")}"]`);
-          const wasOpen = menu && !menu.classList.contains("hidden");
+          const menu = document.getElementById("sparringMenu");
+          const wasOpen =
+            !menu.classList.contains("hidden")
+            && menu.dataset.conversationId === more.getAttribute("data-more");
           closeSparringMenus();
-          if (menu && !wasOpen) {
-            menu.classList.remove("hidden");
-            more.setAttribute("aria-expanded", "true");
-          }
+          if (!wasOpen) openSparringMenu(more);
           return;
-        }
-        const rename = ev.target.closest("[data-rename]");
-        if (rename) {
-          closeSparringMenus();
-          return renameSparringConversation(
-            rename.getAttribute("data-rename"),
-            rename.getAttribute("data-title")
-          );
-        }
-        const remove = ev.target.closest("[data-remove]");
-        if (remove) {
-          closeSparringMenus();
-          return deleteSparringConversation(remove.getAttribute("data-remove"));
         }
         const open = ev.target.closest("[data-open]");
         if (open) {
           closeSparringMenus();
-          return openSparringConversation(open.getAttribute("data-open"));
+          openSparringConversation(open.getAttribute("data-open"));
         }
       });
 
-      // A menu left open behind a click elsewhere is a stuck menu.
+      document.getElementById("sparringMenu").addEventListener("click", async (ev) => {
+        const action = ev.target.closest("[data-menu-action]")?.getAttribute("data-menu-action");
+        if (!action) return;
+        const menu = document.getElementById("sparringMenu");
+        const id = menu.dataset.conversationId;
+        const title = menu.dataset.conversationTitle;
+        closeSparringMenus();
+        if (!id) return;
+        if (action === "rename") await renameSparringConversation(id, title);
+        if (action === "delete") await deleteSparringConversation(id);
+      });
+
+      // A menu left open behind a click, a scroll or a resize is a stuck menu
+      // -- and once detached from its trigger it also points at the wrong row.
       document.addEventListener("click", (ev) => {
-        if (!ev.target.closest("#sparringList")) closeSparringMenus();
+        if (!ev.target.closest("#sparringList") && !ev.target.closest("#sparringMenu")) {
+          closeSparringMenus();
+        }
       });
       document.addEventListener("keydown", (ev) => {
         if (ev.key === "Escape") closeSparringMenus();
       });
+      window.addEventListener("resize", closeSparringMenus);
+      document.addEventListener("scroll", closeSparringMenus, true);
       document.getElementById("sparringStarters").addEventListener("click", (ev) => {
         const chip = ev.target.closest("[data-starter]");
         if (chip) sendSparring(chip.getAttribute("data-starter"));
@@ -4566,5 +4588,13 @@
         }
       })();
     </script>
+    <!-- Deliberately a direct child of <body>: inside the conversation list a
+         positioned menu is clipped by its scrolling, and inside #viewLanding it
+         is display:none the moment a course is open. -->
+    <div id="sparringMenu" class="sparring-menu hidden" role="menu">
+      <button type="button" role="menuitem" data-menu-action="rename" id="sparringMenuRename">Omdøb</button>
+      <button type="button" role="menuitem" class="danger" data-menu-action="delete" id="sparringMenuDelete">Slet</button>
+    </div>
+
   </body>
 </html>
