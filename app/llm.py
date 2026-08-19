@@ -28,15 +28,18 @@ OLLAMA_RECOMMENDED_MODELS: list[dict[str, str]] = [
 ]
 
 OPENROUTER_RECOMMENDED_MODELS: list[dict[str, str]] = [
+    # Prices verified against OpenRouter's /models endpoint 2026-08-19. They
+    # drift, and a stale hint here is worse than none: the previous figures
+    # made Pro look three times cheaper than it is.
     {
         "id": "deepseek/deepseek-v4-flash-0731",
-        "label": "DeepSeek V4 Flash (billig, 1M kontekst)",
-        "price_hint": "~$0.09 / $0.18 pr. mio. tokens",
+        "label": "DeepSeek V4 Flash (billig, meget stort kontekstvindue)",
+        "price_hint": "~$0.14 / $0.28 pr. mio. tokens",
     },
     {
         "id": "deepseek/deepseek-v4-pro",
-        "label": "DeepSeek V4 Pro (stærkere, dyrere)",
-        "price_hint": "~$0.44 / $0.87 pr. mio. tokens",
+        "label": "DeepSeek V4 Pro (stærkere, ca. 10x dyrere)",
+        "price_hint": "~$1.44 / $2.88 pr. mio. tokens",
     },
 ]
 
