@@ -713,7 +713,7 @@
           <textarea id="courseDesc" placeholder="Kursets formål, indhold og læringsmål – udfyldes automatisk, hvis du henter fra study.ruc.dk"></textarea>
         </div>
         <div class="field-label"><span id="courseKnowledgeLabel">Hvad skal AI'en vide om dit kursus?</span></div>
-        <div class="small" id="courseKnowledgeHelp">Valgfrit. Skriv det, du ville fortælle en ny hjælpelærer, før du lod vedkommende møde de studerende — fagligt ståsted, de studerendes niveau, hvordan I bruger centrale begreber, typiske misforståelser, og hvad AI'en skal undgå. Det påvirker svarene i kurset.</div>
+        <div class="small" id="courseKnowledgeHelp">Valgfrit. Skriv det, du ville fortælle en ny hjælpelærer, før du lod vedkommende møde de studerende — fagligt ståsted, de studerendes niveau, hvordan I bruger centrale begreber, typiske misforståelser, og hvad AI'en skal undgå. Teksten sendes med hvert eneste spørgsmål, både i din egen chat, i øvelsesgeneratoren og i de chatvinduer, du publicerer til de studerende.</div>
         <div class="row">
           <textarea id="promptEditable" placeholder="Fx: Vi læser politisk kommunikation praksisteoretisk, ikke som effektforskning. Studerende er på 2. semester og har ikke haft kvantitativ metode. Mange blander connective og collective action sammen — vær eksplicit om forskellen. Undgå amerikanske eksempler; kurset er nordisk."></textarea>
         </div>
@@ -821,8 +821,6 @@
       </div>
 
       <div id="viewPrepare" class="layout single view hidden">
-
-      <div id="chatLockNotice" class="view-notice hidden"></div>
 
       <section class="card">
         <h3 id="chatTitle">Chat</h3>
@@ -1119,7 +1117,6 @@
       const coursesCardEl = document.getElementById("coursesCard");
       let courseFilter = "all";
       const lockPillEl = document.getElementById("lockPill");
-      const chatLockNoticeEl = document.getElementById("chatLockNotice");
       const previewInstanceSelectEl = document.getElementById("previewInstanceSelect");
       const openPreviewBtnEl = document.getElementById("openPreviewBtn");
       const studentTestStateEl = document.getElementById("studentTestState");
@@ -1384,7 +1381,7 @@
           refreshCourseBtn: "Genindlæs visning",
           promptTitle: "Avanceret: Se den samlede systemprompt",
           courseKnowledgeLabel: "Hvad skal AI'en vide om dit kursus?",
-          courseKnowledgeHelp: "Valgfrit. Skriv det, du ville fortælle en ny hjælpelærer, før du lod vedkommende møde de studerende — fagligt ståsted, de studerendes niveau, hvordan I bruger centrale begreber, typiske misforståelser, og hvad AI'en skal undgå. Det påvirker svarene i kurset.",
+          courseKnowledgeHelp: "Valgfrit. Skriv det, du ville fortælle en ny hjælpelærer, før du lod vedkommende møde de studerende — fagligt ståsted, de studerendes niveau, hvordan I bruger centrale begreber, typiske misforståelser, og hvad AI'en skal undgå. Teksten sendes med hvert eneste spørgsmål, både i din egen chat, i øvelsesgeneratoren og i de chatvinduer, du publicerer til de studerende.",
           promptTipAria: "Tips til prompt-teknik",
           promptTipText: "God prompt-teknik: Vær konkret om målgruppe, læringsmål, ønsket svarformat og længde. Bed om kildehenvisninger, og sig tydeligt hvad modellen skal gøre ved usikkerhed.",
           promptSub: "Du kan redigere undervisningsinstruktionen. Nogle grundregler er faste for at sikre kildebaserede og ansvarlige svar.",
@@ -1436,8 +1433,6 @@
           lockPillUnlocked: "Kursus åbent",
           lockStateLocked: "Kurset er låst. Materialer og prompt er skrivebeskyttede.",
           lockStateUnlocked: "Kurset er åbent for redigering.",
-          chatLockNoticeUnlocked: "Kurset er ikke låst endnu. Du kan forberede og teste frit, men lås kurset på Kursus-siden, når materialet er klar, før du publicerer til studerende.",
-          chatLockNoticeLocked: "Kurset er låst og klar. Materialerne er fastfrosset — du kan nu publicere chatvinduer under \"Studenter-chatvinduer\".",
           studentTestTitle: "Forhåndsvisning: sådan ser de studerende det",
           studentTestSub: "Oplev kurset præcis som de studerende ser det. Vælg et publiceret chatvindue og åbn forhåndsvisningen.",
           openPreviewBtn: "Åbn forhåndsvisning",
@@ -1684,7 +1679,7 @@
           refreshCourseBtn: "Refresh view",
           promptTitle: "Advanced: View the full system prompt",
           courseKnowledgeLabel: "What should the AI know about your course?",
-          courseKnowledgeHelp: "Optional. Write what you would tell a new teaching assistant before letting them meet students — your academic stance, the students' level, how you use key concepts, common misconceptions, and what the AI should avoid. It shapes the answers in the course.",
+          courseKnowledgeHelp: "Optional. Write what you would tell a new teaching assistant before letting them meet students — your academic stance, the students' level, how you use key concepts, common misconceptions, and what the AI should avoid. The text is sent with every single question: in your own chat, in the exercise generator, and in the chat windows you publish to students.",
           promptTipAria: "Prompt writing tips",
           promptTipText: "Good prompt practice: be specific about audience, learning goals, response format, and length. Ask for citations and tell the model how to handle uncertainty.",
           promptSub: "You can edit the instructional prompt. Core safety rules are fixed to ensure grounded responses.",
@@ -1736,8 +1731,6 @@
           lockPillUnlocked: "Course open",
           lockStateLocked: "The course is locked. Materials and prompt are read-only.",
           lockStateUnlocked: "The course is open for editing.",
-          chatLockNoticeUnlocked: "The course is not locked yet. You can prepare and test freely, but lock the course on the Course page when materials are ready, before publishing to students.",
-          chatLockNoticeLocked: "The course is locked and ready. Materials are frozen — you can now publish chat windows under \"Student chat windows\".",
           studentTestTitle: "Preview: what students see",
           studentTestSub: "Experience the course exactly as students see it. Pick a published chat window and open the preview.",
           openPreviewBtn: "Open preview",
@@ -2245,7 +2238,6 @@
         }
         if (step === 2) {
           return [
-            document.getElementById("chatLockNotice"),
             document.querySelector(".split-two"),
             document.getElementById("tryItCard"),
             cardOf("blocksTitle"),
@@ -2442,9 +2434,6 @@
         lockPillEl.classList.toggle("locked", locked);
         lockPillEl.classList.toggle("unlocked", !locked);
         lockPillEl.textContent = locked ? t("lockPillLocked") : t("lockPillUnlocked");
-        chatLockNoticeEl.classList.remove("hidden");
-        chatLockNoticeEl.classList.toggle("ok", locked);
-        chatLockNoticeEl.textContent = locked ? t("chatLockNoticeLocked") : t("chatLockNoticeUnlocked");
         const editingDisabled = Boolean(locked);
         for (const id of ["uploadBtn", "docFile", "courseTitle", "courseDesc", "promptEditable"]) {
           const el = document.getElementById(id);

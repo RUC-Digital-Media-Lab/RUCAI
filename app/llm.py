@@ -19,11 +19,11 @@ OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 OLLAMA_RECOMMENDED_MODELS: list[dict[str, str]] = [
     {
         "id": "gemma4:12b",
-        "label": "Gemma 4 12B (standard, 12 mia. parametre)",
+        "label": "Gemma 4 12B (stort kontekstvindue)",
     },
     {
         "id": "qwen2.5:14b",
-        "label": "Qwen 2.5 14B (større, ældre generation)",
+        "label": "Qwen 2.5 14B (lille kontekstvindue)",
     },
 ]
 
@@ -78,7 +78,11 @@ class LlmConfig:
 
 
 def _chat_num_ctx() -> int:
-    raw = os.getenv("CHAT_NUM_CTX", "8192").strip()
+    # 8192 is too small in practice: a course prompt plus retrieved passages
+    # reached 8404 tokens in real use, and Ollama silently returns an empty
+    # answer when the prompt overflows the window. 32768 is the largest window
+    # both curated local models support.
+    raw = os.getenv("CHAT_NUM_CTX", "32768").strip()
     try:
         value = int(raw)
     except ValueError:
