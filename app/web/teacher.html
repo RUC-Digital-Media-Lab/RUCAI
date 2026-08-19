@@ -1298,6 +1298,8 @@
           instanceNoMaterial: "Ingen tekster i dette vindue — de studerende får ingen kilder at svare ud fra. Slet det og publicér på ny.",
           instancePasswordNote: "Adgangskoden gemmes ikke og vises kun ved oprettelse.",
           copyInviteBtn: "Kopiér link",
+          inviteCopied: "Link kopieret.",
+          instanceDeleteConfirm: "Slet dette chatvindue? De studerende mister adgangen med det samme.",
           seasonSpring: "Forår",
           seasonAutumn: "Efterår",
           termNone: "Uden semester",
@@ -1600,6 +1602,8 @@
           instanceNoMaterial: "No texts in this window — students get no sources to answer from. Delete it and publish again.",
           instancePasswordNote: "The password is not stored and is shown only when the window is created.",
           copyInviteBtn: "Copy link",
+          inviteCopied: "Link copied.",
+          instanceDeleteConfirm: "Delete this chat window? Students lose access immediately.",
           seasonSpring: "Spring",
           seasonAutumn: "Autumn",
           termNone: "No semester",
@@ -4186,7 +4190,6 @@
         const docId = button.getAttribute("data-id");
         if (!action || !docId) return;
         try {
-          let queuedJobId = null;
           if (action === "rename-doc") {
             const current = button.getAttribute("data-current") || "";
             const newName = prompt(t("renamePrompt"), current);
@@ -4203,13 +4206,35 @@
           }
           if (action === "delete-doc") {
             await api(`/documents/${docId}`, { method: "DELETE" });
-          } else if (action === "instance-off") {
+          }
+          await refreshDocuments();
+        } catch (err) {
+          docsState.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
+        }
+      });
+
+      instancesList.addEventListener("click", async (ev) => {
+        const button = ev.target.closest("button[data-action]");
+        if (!button) return;
+        const action = button.getAttribute("data-action");
+        const instanceId = button.getAttribute("data-id");
+        try {
+          if (action === "copy-invite") {
+            const code = button.getAttribute("data-code");
+            if (!code) return;
+            await copyToClipboard(buildStudentUrl(code));
+            instancesState.innerHTML = `<span class="ok">${escapeHtml(t("inviteCopied"))}</span>`;
+            return;
+          }
+          if (!instanceId) return;
+          if (action === "instance-on" || action === "instance-off") {
             await api(`/instances/${instanceId}/status`, {
               method: "PUT",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ is_active: false }),
+              body: JSON.stringify({ is_active: action === "instance-on" }),
             });
           } else if (action === "instance-delete") {
+            if (!confirm(t("instanceDeleteConfirm"))) return;
             await api(`/instances/${instanceId}`, { method: "DELETE" });
           }
           await refreshInstances();
