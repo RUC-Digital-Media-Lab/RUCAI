@@ -388,6 +388,23 @@
         border: 1px solid rgba(15, 139, 141, 0.35); border-radius: 999px; padding: 4px 12px;
         background: rgba(255,255,255,0.75);
       }
+      .rucai-dialog {
+        border: 1px solid var(--border); border-radius: 14px; padding: 22px;
+        max-width: 460px; width: calc(100% - 32px); background: #fff; color: var(--ink);
+      }
+      .rucai-dialog::backdrop { background: rgba(24, 24, 20, 0.35); }
+      .rucai-dialog h3 { margin: 0 0 6px; }
+      .rucai-dialog input[type="text"] { width: 100%; margin-top: 14px; }
+      .rucai-dialog .row { margin-top: 10px; }
+      .rucai-dialog select { flex: 1; }
+      .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+      .try-card { border-color: rgba(15, 139, 141, 0.45); background: rgba(15, 139, 141, 0.05); }
+      .try-chips { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; }
+      .try-chip {
+        text-align: left; padding: 10px 14px; border-radius: 10px; cursor: pointer;
+        border: 1px solid var(--border); background: #fff; color: var(--ink); font-size: 14px;
+      }
+      .try-chip:hover { border-color: var(--accent); background: rgba(15, 139, 141, 0.07); }
       .courses-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
       .courses-head h3 { margin: 0; }
       .courses-head-actions { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -648,6 +665,22 @@
         <div id="coursesGroups"></div>
       </section>
 
+      <dialog id="newCourseDialog" class="rucai-dialog">
+        <h3 id="newCourseDialogTitle">Nyt kursus</h3>
+        <div class="small" id="newCourseDialogHint">Indsæt et link fra study.ruc.dk — eller skriv bare en titel. Alt andet kan vente.</div>
+        <input id="newCourseInput" type="text" placeholder="https://study.ruc.dk/… eller kursets titel" />
+        <div class="row">
+          <select id="newCourseSeason" aria-label="Semester"></select>
+          <select id="newCourseYear" aria-label="Årstal"></select>
+          <select id="newCourseType" aria-label="Type"></select>
+        </div>
+        <div id="newCourseDialogState" class="small"></div>
+        <div class="dialog-actions">
+          <button type="button" id="newCourseCancelBtn">Annullér</button>
+          <button type="button" id="newCourseCreateBtn" class="primary">Opret</button>
+        </div>
+      </dialog>
+
 
       </div>
 
@@ -722,6 +755,13 @@
           <pre id="promptStudentPreview"></pre>
         </details>
         </details>
+      </section>
+
+      <section class="card try-card hidden" id="tryItCard">
+        <h3 id="tryItTitle">Pensum er klar. Prøv det.</h3>
+        <div class="small" id="tryItSub">Klik et spørgsmål, så svarer AI\'en ud fra teksten og viser dig siden, svaret kommer fra.</div>
+        <div id="tryItChips" class="try-chips"></div>
+        <div class="small" id="tryItCaveat">Hurtig test. Svarene bliver skarpere, når du har udfyldt kursusinformationen.</div>
       </section>
 
       <section class="split-two">
@@ -1151,6 +1191,18 @@
           sbSettings: "⚙ Indstillinger",
           sbLogout: "Log ud",
           panelSources: "Kilder",
+          newCourseDialogTitle: "Nyt kursus",
+          newCourseDialogHint: "Indsæt et link fra study.ruc.dk — eller skriv bare en titel. Alt andet kan vente.",
+          newCourseInputPlaceholder: "https://study.ruc.dk/… eller kursets titel",
+          newCourseCreate: "Opret",
+          newCourseCancel: "Annullér",
+          newCourseNeedsInput: "Skriv en titel eller indsæt et link.",
+          newCourseFetching: "Henter kursusinfo fra study.ruc.dk …",
+          newCourseWorking: "Opretter",
+          tryItReadySuffix: "er klar. Prøv det.",
+          tryItSearching: "Finder gode spørgsmål til teksten …",
+          tryItSub: "Klik et spørgsmål, så svarer AI\'en ud fra teksten og viser dig siden, svaret kommer fra.",
+          tryItCaveat: "Hurtig test. Svarene bliver skarpere, når du har udfyldt kursusinformationen.",
           seasonSpring: "Forår",
           seasonAutumn: "Efterår",
           termNone: "Uden semester",
@@ -1422,6 +1474,18 @@
           sbSettings: "⚙ Settings",
           sbLogout: "Log out",
           panelSources: "Sources",
+          newCourseDialogTitle: "New course",
+          newCourseDialogHint: "Paste a link from study.ruc.dk — or just type a title. Everything else can wait.",
+          newCourseInputPlaceholder: "https://study.ruc.dk/… or the course title",
+          newCourseCreate: "Create",
+          newCourseCancel: "Cancel",
+          newCourseNeedsInput: "Type a title or paste a link.",
+          newCourseFetching: "Fetching course details from study.ruc.dk …",
+          newCourseWorking: "Creating",
+          tryItReadySuffix: "is ready. Try it.",
+          tryItSearching: "Looking for good questions about the text …",
+          tryItSub: "Click a question and the AI answers from the text, showing you the page it came from.",
+          tryItCaveat: "A quick test. Answers get sharper once you have filled in the course information.",
           seasonSpring: "Spring",
           seasonAutumn: "Autumn",
           termNone: "No semester",
@@ -1659,6 +1723,8 @@
         if (pEn) pEn.classList.toggle("active", uiLang === "en");
         const curPw = document.getElementById("currentPassword");
         if (curPw) curPw.placeholder = t("currentPasswordPlaceholder");
+        const newCourseInputEl = document.getElementById("newCourseInput");
+        if (newCourseInputEl) newCourseInputEl.placeholder = t("newCourseInputPlaceholder");
         const newPw = document.getElementById("newPassword");
         if (newPw) newPw.placeholder = t("newPasswordPlaceholder");
         uiLangDaBtn.classList.toggle("active", uiLang === "da");
@@ -1713,6 +1779,12 @@
           ["filterAllBtn", "filterAll"],
           ["filterTeachingBtn", "filterTeaching"],
           ["filterSupervisionBtn", "filterSupervision"],
+          ["newCourseDialogTitle", "newCourseDialogTitle"],
+          ["newCourseDialogHint", "newCourseDialogHint"],
+          ["newCourseCreateBtn", "newCourseCreate"],
+          ["newCourseCancelBtn", "newCourseCancel"],
+          ["tryItSub", "tryItSub"],
+          ["tryItCaveat", "tryItCaveat"],
           ["llmSettingsSummary", "llmSettingsSummary"],
           ["llmSettingsSub", "llmSettingsSub"],
           ["llmProviderLabel", "llmProviderLabel"],
@@ -2119,7 +2191,16 @@
 
       function stepCards(step) {
         if (step === 1) {
-          return [cardOf("courseInfoTitle"), document.querySelector(".split-two"), cardOf("blocksTitle")];
+          const tryIt = document.getElementById("tryItCard");
+          const upload = document.querySelector(".split-two");
+          const info = cardOf("courseInfoTitle");
+          const blocks = cardOf("blocksTitle");
+          // An empty course leads with the drop zone: uploading one PDF is the
+          // shortest path to seeing the platform do something. Course details
+          // matter, but they are easier to write once you have seen an answer.
+          return courseHasDocuments
+            ? [info, tryIt, upload, blocks]
+            : [upload, tryIt, info, blocks];
         }
         if (step === 2) {
           return [document.getElementById("chatLockNotice"), cardOf("chatTitle"), cardOf("workshopTitle")];
@@ -2568,6 +2649,135 @@
         }
       }
 
+      // ---- One-field course creation -------------------------------------
+      const newCourseDialog = document.getElementById("newCourseDialog");
+
+      function looksLikeUrl(value) {
+        return /^https?:\/\//i.test((value || "").trim());
+      }
+
+      function fillDialogSelects() {
+        const now = currentTerm();
+        const seasonSel = document.getElementById("newCourseSeason");
+        seasonSel.innerHTML = ["autumn", "spring"]
+          .map((sea) => `<option value="${sea}"${sea === now.season ? " selected" : ""}>${escapeHtml(seasonLabel(sea))}</option>`)
+          .join("");
+        const yearSel = document.getElementById("newCourseYear");
+        const years = [];
+        for (let y = now.year + 1; y >= now.year - 3; y -= 1) years.push(y);
+        yearSel.innerHTML = years
+          .map((y) => `<option value="${y}"${y === now.year ? " selected" : ""}>${y}</option>`)
+          .join("");
+        const typeSel = document.getElementById("newCourseType");
+        typeSel.innerHTML = ["teaching", "supervision"]
+          .map((ty) => `<option value="${ty}">${escapeHtml(t(ty === "supervision" ? "typeSupervision" : "typeTeaching"))}</option>`)
+          .join("");
+      }
+
+      function openNewCourseDialog(workspaceType) {
+        fillDialogSelects();
+        document.getElementById("newCourseType").value =
+          workspaceType === "supervision" ? "supervision" : "teaching";
+        document.getElementById("newCourseInput").value = "";
+        document.getElementById("newCourseDialogState").innerHTML = "";
+        newCourseDialog.showModal();
+        document.getElementById("newCourseInput").focus();
+      }
+
+      async function createCourseFromDialog() {
+        const input = document.getElementById("newCourseInput").value.trim();
+        const stateEl = document.getElementById("newCourseDialogState");
+        if (!input) {
+          stateEl.innerHTML = `<span class="err">${escapeHtml(t("newCourseNeedsInput"))}</span>`;
+          return;
+        }
+        const createBtn = document.getElementById("newCourseCreateBtn");
+        const busyTimer = startBusyButton(createBtn, t("newCourseWorking"));
+        try {
+          let title = input;
+          let description = null;
+          if (looksLikeUrl(input)) {
+            stateEl.innerHTML = `<span class="ok">${escapeHtml(t("newCourseFetching"))}</span>`;
+            const imported = await api("/course/import", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ url: input }),
+            });
+            title = (imported.course?.title || "").trim() || input;
+            description = (imported.course?.description || "").trim() || null;
+          }
+          await api("/course", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              title,
+              description,
+              workspace_type: document.getElementById("newCourseType").value,
+              term_year: Number(document.getElementById("newCourseYear").value),
+              term_season: document.getElementById("newCourseSeason").value,
+            }),
+          });
+          newCourseDialog.close();
+          await refreshCourses();
+          const created = await api("/course/active");
+          await openCourse(created.course.id);
+        } catch (err) {
+          stateEl.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
+        } finally {
+          stopBusyButton(createBtn, busyTimer);
+        }
+      }
+
+      document.getElementById("newCourseCreateBtn").addEventListener("click", createCourseFromDialog);
+      document.getElementById("newCourseCancelBtn").addEventListener("click", () => newCourseDialog.close());
+      document.getElementById("newCourseInput").addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter") {
+          ev.preventDefault();
+          createCourseFromDialog();
+        }
+      });
+
+      // ---- The payoff: three questions the syllabus can answer -------------
+      let courseHasDocuments = false;
+
+      function renderTryIt(documents) {
+        const card = document.getElementById("tryItCard");
+        const withQuestions = (documents || []).find(
+          (d) => Array.isArray(d.suggested_questions) && d.suggested_questions.length
+        );
+        if (!withQuestions) {
+          card.classList.add("hidden");
+          return;
+        }
+        document.getElementById("tryItTitle").textContent =
+          `${docDisplayName(withQuestions)} ${t("tryItReadySuffix")}`;
+        document.getElementById("tryItChips").innerHTML = withQuestions.suggested_questions
+          .map((q) => `<button type="button" class="try-chip" data-question="${escapeHtml(q)}">${escapeHtml(q)}</button>`)
+          .join("");
+        card.classList.remove("hidden");
+      }
+
+      document.getElementById("tryItChips").addEventListener("click", async (ev) => {
+        const chip = ev.target.closest(".try-chip");
+        if (!chip) return;
+        document.getElementById("question").value = chip.getAttribute("data-question") || "";
+        showStep(2);
+        document.getElementById("chatBtn").click();
+      });
+
+      async function waitForSuggestions(rounds = 40) {
+        for (let i = 0; i < rounds; i += 1) {
+          const data = await api("/documents");
+          const items = data.documents || [];
+          if (items.some((d) => Array.isArray(d.suggested_questions) && d.suggested_questions.length)) {
+            renderTryIt(items);
+            return true;
+          }
+          await new Promise((r) => setTimeout(r, 3000));
+        }
+        return false;
+      }
+
       async function saveCourseMeta(courseId, editEl) {
         const year = editEl.querySelector('[data-field="year"]').value;
         const season = editEl.querySelector('[data-field="season"]').value;
@@ -2956,7 +3166,9 @@
         try {
           const data = await api("/documents");
           const items = data.documents || [];
+          courseHasDocuments = items.length > 0;
           renderExerciseDocChoices(items);
+          renderTryIt(items);
           docsState.innerHTML = `<span class="ok">${items.length} dokument(er)</span>`;
           docsList.innerHTML = items.map((d) => `
             <div class="small">
@@ -3293,9 +3505,9 @@
         if (!target) return;
         const action = target.getAttribute("data-action");
         if (action === "new-course") {
-          startNewCourse("teaching");
+          openNewCourseDialog("teaching");
         } else if (action === "new-project") {
-          startNewCourse("supervision");
+          openNewCourseDialog("supervision");
         } else if (action === "open-course") {
           await openCourse(target.getAttribute("data-id"));
         } else if (action === "edit-course") {
@@ -3442,6 +3654,18 @@
           await new Promise((r) => setTimeout(r, 2000));
         }
         await refreshDocuments();
+        // Suggestions are generated after the job reports done, so they are
+        // not ready yet at this point. Nothing depends on them arriving.
+        if (uploads.some((u) => u.jobState === "done")) {
+          const card = document.getElementById("tryItCard");
+          if (card.classList.contains("hidden")) {
+            document.getElementById("tryItTitle").textContent = t("tryItSearching");
+            document.getElementById("tryItChips").innerHTML = "";
+            card.classList.remove("hidden");
+          }
+          const found = await waitForSuggestions();
+          if (!found) card.classList.add("hidden");
+        }
       }
 
       document.getElementById("uploadBtn").addEventListener("click", async () => {

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from datetime import datetime
 from typing import Any, Optional
 
@@ -595,6 +596,17 @@ def ensure_schema(settings: Settings) -> None:
                     """
                 )
 
+            cur.execute(
+                """
+                SELECT EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_name = 'documents' AND column_name = 'suggested_questions'
+                );
+                """
+            )
+            if not cur.fetchone()[0]:
+                cur.execute("ALTER TABLE documents ADD COLUMN suggested_questions TEXT;")
+
             cur.execute("ALTER TABLE documents ALTER COLUMN course_id SET NOT NULL;")
         conn.commit()
 
@@ -874,7 +886,8 @@ def list_documents_for_course(
                    COALESCE(cn.chunk_count, 0) AS chunk_count,
                    ij.scan_mode,
                    d.display_name,
-                   d.applies_to_all_blocks
+                   d.applies_to_all_blocks,
+                   d.suggested_questions
             FROM documents d
             LEFT JOIN (
                 SELECT document_id, COUNT(*) AS chunk_count
@@ -906,6 +919,7 @@ def list_documents_for_course(
             "scan_mode": row[6] or "digital",
             "display_name": row[7],
             "applies_to_all_blocks": bool(row[8]),
+            "suggested_questions": _decode_questions(row[9]),
         }
         for row in rows
     ]
@@ -1748,6 +1762,84 @@ def clear_llm_api_key(conn: psycopg.Connection) -> bool:
         )
         row = cur.fetchone()
     return bool(row)
+
+
+def sample_document_chunks(
+    conn: psycopg.Connection,
+    document_id: int,
+    limit: int = 3,
+) -> list[str]:
+    """A few content chunks spread across the document.
+
+    Taking the first N would sample title pages and tables of contents, which
+    produce questions about the document's front matter rather than its
+    argument.
+    """
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT content
+            FROM (
+                SELECT content, chunk_index, bucket,
+                       ROW_NUMBER() OVER (PARTITION BY bucket ORDER BY chunk_index) AS rn
+                FROM (
+                    SELECT content, chunk_index,
+                           NTILE(%s) OVER (ORDER BY chunk_index) AS bucket
+                    FROM chunks
+                    WHERE document_id = %s
+                      AND chunk_role = 'content'
+                      AND length(content) > 400
+                ) buckets
+            ) spread
+            WHERE rn = 1
+            ORDER BY chunk_index;
+            """,
+            (limit, document_id),
+        )
+        return [row[0] for row in cur.fetchall()]
+
+
+def course_has_suggestions(conn: psycopg.Connection, course_id: int) -> bool:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT EXISTS (
+                SELECT 1 FROM documents
+                WHERE course_id = %s AND suggested_questions IS NOT NULL
+            );
+            """,
+            (course_id,),
+        )
+        return bool(cur.fetchone()[0])
+
+
+def set_document_questions(
+    conn: psycopg.Connection,
+    document_id: int,
+    questions: list[str],
+) -> None:
+    with conn.cursor() as cur:
+        cur.execute(
+            "UPDATE documents SET suggested_questions = %s WHERE id = %s;",
+            (json.dumps(questions, ensure_ascii=False) if questions else None, document_id),
+        )
+
+
+def get_document_questions(conn: psycopg.Connection, document_id: int) -> list[str]:
+    with conn.cursor() as cur:
+        cur.execute("SELECT suggested_questions FROM documents WHERE id = %s;", (document_id,))
+        row = cur.fetchone()
+    return _decode_questions(row[0]) if row else []
+
+
+def _decode_questions(raw: Optional[str]) -> list[str]:
+    if not raw:
+        return []
+    try:
+        value = json.loads(raw)
+    except (TypeError, ValueError):
+        return []
+    return [str(q) for q in value] if isinstance(value, list) else []
 
 
 def get_chunk_content(conn: psycopg.Connection, document_id: int, chunk_index: int) -> Optional[str]:

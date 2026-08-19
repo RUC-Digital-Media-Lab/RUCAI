@@ -19,12 +19,17 @@ from .config import Settings
 from .content_roles import classify_chunk_role
 from .db import (
     clear_chunks,
+    course_has_suggestions,
     get_connection,
+    get_document,
     get_or_create_document,
     insert_chunk,
+    sample_document_chunks,
     set_document_language,
+    set_document_questions,
     update_ingest_job,
 )
+from .suggestions import generate_suggested_questions
 from .embeddings import embed_text
 
 
@@ -416,6 +421,33 @@ def ingest_document(
     raise ValueError(f"Unsupported file type: {input_path.name}")
 
 
+def build_document_suggestions(settings: Settings, document_id: int) -> list[str]:
+    """Ask the model for three questions this document can answer."""
+    try:
+        with get_connection(settings) as conn:
+            document = get_document(conn, document_id) or {}
+            # One document's worth of questions is enough to show what the
+            # platform does. Generating them for every file in a bulk upload
+            # would mean dozens of sequential model calls for no extra gain.
+            if document.get("course_id") and course_has_suggestions(conn, int(document["course_id"])):
+                return []
+            excerpts = sample_document_chunks(conn, document_id)
+        if not excerpts:
+            return []
+        title = document.get("display_name") or document.get("filename") or ""
+        questions = generate_suggested_questions(
+            title, excerpts, document.get("language"), settings
+        )
+        if questions:
+            with get_connection(settings) as conn:
+                set_document_questions(conn, document_id, questions)
+                conn.commit()
+        return questions
+    except Exception:
+        logger.warning("Could not build suggestions for document %s", document_id, exc_info=True)
+        return []
+
+
 def process_ingest_job(
     settings: Settings,
     job_id: int,
@@ -452,6 +484,11 @@ def process_ingest_job(
                 document_id=doc_id,
             )
             conn.commit()
+
+        # The upload is complete at this point. Suggestions are a bonus on top,
+        # so they run afterwards and can never turn a good ingest into a failed
+        # one.
+        build_document_suggestions(settings, doc_id)
     except Exception as exc:
         logger.exception("Ingest job %s failed", job_id)
         with get_connection(settings) as conn:
