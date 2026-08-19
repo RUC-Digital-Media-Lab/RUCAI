@@ -467,45 +467,45 @@
       .sidebar-foot { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--border); }
       .autosave-state { min-height: 20px; margin-top: 6px; color: var(--muted); }
       .md-heading { margin: 12px 0 4px; font-size: 14px; }
-      .sparring-layout { display: grid; grid-template-columns: 1fr 220px; gap: 16px; margin-top: 10px; }
-      .sparring-main { min-width: 0; }
+      .split-side { display: grid; grid-template-columns: 1fr 220px; gap: 16px; margin-top: 10px; }
+      .split-side-main { min-width: 0; }
       /* The thread is the thing being read, so it does not use .small. */
       #sparringThread { font-size: 15px; line-height: 1.55; max-height: 460px; }
       #sparringThread .turn { margin-bottom: 14px; }
       #sparringThread .turn-who { color: var(--muted); font-size: 12.5px; text-transform: uppercase; letter-spacing: 0.04em; }
-      .sparring-side { border-left: 1px solid var(--border); padding-left: 14px; min-width: 0; }
-      .sparring-new {
+      .split-side-rail { border-left: 1px solid var(--border); padding-left: 14px; min-width: 0; }
+      .side-new {
         width: 100%; text-align: left; font-size: 13px; padding: 8px 10px; margin-bottom: 8px;
       }
-      .sparring-list { display: flex; flex-direction: column; gap: 2px; max-height: 420px; overflow: auto; }
-      .sparring-item { display: flex; align-items: center; gap: 4px; }
-      .sparring-item button.open {
+      .side-list { display: flex; flex-direction: column; gap: 2px; max-height: 420px; overflow: auto; }
+      .side-item { display: flex; align-items: center; gap: 4px; }
+      .side-item button.open {
         flex: 1; text-align: left; font-size: 13px; padding: 7px 9px; border-color: transparent;
         background: transparent; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
       }
-      .sparring-item button.open:hover { background: rgba(24, 24, 20, 0.05); }
-      .sparring-item button.open.active { background: rgba(24, 24, 20, 0.08); }
-      .sparring-item { position: relative; }
-      .sparring-item button.more {
+      .side-item button.open:hover { background: rgba(24, 24, 20, 0.05); }
+      .side-item button.open.active { background: rgba(24, 24, 20, 0.08); }
+      .side-item { position: relative; }
+      .side-item button.more {
         border-color: transparent; background: transparent; color: var(--muted);
         padding: 6px 8px; font-size: 15px; line-height: 1; opacity: 0;
       }
-      .sparring-item:hover button.more,
-      .sparring-item button.more[aria-expanded="true"] { opacity: 1; }
-      .sparring-item button.more:hover { background: rgba(24, 24, 20, 0.08); }
-      .sparring-menu {
+      .side-item:hover button.more,
+      .side-item button.more[aria-expanded="true"] { opacity: 1; }
+      .side-item button.more:hover { background: rgba(24, 24, 20, 0.08); }
+      .side-menu {
         position: fixed; z-index: 400; min-width: 160px;
         background: #fff; border: 1px solid var(--border); border-radius: 10px;
         box-shadow: 0 8px 24px rgba(24, 24, 20, 0.14); padding: 4px; display: flex;
         flex-direction: column;
       }
-      .sparring-menu button {
+      .side-menu button {
         text-align: left; border-color: transparent; background: transparent;
         font-size: 13px; padding: 8px 10px;
       }
-      .sparring-menu button:hover { background: rgba(24, 24, 20, 0.06); }
-      .sparring-menu button.danger { color: var(--danger); }
-      @media (max-width: 900px) { .sparring-layout { grid-template-columns: 1fr; } .sparring-side { border-left: none; padding-left: 0; } }
+      .side-menu button:hover { background: rgba(24, 24, 20, 0.06); }
+      .side-menu button.danger { color: var(--danger); }
+      @media (max-width: 900px) { .split-side { grid-template-columns: 1fr; } .split-side-rail { border-left: none; padding-left: 0; } }
       #sparringThread ul { margin: 4px 0; padding-left: 20px; }
       #sparringThread p { margin: 4px 0; }
       #sparringCard { margin-top: 26px; }
@@ -771,8 +771,8 @@
       <section class="card" id="sparringCard">
         <h3 id="sparringTitle">Spar med AI'en om kurset</h3>
         <div class="small" id="sparringSub">Inden du går videre til forberedelse af øvelser og konkrete undervisningsblokke, så kan du vende idéer, vinkler og opbygning med udgangspunkt i kursusbeskrivelsen her.</div>
-        <div class="sparring-layout">
-          <div class="sparring-main">
+        <div class="split-side">
+          <div class="split-side-main">
             <div id="sparringStarters" class="try-chips" style="margin-top:10px;"></div>
             <div id="sparringThread" class="history"></div>
             <div id="sparringState" class="small"></div>
@@ -783,9 +783,9 @@
               </div>
             </div>
           </div>
-          <aside class="sparring-side">
-            <button id="sparringNewBtn" class="sparring-new">＋ Ny samtale</button>
-            <div id="sparringList" class="sparring-list"></div>
+          <aside class="split-side-rail">
+            <button id="sparringNewBtn" class="side-new">＋ Ny samtale</button>
+            <div id="sparringList" class="side-list"></div>
           </aside>
         </div>
       </section>
@@ -888,6 +888,8 @@
       <section class="card">
         <h3 id="workshopTitle">Øvelser</h3>
         <div class="small" id="workshopSub">Design en øvelse til en undervisningsgang med afsæt i dit pensum. Vælg rammerne, så skriver AI et udkast, du kan redigere og gemme.</div>
+        <div class="split-side">
+          <div class="split-side-main">
         <div class="row">
           <label id="exTypeLabel" for="exTypeSelect" class="small">Øvelsestype</label>
           <select id="exTypeSelect" style="max-width:260px;">
@@ -936,9 +938,13 @@
             <button id="exSaveBtn" class="primary">Gem øvelse</button>
           </div>
         </div>
-        <div class="small"><strong id="savedExercisesTitle">Gemte øvelser</strong></div>
-        <div id="exSavedState" class="small"></div>
-        <div id="exSavedList" class="stack"></div>
+          </div>
+          <aside class="split-side-rail">
+            <div class="small" style="margin-bottom:6px;"><strong id="savedExercisesTitle">Gemte øvelser</strong></div>
+            <div id="exSavedState" class="small"></div>
+            <div id="exSavedList" class="side-list"></div>
+          </aside>
+        </div>
       </section>
 
       </div>
@@ -1103,9 +1109,9 @@
     <!-- A direct child of <body>, and before the script that binds it: inside
          the conversation list a positioned menu is clipped by the scrolling,
          and inside #viewLanding it is display:none whenever a course is open. -->
-    <div id="sparringMenu" class="sparring-menu hidden" role="menu">
-      <button type="button" role="menuitem" data-menu-action="rename" id="sparringMenuRename">Omdøb</button>
-      <button type="button" role="menuitem" class="danger" data-menu-action="delete" id="sparringMenuDelete">Slet</button>
+    <div id="sideMenu" class="side-menu hidden" role="menu">
+      <button type="button" role="menuitem" data-menu-action="rename" id="sideMenuRename">Omdøb</button>
+      <button type="button" role="menuitem" class="danger" data-menu-action="delete" id="sideMenuDelete">Slet</button>
     </div>
 
     <script>
@@ -1391,9 +1397,6 @@
           exSaved: "Øvelsen er gemt.",
           savedExercisesTitle: "Gemte øvelser",
           noSavedExercises: "Ingen gemte øvelser endnu.",
-          copyExerciseBtn: "Kopiér tekst",
-          exCopied: "Øvelsen er kopieret.",
-          exDeleteConfirm: "Slet denne øvelse?",
           courseInfoTitle: "Information om kurset",
           courseTitlePlaceholder: "Fx 'Politisk kommunikation, E2025'",
           courseDescPlaceholder: "Kursets formål, indhold og læringsmål – udfyldes automatisk, hvis du henter fra study.ruc.dk",
@@ -1686,9 +1689,6 @@
           exSaved: "Exercise saved.",
           savedExercisesTitle: "Saved exercises",
           noSavedExercises: "No saved exercises yet.",
-          copyExerciseBtn: "Copy text",
-          exCopied: "Exercise copied.",
-          exDeleteConfirm: "Delete this exercise?",
           courseInfoTitle: "Course information",
           courseTitlePlaceholder: "E.g. 'Political Communication, F2025'",
           courseDescPlaceholder: "The course aims, content and learning goals – auto-filled if you fetch from study.ruc.dk",
@@ -1841,8 +1841,8 @@
           ["sparringTitle", "sparringTitle"],
           ["sparringSub", "sparringSub"],
           ["sparringNewBtn", "sparringNewBtn"],
-          ["sparringMenuRename", "renameBtn"],
-          ["sparringMenuDelete", "deleteBtn"],
+          ["sideMenuRename", "renameBtn"],
+          ["sideMenuDelete", "deleteBtn"],
           ["llmSettingsSummary", "llmSettingsSummary"],
           ["llmSettingsSub", "llmSettingsSub"],
           ["llmProviderLabel", "llmProviderLabel"],
@@ -2823,7 +2823,7 @@
             .map((c) => {
               const title = (c.title || "").trim() || t("sparringUntitled");
               const active = String(c.id) === String(sparringConversationId) ? " active" : "";
-              return `<div class="sparring-item" data-id="${c.id}">`
+              return `<div class="side-item" data-id="${c.id}">`
                 + `<button type="button" class="open${active}" data-open="${c.id}" title="${escapeHtml(title)}">${escapeHtml(title)}</button>`
                 + `<button type="button" class="more" data-more="${c.id}" data-title="${escapeHtml(title)}" aria-haspopup="true" aria-expanded="false" aria-label="${escapeHtml(t("sparringMoreLabel"))}">⋯</button>`
                 + `</div>`;
@@ -2912,19 +2912,27 @@
         }
       });
       document.getElementById("sparringNewBtn").addEventListener("click", startNewSparring);
-      function closeSparringMenus() {
-        const menu = document.getElementById("sparringMenu");
+      // One floating menu serves every side list; the trigger says which list
+      // and which row it belongs to.
+      const SIDE_MENU_ACTIONS = {};
+
+      function closeSideMenus() {
+        const menu = document.getElementById("sideMenu");
         if (menu) {
           menu.classList.add("hidden");
-          menu.dataset.conversationId = "";
+          menu.dataset.itemId = "";
+          menu.dataset.kind = "";
         }
         document.querySelectorAll("[data-more]").forEach((b) => b.setAttribute("aria-expanded", "false"));
       }
 
-      function openSparringMenu(trigger) {
-        const menu = document.getElementById("sparringMenu");
-        menu.dataset.conversationId = trigger.getAttribute("data-more");
-        menu.dataset.conversationTitle = trigger.getAttribute("data-title") || "";
+      function openSideMenu(trigger, kind) {
+        const menu = document.getElementById("sideMenu");
+        menu.dataset.itemId = trigger.getAttribute("data-more");
+        menu.dataset.itemTitle = trigger.getAttribute("data-title") || "";
+        menu.dataset.kind = kind;
+        const actions = SIDE_MENU_ACTIONS[kind] || {};
+        document.getElementById("sideMenuRename").classList.toggle("hidden", !actions.rename);
         // Show it before measuring: a hidden element has no dimensions.
         menu.classList.remove("hidden");
         const box = trigger.getBoundingClientRect();
@@ -2934,7 +2942,7 @@
         menu.style.top = `${fitsBelow ? box.bottom + gap : box.top - gap - size.height}px`;
         menu.style.left = `${Math.max(8, Math.min(box.right - size.width, window.innerWidth - size.width - 8))}px`;
         trigger.setAttribute("aria-expanded", "true");
-        menu.querySelector("button")?.focus();
+        menu.querySelector("button:not(.hidden)")?.focus();
       }
 
       async function renameSparringConversation(conversationId, current) {
@@ -2954,48 +2962,57 @@
         }
       }
 
-      document.getElementById("sparringList").addEventListener("click", (ev) => {
-        const more = ev.target.closest("[data-more]");
-        if (more) {
-          const menu = document.getElementById("sparringMenu");
-          const wasOpen =
-            !menu.classList.contains("hidden")
-            && menu.dataset.conversationId === more.getAttribute("data-more");
-          closeSparringMenus();
-          if (!wasOpen) openSparringMenu(more);
-          return;
-        }
-        const open = ev.target.closest("[data-open]");
-        if (open) {
-          closeSparringMenus();
-          openSparringConversation(open.getAttribute("data-open"));
-        }
-      });
+      SIDE_MENU_ACTIONS.sparring = {
+        open: openSparringConversation,
+        rename: renameSparringConversation,
+        delete: deleteSparringConversation,
+      };
 
-      document.getElementById("sparringMenu").addEventListener("click", async (ev) => {
+      function bindSideList(listId, kind) {
+        document.getElementById(listId).addEventListener("click", (ev) => {
+          const more = ev.target.closest("[data-more]");
+          if (more) {
+            const menu = document.getElementById("sideMenu");
+            const wasOpen =
+              !menu.classList.contains("hidden")
+              && menu.dataset.kind === kind
+              && menu.dataset.itemId === more.getAttribute("data-more");
+            closeSideMenus();
+            if (!wasOpen) openSideMenu(more, kind);
+            return;
+          }
+          const open = ev.target.closest("[data-open]");
+          if (open) {
+            closeSideMenus();
+            SIDE_MENU_ACTIONS[kind]?.open?.(open.getAttribute("data-open"));
+          }
+        });
+      }
+
+      bindSideList("sparringList", "sparring");
+
+      document.getElementById("sideMenu").addEventListener("click", async (ev) => {
         const action = ev.target.closest("[data-menu-action]")?.getAttribute("data-menu-action");
         if (!action) return;
-        const menu = document.getElementById("sparringMenu");
-        const id = menu.dataset.conversationId;
-        const title = menu.dataset.conversationTitle;
-        closeSparringMenus();
+        const menu = document.getElementById("sideMenu");
+        const { itemId: id, itemTitle: title, kind } = menu.dataset;
+        closeSideMenus();
         if (!id) return;
-        if (action === "rename") await renameSparringConversation(id, title);
-        if (action === "delete") await deleteSparringConversation(id);
+        await SIDE_MENU_ACTIONS[kind]?.[action]?.(id, title);
       });
 
       // A menu left open behind a click, a scroll or a resize is a stuck menu
       // -- and once detached from its trigger it also points at the wrong row.
       document.addEventListener("click", (ev) => {
-        if (!ev.target.closest("#sparringList") && !ev.target.closest("#sparringMenu")) {
-          closeSparringMenus();
+        if (!ev.target.closest(".side-list") && !ev.target.closest("#sideMenu")) {
+          closeSideMenus();
         }
       });
       document.addEventListener("keydown", (ev) => {
-        if (ev.key === "Escape") closeSparringMenus();
+        if (ev.key === "Escape") closeSideMenus();
       });
-      window.addEventListener("resize", closeSparringMenus);
-      document.addEventListener("scroll", closeSparringMenus, true);
+      window.addEventListener("resize", closeSideMenus);
+      document.addEventListener("scroll", closeSideMenus, true);
       document.getElementById("sparringStarters").addEventListener("click", (ev) => {
         const chip = ev.target.closest("[data-starter]");
         if (chip) sendSparring(chip.getAttribute("data-starter"));
@@ -3491,6 +3508,8 @@
       const exSavedStateEl = document.getElementById("exSavedState");
       const exSavedListEl = document.getElementById("exSavedList");
       let exDraftText = "";
+      let savedExercises = {};
+      let openExerciseId = null;
       let exDraftType = "group_exercise";
 
       async function refreshSavedExercises() {
@@ -3498,24 +3517,52 @@
           const data = await api("/exercises");
           const items = data.exercises || [];
           exSavedStateEl.innerHTML = items.length ? "" : `<span>${escapeHtml(t("noSavedExercises"))}</span>`;
-          exSavedListEl.innerHTML = items.map((e) => `
-            <details class="small" style="border:1px solid var(--border);border-radius:10px;padding:8px;">
-              <summary style="cursor:pointer;"><strong>${escapeHtml(e.title)}</strong> <span class="mono">${escapeHtml(e.exercise_type)}</span></summary>
-              <div class="answer">${markdownToHtml(e.content || "")}</div>
-              <div class="row">
-                <button data-action="copy-exercise" data-id="${e.id}">${escapeHtml(t("copyExerciseBtn"))}</button>
-                <button data-action="delete-exercise" data-id="${e.id}" class="warn">${escapeHtml(t("deleteBtn"))}</button>
-              </div>
-            </details>
-          `).join("");
-          exSavedListEl.dataset.items = JSON.stringify(Object.fromEntries(items.map((e) => [String(e.id), e.content || ""])));
+          exSavedListEl.innerHTML = items
+            .map((e) => {
+              const title = (e.title || "").trim() || t("sparringUntitled");
+              const active = String(e.id) === String(openExerciseId) ? " active" : "";
+              return `<div class="side-item" data-id="${e.id}">`
+                + `<button type="button" class="open${active}" data-open="${e.id}" title="${escapeHtml(title)}">${escapeHtml(title)}</button>`
+                + `<button type="button" class="more" data-more="${e.id}" data-title="${escapeHtml(title)}" aria-haspopup="true" aria-expanded="false" aria-label="${escapeHtml(t("sparringMoreLabel"))}">⋯</button>`
+                + `</div>`;
+            })
+            .join("");
+          savedExercises = Object.fromEntries(items.map((e) => [String(e.id), e]));
         } catch (err) {
+          savedExercises = {};
           if (!isNoCourseError(err.message)) {
             exSavedStateEl.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
           } else {
             exSavedStateEl.innerHTML = "";
             exSavedListEl.innerHTML = "";
           }
+        }
+      }
+
+      function openSavedExercise(exerciseId) {
+        const item = savedExercises[String(exerciseId)];
+        if (!item) return;
+        openExerciseId = Number(exerciseId);
+        exDraftText = item.content || "";
+        exDraftEl.innerHTML = markdownToHtml(exDraftText);
+        // Reopening is for reading and reusing, not for saving a duplicate.
+        exSaveRowEl.classList.add("hidden");
+        exStateEl.innerHTML = `<span class="ok">${escapeHtml(item.title || "")}</span>`;
+        exDraftEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        refreshSavedExercises();
+      }
+
+      async function deleteSavedExercise(exerciseId) {
+        try {
+          await api(`/exercises/${exerciseId}`, { method: "DELETE" });
+          if (String(exerciseId) === String(openExerciseId)) {
+            openExerciseId = null;
+            exDraftEl.innerHTML = "";
+            exDraftText = "";
+          }
+          await refreshSavedExercises();
+        } catch (err) {
+          exSavedStateEl.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
         }
       }
 
@@ -3582,29 +3629,11 @@
         }
       });
 
-      exSavedListEl.addEventListener("click", async (ev) => {
-        const target = ev.target.closest("[data-action]");
-        if (!target) return;
-        const id = target.getAttribute("data-id");
-        const action = target.getAttribute("data-action");
-        if (action === "delete-exercise") {
-          if (!confirm(t("exDeleteConfirm"))) return;
-          try {
-            await api(`/exercises/${id}`, { method: "DELETE" });
-            await refreshSavedExercises();
-          } catch (err) {
-            exSavedStateEl.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
-          }
-        } else if (action === "copy-exercise") {
-          try {
-            const items = JSON.parse(exSavedListEl.dataset.items || "{}");
-            await copyToClipboard(items[id] || "");
-            exSavedStateEl.innerHTML = `<span class="ok">${escapeHtml(t("exCopied"))}</span>`;
-          } catch (err) {
-            exSavedStateEl.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
-          }
-        }
-      });
+      SIDE_MENU_ACTIONS.exercise = {
+        open: openSavedExercise,
+        delete: deleteSavedExercise,
+      };
+      bindSideList("exSavedList", "exercise");
 
       document.getElementById("loginBtn").addEventListener("click", async () => {
         try {
