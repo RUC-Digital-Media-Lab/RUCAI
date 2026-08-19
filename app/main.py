@@ -48,6 +48,11 @@ from .config import ensure_data_dirs, load_settings
 from .course_import import CourseImportError, import_course_from_url
 from .exercises import EXERCISE_TYPES, generate_exercise
 from .db import (
+    create_chat_conversation,
+    delete_chat_conversation,
+    get_chat_conversation,
+    list_chat_conversations,
+    rename_chat_conversation,
     add_sparring_messages,
     create_sparring_conversation,
     delete_sparring_conversation,
@@ -254,9 +259,14 @@ class ExerciseSaveRequest(BaseModel):
 
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1)
+    conversation_id: Optional[int] = None
     k: Union[int, Literal["auto"]] = "auto"
     ui_language: Literal["da", "en"] = "da"
     answer_language: Optional[Literal["da", "en"]] = None
+
+
+class ChatRenameRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
 
 
 class SparringTurn(BaseModel):
@@ -2101,6 +2111,56 @@ def chat_history(
     return {"course_id": course_id, "messages": messages}
 
 
+@app.get("/chat/conversations")
+def read_chat_conversations(username: str = Depends(require_auth)) -> dict[str, object]:
+    settings = load_settings()
+    course = _active_course_for_request(username)
+    with get_connection(settings) as conn:
+        items = list_chat_conversations(conn, int(course["id"]))
+    return {"conversations": items}
+
+
+@app.get("/chat/conversations/{conversation_id}")
+def read_chat_conversation(
+    conversation_id: int, username: str = Depends(require_auth)
+) -> dict[str, object]:
+    settings = load_settings()
+    course = _active_course_for_request(username)
+    with get_connection(settings) as conn:
+        messages = get_chat_conversation(conn, int(course["id"]), conversation_id)
+    if messages is None:
+        raise HTTPException(status_code=404, detail="Samtalen blev ikke fundet.")
+    return {"conversation_id": conversation_id, "messages": messages}
+
+
+@app.put("/chat/conversations/{conversation_id}/title")
+def rename_chat(
+    conversation_id: int, req: ChatRenameRequest, username: str = Depends(require_auth)
+) -> dict[str, object]:
+    settings = load_settings()
+    course = _active_course_for_request(username)
+    with get_connection(settings) as conn:
+        renamed = rename_chat_conversation(conn, int(course["id"]), conversation_id, req.title)
+        conn.commit()
+    if not renamed:
+        raise HTTPException(status_code=404, detail="Samtalen blev ikke fundet.")
+    return {"conversation_id": conversation_id, "title": req.title.strip()}
+
+
+@app.delete("/chat/conversations/{conversation_id}")
+def remove_chat_conversation(
+    conversation_id: int, username: str = Depends(require_auth)
+) -> dict[str, object]:
+    settings = load_settings()
+    course = _active_course_for_request(username)
+    with get_connection(settings) as conn:
+        deleted = delete_chat_conversation(conn, int(course["id"]), conversation_id)
+        conn.commit()
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Samtalen blev ikke fundet.")
+    return {"deleted": conversation_id}
+
+
 @app.delete("/chat/history")
 def clear_chat_history(username: str = Depends(require_auth)) -> dict[str, object]:
     settings = load_settings()
@@ -2230,10 +2290,14 @@ def chat(req: ChatRequest, username: str = Depends(require_auth)) -> dict[str, o
     language = _effective_language(req.ui_language, req.answer_language)
     course = _active_course_for_request(username)
     course_id = int(course["id"])
+    conversation_id = req.conversation_id
     with get_connection(settings) as conn:
         editable = get_course_prompt(conn, course_id) or DEFAULT_EDITABLE_INSTRUCTIONS
         try:
-            history = list_chat_messages_for_course(conn, course_id, limit=20)
+            if conversation_id is not None:
+                history = get_chat_conversation(conn, course_id, conversation_id) or []
+            else:
+                history = []
         except Exception:
             history = []
     try:
@@ -2263,9 +2327,17 @@ def chat(req: ChatRequest, username: str = Depends(require_auth)) -> dict[str, o
     response["course_id"] = course_id
     with get_connection(settings) as conn:
         try:
-            insert_chat_message(conn, course_id, "user", req.message)
-            insert_chat_message(conn, course_id, "assistant", str(response.get("answer", "")))
+            if conversation_id is None or get_chat_conversation(conn, course_id, conversation_id) is None:
+                # A missing or foreign conversation starts a new thread rather
+                # than losing the answer the teacher just waited for.
+                conversation_id = create_chat_conversation(conn, course_id, req.message)
+            insert_chat_message(conn, course_id, "user", req.message, conversation_id)
+            insert_chat_message(
+                conn, course_id, "assistant", str(response.get("answer", "")), conversation_id
+            )
             conn.commit()
         except Exception:
-            pass
+            logger.warning("Could not save the chat exchange", exc_info=True)
+            conversation_id = None
+    response["conversation_id"] = conversation_id
     return response

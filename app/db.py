@@ -254,6 +254,58 @@ def ensure_schema(settings: Settings) -> None:
             )
             cur.execute(
                 """
+                CREATE TABLE IF NOT EXISTS chat_conversations (
+                    id BIGSERIAL PRIMARY KEY,
+                    course_id BIGINT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+                    title TEXT NOT NULL DEFAULT '',
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                );
+                """
+            )
+            cur.execute(
+                """
+                SELECT EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_name = 'chat_messages' AND column_name = 'conversation_id'
+                );
+                """
+            )
+            if not cur.fetchone()[0]:
+                cur.execute(
+                    """
+                    ALTER TABLE chat_messages ADD COLUMN conversation_id BIGINT
+                    REFERENCES chat_conversations(id) ON DELETE CASCADE;
+                    """
+                )
+            # Existing courses have one unnamed thread each. Give it a home so
+            # the archive is populated rather than starting empty on upgrade.
+            cur.execute(
+                """
+                INSERT INTO chat_conversations (course_id, title)
+                SELECT DISTINCT course_id, 'Tidligere chat'
+                FROM chat_messages
+                WHERE conversation_id IS NULL;
+                """
+            )
+            cur.execute(
+                """
+                UPDATE chat_messages m
+                SET conversation_id = c.id
+                FROM chat_conversations c
+                WHERE m.conversation_id IS NULL
+                  AND c.course_id = m.course_id
+                  AND c.title = 'Tidligere chat';
+                """
+            )
+            cur.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_chat_messages_conversation
+                ON chat_messages(conversation_id);
+                """
+            )
+            cur.execute(
+                """
                 CREATE TABLE IF NOT EXISTS sparring_conversations (
                     id BIGSERIAL PRIMARY KEY,
                     course_id BIGINT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
@@ -1280,15 +1332,107 @@ def delete_sparring_conversation(
         return cur.rowcount > 0
 
 
-def insert_chat_message(conn: psycopg.Connection, course_id: int, role: str, content: str) -> None:
+def create_chat_conversation(conn: psycopg.Connection, course_id: int, title: str) -> int:
+    with conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO chat_conversations (course_id, title) VALUES (%s, %s) RETURNING id;",
+            (course_id, (title or "").strip()[:SPARRING_TITLE_CHARS]),
+        )
+        return int(cur.fetchone()[0])
+
+
+def list_chat_conversations(conn: psycopg.Connection, course_id: int) -> list[dict[str, Any]]:
     with conn.cursor() as cur:
         cur.execute(
             """
-            INSERT INTO chat_messages (course_id, role, content)
-            VALUES (%s, %s, %s);
+            SELECT c.id, c.title, c.updated_at, COUNT(m.id)
+            FROM chat_conversations c
+            LEFT JOIN chat_messages m ON m.conversation_id = c.id
+            WHERE c.course_id = %s
+            GROUP BY c.id
+            ORDER BY c.updated_at DESC;
             """,
-            (course_id, role, content),
+            (course_id,),
         )
+        rows = cur.fetchall()
+    return [
+        {
+            "id": r[0],
+            "title": r[1],
+            "updated_at": r[2].isoformat() if isinstance(r[2], datetime) else r[2],
+            "message_count": r[3],
+        }
+        for r in rows
+    ]
+
+
+def get_chat_conversation(
+    conn: psycopg.Connection, course_id: int, conversation_id: int
+) -> Optional[list[dict[str, Any]]]:
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT 1 FROM chat_conversations WHERE id = %s AND course_id = %s;",
+            (conversation_id, course_id),
+        )
+        if cur.fetchone() is None:
+            return None
+        cur.execute(
+            "SELECT id, role, content, created_at FROM chat_messages WHERE conversation_id = %s ORDER BY id;",
+            (conversation_id,),
+        )
+        return [
+            {
+                "id": r[0],
+                "role": r[1],
+                "content": r[2],
+                "created_at": r[3].isoformat() if isinstance(r[3], datetime) else r[3],
+            }
+            for r in cur.fetchall()
+        ]
+
+
+def rename_chat_conversation(
+    conn: psycopg.Connection, course_id: int, conversation_id: int, title: str
+) -> bool:
+    with conn.cursor() as cur:
+        cur.execute(
+            "UPDATE chat_conversations SET title = %s WHERE id = %s AND course_id = %s;",
+            ((title or "").strip()[:SPARRING_TITLE_CHARS], conversation_id, course_id),
+        )
+        return cur.rowcount > 0
+
+
+def delete_chat_conversation(
+    conn: psycopg.Connection, course_id: int, conversation_id: int
+) -> bool:
+    with conn.cursor() as cur:
+        cur.execute(
+            "DELETE FROM chat_conversations WHERE id = %s AND course_id = %s;",
+            (conversation_id, course_id),
+        )
+        return cur.rowcount > 0
+
+
+def insert_chat_message(
+    conn: psycopg.Connection,
+    course_id: int,
+    role: str,
+    content: str,
+    conversation_id: Optional[int] = None,
+) -> None:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO chat_messages (course_id, role, content, conversation_id)
+            VALUES (%s, %s, %s, %s);
+            """,
+            (course_id, role, content, conversation_id),
+        )
+        if conversation_id is not None:
+            cur.execute(
+                "UPDATE chat_conversations SET updated_at = NOW() WHERE id = %s;",
+                (conversation_id,),
+            )
 
 
 def list_chat_messages_for_course(

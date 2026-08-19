@@ -866,20 +866,27 @@
 
       <section class="card">
         <h3 id="chatTitle">Chat</h3>
-        <div id="modelState" class="small hidden"></div>
-        <div id="chatStatus" class="small"></div>
-        <div id="answer" class="answer"></div>
-        <div id="sources"></div>
-        <div class="small"><strong id="referenceMentionsTitle">Nævnt i pensumtekster (ikke pensumkilder)</strong></div>
-        <div id="referenceMentions"></div>
-        <div class="small"><strong id="chatHistoryTitle">Samtalehistorik</strong> <span id="chatHistorySub">(for aktivt kursus)</span></div>
-        <div id="chatHistory" class="history"></div>
-        <div class="chat-compose">
-          <textarea id="question" placeholder="Spørg ind til pensum, teksterne eller øvelserne..."></textarea>
-          <div class="chat-actions">
-            <button id="chatBtn" class="primary">Spørg</button>
-            <button id="newChatBtn" class="warn">Ny samtale</button>
+        <div class="split-side">
+          <div class="split-side-main">
+            <div id="modelState" class="small hidden"></div>
+            <div id="chatStatus" class="small"></div>
+            <div id="answer" class="answer"></div>
+            <div id="sources"></div>
+            <div class="small"><strong id="referenceMentionsTitle">Nævnt i pensumtekster (ikke pensumkilder)</strong></div>
+            <div id="referenceMentions"></div>
+            <div id="chatHistory" class="history"></div>
+            <div class="chat-compose">
+              <textarea id="question" placeholder="Spørg ind til pensum, teksterne eller øvelserne..."></textarea>
+              <div class="chat-actions">
+                <button id="chatBtn" class="primary">Spørg</button>
+              </div>
+            </div>
           </div>
+          <aside class="split-side-rail">
+            <button id="newChatBtn" class="side-new">＋ Ny samtale</button>
+            <div id="chatConversationsState" class="small"></div>
+            <div id="chatConversations" class="side-list"></div>
+          </aside>
         </div>
       </section>
 
@@ -1429,7 +1436,7 @@
           chatHistorySub: "(for aktivt kursus)",
           questionPlaceholder: "Spørg ind til pensum, teksterne eller øvelserne...",
           chatBtn: "Spørg",
-          newChatBtn: "Ny samtale",
+          newChatBtn: "＋ Ny samtale",
           instancesTitle: "Skab studenter-chatvinduer",
           instancesSub: "Publicér en låst chatbot til studerende ud fra aktivt kursus.",
           instanceFieldsHint: "Chatvindue-navn er den interne titel i underviser-overblikket. Adgangskode er det, studerende bruger til login.",
@@ -1721,7 +1728,7 @@
           chatHistorySub: "(for active course)",
           questionPlaceholder: "Ask about curriculum, texts, or exercises...",
           chatBtn: "Ask",
-          newChatBtn: "New chat",
+          newChatBtn: "＋ New conversation",
           instancesTitle: "Create student chat windows",
           instancesSub: "Publish a locked chatbot for students from the active course.",
           instanceFieldsHint: "Chat window name is an internal teacher label. Student access password is what students use to log in.",
@@ -3047,6 +3054,7 @@
           await refreshModel();
           await refreshDocuments();
           await refreshChatHistory();
+          await refreshChatConversations();
           await refreshInstances();
           await refreshSavedExercises();
           await refreshLiveSystemPromptPreview();
@@ -3075,9 +3083,91 @@
         }
       }
 
-      async function refreshChatHistory() {
+      let chatConversationId = null;
+
+      async function refreshChatConversations() {
+        const list = document.getElementById("chatConversations");
+        if (!list || !activeCourseId) return;
         try {
-          const data = await api("/chat/history?limit=100");
+          const data = await api("/chat/conversations");
+          const items = data.conversations || [];
+          if (!items.length) {
+            list.innerHTML = `<div class="small" style="padding:6px 2px;">${escapeHtml(t("sparringNoHistory"))}</div>`;
+            return;
+          }
+          list.innerHTML = items
+            .map((c) => {
+              const title = (c.title || "").trim() || t("sparringUntitled");
+              const active = String(c.id) === String(chatConversationId) ? " active" : "";
+              return `<div class="side-item" data-id="${c.id}">`
+                + `<button type="button" class="open${active}" data-open="${c.id}" title="${escapeHtml(title)}">${escapeHtml(title)}</button>`
+                + `<button type="button" class="more" data-more="${c.id}" data-title="${escapeHtml(title)}" aria-haspopup="true" aria-expanded="false" aria-label="${escapeHtml(t("sparringMoreLabel"))}">⋯</button>`
+                + `</div>`;
+            })
+            .join("");
+        } catch (err) {
+          if (!isNoCourseError(err.message)) {
+            list.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
+          }
+        }
+      }
+
+      async function openChatConversation(conversationId) {
+        try {
+          chatConversationId = Number(conversationId);
+          answerEl.innerHTML = "";
+          sourcesEl.innerHTML = "";
+          referenceMentionsEl.innerHTML = "";
+          await refreshChatHistory();
+          await refreshChatConversations();
+        } catch (err) {
+          chatStatus.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
+        }
+      }
+
+      async function renameChatConversation(conversationId, current) {
+        const next = prompt(t("sparringRenamePrompt"), current || "");
+        if (next === null) return;
+        const title = next.trim();
+        if (!title) return;
+        try {
+          await api(`/chat/conversations/${conversationId}/title`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ title }),
+          });
+          await refreshChatConversations();
+        } catch (err) {
+          chatStatus.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
+        }
+      }
+
+      async function deleteChatConversation(conversationId) {
+        try {
+          await api(`/chat/conversations/${conversationId}`, { method: "DELETE" });
+          if (String(conversationId) === String(chatConversationId)) startNewChat();
+          await refreshChatConversations();
+        } catch (err) {
+          chatStatus.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
+        }
+      }
+
+      function startNewChat() {
+        chatConversationId = null;
+        answerEl.innerHTML = "";
+        sourcesEl.innerHTML = "";
+        referenceMentionsEl.innerHTML = "";
+        chatHistoryEl.innerHTML = `<div class="small">${escapeHtml(t("noMessages"))}</div>`;
+        chatStatus.innerHTML = "";
+      }
+
+      async function refreshChatHistory() {
+        if (!chatConversationId) {
+          chatHistoryEl.innerHTML = `<div class="small">${escapeHtml(t("noMessages"))}</div>`;
+          return;
+        }
+        try {
+          const data = await api(`/chat/conversations/${chatConversationId}`);
           const items = data.messages || [];
           if (!items.length) {
             chatHistoryEl.innerHTML = `<div class="small">${escapeHtml(t("noMessages"))}</div>`;
@@ -3653,6 +3743,7 @@
           await refreshModel();
           await refreshDocuments();
           await refreshChatHistory();
+          await refreshChatConversations();
           await refreshInstances();
           await refreshSavedExercises();
           await refreshLiveSystemPromptPreview();
@@ -3800,6 +3891,7 @@
       let newWorkspaceType = "teaching";
 
       function resetSparring() {
+        chatConversationId = null;
         sparringConversationId = null;
         sparringHistory = [];
         const stateEl = document.getElementById("sparringState");
@@ -4094,13 +4186,16 @@
               k,
               ui_language: uiLang,
               answer_language: answerLanguage,
+              conversation_id: chatConversationId,
             }),
           });
+          if (data.conversation_id) chatConversationId = Number(data.conversation_id);
           stopThinking(chatStatus);
           chatStatus.innerHTML = `<span class="ok">${escapeHtml(t("done"))}</span> <span class="mono">intent=${escapeHtml(data.intent || "narrow")} | ${escapeHtml(t("sourceLabel"))}=${data.source_count ?? 0} | ${escapeHtml(t("chunkLabel"))}=${data.chunk_count ?? 0} | ${escapeHtml(t("roundsLabel"))}=${data.retrieval_rounds ?? 1}</span>`;
           renderGroupedSources(sourcesEl, data);
           if (!openPanels.includes("sources")) openPanel("sources");
           answerEl.innerHTML = markdownToHtml(data.answer || "", citationRefsFromData(data), "teacher-source-ref");
+          await refreshChatConversations();
           renderReferenceMentions(referenceMentionsEl, data);
           document.getElementById("question").value = "";
           await refreshChatHistory();
@@ -4112,21 +4207,19 @@
         }
       });
 
-      document.getElementById("newChatBtn").addEventListener("click", async () => {
-        const ok = confirm(uiLang === "en" ? "Are you sure? This deletes the current conversation history." : "Er du sikker? Det sletter den nuværende samtalehistorik.");
-        if (!ok) return;
-        try {
-          stopThinking(chatStatus);
-          await api("/chat/history", { method: "DELETE" });
-          answerEl.innerHTML = "";
-          sourcesEl.innerHTML = "";
-          referenceMentionsEl.innerHTML = "";
-          chatStatus.innerHTML = `<span class="ok">${escapeHtml(uiLang === "en" ? "New chat started." : "Ny samtale startet.")}</span>`;
-          await refreshChatHistory();
-        } catch (err) {
-          chatStatus.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
-        }
+      // Starting a new chat no longer destroys the old one: it is archived and
+      // reachable in the list beside the chat.
+      document.getElementById("newChatBtn").addEventListener("click", () => {
+        stopThinking(chatStatus);
+        startNewChat();
       });
+
+      SIDE_MENU_ACTIONS.chat = {
+        open: openChatConversation,
+        rename: renameChatConversation,
+        delete: deleteChatConversation,
+      };
+      bindSideList("chatConversations", "chat");
 
       for (const [name, btn] of Object.entries(navBtns)) {
         btn.addEventListener("click", () => showView(name));
@@ -4420,6 +4513,7 @@
           await refreshPrompt();
           await refreshDocuments();
           await refreshChatHistory();
+          await refreshChatConversations();
           await refreshInstances();
           await refreshSavedExercises();
           await refreshLiveSystemPromptPreview();
