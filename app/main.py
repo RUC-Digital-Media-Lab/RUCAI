@@ -497,7 +497,7 @@ def set_runtime_model(req: RuntimeModelRequest, username: str = Depends(require_
     }
 
 
-def _chat_model_choices(settings) -> list[str]:
+def _chat_model_choices(settings) -> list[dict[str, str]]:
     """Local models offered in the model menu.
 
     The curated list, narrowed to what is actually pulled on this host. A
@@ -506,13 +506,15 @@ def _chat_model_choices(settings) -> list[str]:
     now is always included, so a deliberate choice is never dropped from the
     menu it appears in.
     """
-    curated = [m["id"] for m in OLLAMA_RECOMMENDED_MODELS]
+    labels = {m["id"]: m["label"] for m in OLLAMA_RECOMMENDED_MODELS}
     installed = list_installed_ollama_models(settings)
-    options = [m for m in curated if m in installed] if installed else list(curated)
+    chosen = [m for m in labels if m in installed] if installed else list(labels)
     for name in _runtime_model_options(settings):
-        if name not in options:
-            options.append(name)
-    return options
+        if name not in chosen:
+            chosen.append(name)
+    # A model kept only because it is configured has no curated label; its id
+    # is the honest thing to show rather than an invented description.
+    return [{"id": name, "label": labels.get(name, name)} for name in chosen]
 
 
 def _llm_settings_payload(settings) -> dict[str, object]:

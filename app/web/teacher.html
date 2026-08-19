@@ -3110,7 +3110,11 @@
 
           const ollamaSelect = document.getElementById("llmOllamaModel");
           ollamaSelect.innerHTML = (data.ollama_models || [])
-            .map((m) => `<option value="${escapeHtml(String(m))}">${escapeHtml(String(m))}</option>`)
+            .map((m) => {
+              const id = typeof m === "string" ? m : m.id;
+              const label = typeof m === "string" ? m : m.label || m.id;
+              return `<option value="${escapeHtml(id)}">${escapeHtml(label)}</option>`;
+            })
             .join("");
           if (provider === "ollama" && data.chat_model) ollamaSelect.value = data.chat_model;
 
@@ -3237,7 +3241,9 @@
         const select = document.getElementById("sbModelSelect");
         if (!select) return;
         const current = `${data.provider}|${data.chat_model || ""}`;
-        const local = (data.ollama_models || []).map((m) => (typeof m === "string" ? m : m.id));
+        const local = (data.ollama_models || []).map((m) =>
+          typeof m === "string" ? { id: m, label: m } : { id: m.id, label: m.label || m.id }
+        );
         const remote = (data.openrouter_models || []).map((m) => ({
           id: m.id,
           label: m.label || m.name || m.id,
@@ -3245,7 +3251,7 @@
         const opt = (value, label, disabled) =>
           `<option value="${escapeHtml(value)}"${value === current ? " selected" : ""}${disabled ? " disabled" : ""}>${escapeHtml(label)}</option>`;
         let html = `<optgroup label="${escapeHtml(t("llmProviderOllamaLabel"))}">`
-          + local.map((m) => opt(`ollama|${m}`, m, false)).join("")
+          + local.map((m) => opt(`ollama|${m.id}`, m.label, false)).join("")
           + "</optgroup>";
         // Without a key the remote models are visible but not selectable, so
         // the menu explains what is missing rather than hiding the option.

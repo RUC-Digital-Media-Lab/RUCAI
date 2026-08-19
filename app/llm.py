@@ -19,11 +19,11 @@ OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 OLLAMA_RECOMMENDED_MODELS: list[dict[str, str]] = [
     {
         "id": "gemma4:12b",
-        "label": "Gemma 4 12B",
+        "label": "Gemma 4 12B (standard, 12 mia. parametre)",
     },
     {
         "id": "qwen2.5:14b",
-        "label": "Qwen 2.5 14B",
+        "label": "Qwen 2.5 14B (større, ældre generation)",
     },
 ]
 

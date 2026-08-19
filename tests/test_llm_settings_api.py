@@ -468,16 +468,18 @@ def test_menu_offers_only_curated_models(monkeypatch):
         lambda s: ["gemma4:12b", "gpt-oss:120b", "llama2:latest", "mistral:7b"],
     )
     monkeypatch.setattr(main, "_runtime_model_options", lambda s: ["gemma4:12b"])
-    assert main._chat_model_choices(_settings()) == ["gemma4:12b"]
+    assert [m["id"] for m in main._chat_model_choices(_settings())] == ["gemma4:12b"]
 
 
 def test_menu_keeps_a_configured_model_that_is_not_curated(monkeypatch):
     """Never drop the model actually in use from the menu that shows it."""
     monkeypatch.setattr(main, "list_installed_ollama_models", lambda s: ["gemma4:12b"])
     monkeypatch.setattr(main, "_runtime_model_options", lambda s: ["qwen3.6:27b"])
-    options = main._chat_model_choices(_settings())
+    options = {m["id"]: m["label"] for m in main._chat_model_choices(_settings())}
     assert "gemma4:12b" in options
     assert "qwen3.6:27b" in options
+    # No curated label exists for it, so show the id rather than invent one.
+    assert options["qwen3.6:27b"] == "qwen3.6:27b"
 
 
 def test_menu_survives_an_unreachable_ollama(monkeypatch):
@@ -485,5 +487,13 @@ def test_menu_survives_an_unreachable_ollama(monkeypatch):
     monkeypatch.setattr(main, "list_installed_ollama_models", lambda s: [])
     monkeypatch.setattr(main, "_runtime_model_options", lambda s: [])
     assert main._chat_model_choices(_settings()) == [
-        m["id"] for m in llm.OLLAMA_RECOMMENDED_MODELS
+        {"id": m["id"], "label": m["label"]} for m in llm.OLLAMA_RECOMMENDED_MODELS
     ]
+
+
+def test_every_curated_local_model_carries_a_description():
+    """The menu shows these next to labelled OpenRouter models; a bare id
+    reads as an oversight."""
+    for model in llm.OLLAMA_RECOMMENDED_MODELS:
+        assert model["label"] != model["id"]
+        assert "(" in model["label"] and ")" in model["label"]
