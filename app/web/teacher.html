@@ -63,10 +63,9 @@
       .layout > .header { grid-column: 1 / -1; }
       .layout > .sidebar { grid-column: 1; align-self: start; position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; }
       .layout > .card:not(.sidebar) { grid-column: 2; }
-      .layout > .split-two { grid-column: 2; }
       @media (max-width: 960px) {
         .layout { grid-template-columns: 1fr; }
-        .layout > .sidebar, .layout > .card, .layout > .header, .layout > .split-two { grid-column: 1; position: static; }
+        .layout > .sidebar, .layout > .card, .layout > .header { grid-column: 1; position: static; }
       }
       .header { padding: 0.2rem; }
       .header { position: relative; }
@@ -165,12 +164,11 @@
       .chat-compose textarea { margin: 0; }
       .chat-actions { display: flex; flex-direction: column; gap: 8px; width: 180px; }
       .chat-actions button { width: 100%; }
-      .split-two {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 1rem;
-      }
-      .split-two .card { margin: 0; }
+      /* Upload is a single row of controls, so it sits full width above the
+         list rather than beside it leaving half the card empty. */
+      .doc-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; margin-top: 10px; }
+      .doc-grid .doc-item { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+      @media (max-width: 900px) { .doc-grid { grid-template-columns: 1fr; } }
       .tip-wrap {
         position: relative;
         display: inline-flex;
@@ -219,13 +217,12 @@
       @media (max-width: 960px) {
         .chat-compose { flex-direction: column; }
         .chat-actions { width: 100%; }
-        .split-two { grid-template-columns: 1fr; }
       }
       .layout.single { grid-template-columns: 1fr; }
       .layout.single > * { grid-column: 1; }
-      .layout.single > .card:not(.sidebar), .layout.single > .split-two { grid-column: 1; }
+      .layout.single > .card:not(.sidebar) { grid-column: 1; }
       @media (max-width: 960px) {
-        .layout > .card:not(.sidebar), .layout > .split-two { grid-column: 1; }
+        .layout > .card:not(.sidebar) { grid-column: 1; }
       }
       .top-nav {
         display: flex;
@@ -821,25 +818,20 @@
         </details>
       </section>
 
-      <section class="split-two">
-        <section class="card">
-          <h3 id="uploadTitle">Upload PDF/DOCX</h3>
-          <div class="row">
-            <input id="docFile" type="file" multiple accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
-            <button id="uploadBtn" class="primary">Upload og indlæs</button>
-          </div>
-          <div id="scanModeList" class="small"></div>
-          <div id="ingestState" class="small"></div>
-        </section>
+      <section class="card" id="uploadCard">
+        <h3 id="uploadTitle">Upload PDF/DOCX</h3>
+        <div class="row">
+          <input id="docFile" type="file" multiple accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+          <button id="uploadBtn" class="primary">Upload og indlæs</button>
+        </div>
+        <div id="scanModeList" class="small"></div>
+        <div id="ingestState" class="small"></div>
+      </section>
 
-        <section class="card">
-          <h3 id="documentsTitle">Dokumenter</h3>
-          <div class="row">
-            <button id="refreshDocsBtn">Genindlæs dokumentliste</button>
-          </div>
-          <div id="docsState" class="small"></div>
-          <div id="docsList" class="stack"></div>
-        </section>
+      <section class="card">
+        <h3 id="documentsTitle">Dokumenter</h3>
+        <div id="docsState" class="small"></div>
+        <div id="docsList" class="doc-grid"></div>
       </section>
 
       <section class="card">
@@ -1435,7 +1427,6 @@
           uploadTitle: "Upload PDF/DOCX",
           uploadBtn: "Upload og indlæs",
           documentsTitle: "Dokumenter",
-          refreshDocsBtn: "Genindlæs dokumentliste",
           chatTitle: "Chat",
           answerLangLabel: "Svarsprog",
           answerLangAuto: "Auto (UI-sprog)",
@@ -1730,7 +1721,6 @@
           uploadTitle: "Upload PDF/DOCX",
           uploadBtn: "Upload and ingest",
           documentsTitle: "Documents",
-          refreshDocsBtn: "Refresh document list",
           chatTitle: "Chat",
           answerLangLabel: "Answer language",
           answerLangAuto: "Auto (UI language)",
@@ -1930,7 +1920,6 @@
           ["uploadTitle", "uploadTitle"],
           ["uploadBtn", "uploadBtn"],
           ["documentsTitle", "documentsTitle"],
-          ["refreshDocsBtn", "refreshDocsBtn"],
           ["navCourseBtn", "navCourse"],
           ["navPrepareBtn", "navPrepare"],
           ["navPublishBtn", "navPublish"],
@@ -2262,7 +2251,7 @@
 
       function cardOf(headingId) {
         const h = document.getElementById(headingId);
-        return h ? h.closest("section.card, section.split-two") : null;
+        return h ? h.closest("section.card") : null;
       }
 
       function stepCards(step) {
@@ -2273,7 +2262,8 @@
         }
         if (step === 2) {
           return [
-            document.querySelector(".split-two"),
+            document.getElementById("uploadCard"),
+            cardOf("documentsTitle"),
             cardOf("blocksTitle"),
             cardOf("chatTitle"),
             cardOf("workshopTitle"),
@@ -3543,10 +3533,10 @@
           renderExerciseDocChoices(items);
           docsState.innerHTML = `<span class="ok">${items.length} dokument(er)</span>`;
           docsList.innerHTML = items.map((d) => `
-            <div class="small">
+            <div class="small doc-item">
               <strong>${escapeHtml(docDisplayName(d))}</strong>
               ${d.display_name ? `<span class="mono">(${escapeHtml(cleanDisplayFilename(d.filename))})</span>` : ""}
-              <div class="mono">id=${d.id} | tilstand=${escapeHtml(scanModeLabel(d.scan_mode))}${infoBadges(d.language, d.chunk_count)}</div>
+              <div class="mono">${escapeHtml(scanModeLabel(d.scan_mode))}${infoBadges(d.language, d.chunk_count)}</div>
               <label style="display:flex;gap:6px;align-items:center;margin-top:4px;">
                 <input type="checkbox" data-action="toggle-all-blocks" data-id="${d.id}" ${d.applies_to_all_blocks ? "checked" : ""} />
                 <span>${escapeHtml(t("appliesToAllBlocks"))}</span>
@@ -3869,7 +3859,6 @@
         autosaveTimer = setTimeout(saveCourseInfoNow, 1200);
       }
 
-      document.getElementById("refreshDocsBtn").addEventListener("click", refreshDocuments);
       document.getElementById("refreshInstancesBtn").addEventListener("click", refreshInstances);
       for (const id of ["courseTitle", "courseDesc"]) {
         document.getElementById(id).addEventListener("input", () => {
