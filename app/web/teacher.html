@@ -358,6 +358,16 @@
         margin-top: 12px;
       }
       .field-label .field-help { font-weight: 400; color: var(--muted); }
+      /* Four settings on one row, each label tied to its own control. */
+      .field-grid {
+        display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 12px; margin-top: 12px;
+      }
+      .field-pair { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+      .field-pair label { font-size: 13px; font-weight: 700; color: var(--ink); }
+      .field-pair select, .field-pair input { width: 100%; max-width: none; }
+      @media (max-width: 1100px) { .field-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+      @media (max-width: 620px) { .field-grid { grid-template-columns: 1fr; } }
       .field-label + .row { margin-top: 4px; }
       .info-tag {
         display: inline-block;
@@ -891,27 +901,37 @@
         <div class="small" id="workshopSub">Design en øvelse til en undervisningsgang med afsæt i dit pensum. Vælg rammerne, så skriver AI et udkast, du kan redigere og gemme.</div>
         <div class="split-side">
           <div class="split-side-main">
-        <div class="row">
-          <label id="exTypeLabel" for="exTypeSelect" class="small">Øvelsestype</label>
-          <select id="exTypeSelect" style="max-width:260px;">
-            <option value="group_exercise" id="exTypeGroup" selected>Gruppeøvelse</option>
-            <option value="discussion_questions" id="exTypeDiscussion">Diskussionsspørgsmål</option>
-            <option value="quiz" id="exTypeQuiz">Quiz med svarnøgle</option>
-            <option value="case" id="exTypeCase">Case-øvelse</option>
-          </select>
-          <label id="exFormatLabel" for="exFormatSelect" class="small">Arbejdsform</label>
-          <select id="exFormatSelect" style="max-width:180px;">
-            <option value="groups" id="exFormatGroups" selected>Grupper</option>
-            <option value="individual" id="exFormatIndividual">Individuelt</option>
-            <option value="plenary" id="exFormatPlenary">Plenum</option>
-          </select>
-          <label id="exDurationLabel" for="exDuration" class="small">Varighed (min)</label>
-          <input id="exDuration" type="number" min="5" max="240" value="30" style="max-width:110px;flex:0 0 auto;" />
-          <label id="exLevelLabel" for="exLevelSelect" class="small">Niveau</label>
-          <select id="exLevelSelect" style="max-width:180px;">
-            <option value="intro" id="exLevelIntro" selected>Introducerende</option>
-            <option value="advanced" id="exLevelAdvanced">Øvet</option>
-          </select>
+        <!-- Each label stays with its own control: in a flex row they wrapped
+             apart, leaving a heading on one line and its field on the next. -->
+        <div class="field-grid">
+          <div class="field-pair">
+            <label id="exTypeLabel" for="exTypeSelect">Øvelsestype</label>
+            <select id="exTypeSelect">
+              <option value="group_exercise" id="exTypeGroup" selected>Gruppeøvelse</option>
+              <option value="discussion_questions" id="exTypeDiscussion">Diskussionsspørgsmål</option>
+              <option value="quiz" id="exTypeQuiz">Quiz med svarnøgle</option>
+              <option value="case" id="exTypeCase">Case-øvelse</option>
+            </select>
+          </div>
+          <div class="field-pair">
+            <label id="exFormatLabel" for="exFormatSelect">Arbejdsform</label>
+            <select id="exFormatSelect">
+              <option value="groups" id="exFormatGroups" selected>Grupper</option>
+              <option value="individual" id="exFormatIndividual">Individuelt</option>
+              <option value="plenary" id="exFormatPlenary">Plenum</option>
+            </select>
+          </div>
+          <div class="field-pair">
+            <label id="exDurationLabel" for="exDuration">Varighed (min)</label>
+            <input id="exDuration" type="number" min="5" max="240" value="30" />
+          </div>
+          <div class="field-pair">
+            <label id="exLevelLabel" for="exLevelSelect">Niveau</label>
+            <select id="exLevelSelect">
+              <option value="intro" id="exLevelIntro" selected>Introducerende</option>
+              <option value="advanced" id="exLevelAdvanced">Øvet</option>
+            </select>
+          </div>
         </div>
         <div class="field-label"><label for="exTopic" id="exTopicFieldLabel">Hvad skal øvelsen handle om?</label> <span class="field-help" id="exTopicHelp">— skriv emnet med dine egne ord; AI finder de relevante steder i teksterne.</span></div>
         <div class="row">
