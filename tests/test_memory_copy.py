@@ -1,0 +1,42 @@
+"""The interface states the history limits as numbers, so they must match the
+code that enforces them. This is the drift a reader cannot check for himself."""
+
+import re
+from pathlib import Path
+
+from app.chat import MAX_HISTORY_MESSAGES
+from app.prompts import SPARRING_HISTORY_MESSAGES
+
+TEACHER_HTML = Path("app/web/teacher.html").read_text(encoding="utf-8")
+
+
+def _strings(key: str) -> list[str]:
+    return re.findall(rf'^\s*{key}: "(.*?)",$', TEACHER_HTML, flags=re.M)
+
+
+def test_sparring_note_states_the_real_limit():
+    notes = _strings("sparringMemoryNote")
+    assert len(notes) == 2, "one per language"
+    for note in notes:
+        assert str(SPARRING_HISTORY_MESSAGES) in note
+
+
+def test_chat_note_states_the_real_limit():
+    notes = _strings("chatMemoryNote")
+    assert len(notes) == 2, "one per language"
+    for note in notes:
+        assert str(MAX_HISTORY_MESSAGES) in note
+
+
+def test_settings_explanation_states_both_limits():
+    bodies = _strings("settingsMemoryBody")
+    assert len(bodies) == 2, "one per language"
+    for body in bodies:
+        assert str(SPARRING_HISTORY_MESSAGES) in body
+        assert str(MAX_HISTORY_MESSAGES) in body
+
+
+def test_the_two_limits_are_actually_different():
+    """If they are ever unified, the copy that explains the difference is wrong
+    and this test should be the thing that says so."""
+    assert SPARRING_HISTORY_MESSAGES != MAX_HISTORY_MESSAGES

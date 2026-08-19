@@ -362,6 +362,12 @@ SUPERVISION_STUDENT_DEFAULT_EDITABLE_DA = """Projektkontekst:
 # Course sparring: idea generation before any material is uploaded.
 # ---------------------------------------------------------------------------
 
+# How much of the conversation is replayed to the model. Sparring carries no
+# retrieved passages, so it can afford fewer turns than the syllabus chat needs
+# for the same feel; the numbers are surfaced in the interface, so changing one
+# means changing the copy that states it.
+SPARRING_HISTORY_MESSAGES = 8
+
 SPARRING_BASE_DA = """Du er faglig sparringspartner for en universitetsunderviser, der er ved at
 planlægge et kursus. Du har endnu ikke adgang til pensum — kun kursets
 information nedenfor. Din opgave er idégenerering og kvalificering:
@@ -404,7 +410,7 @@ def compose_sparring_prompt(
         parts.append(("Underviserens noter om kurset:\n" if not is_en else "The teacher's notes on the course:\n") + course_knowledge.strip())
     if history:
         parts.append("Samtale indtil nu:" if not is_en else "Conversation so far:")
-        for turn in history[-8:]:
+        for turn in history[-SPARRING_HISTORY_MESSAGES:]:
             role = turn.get("role", "user")
             label = ("Underviser" if role == "user" else "Dig") if not is_en else ("Teacher" if role == "user" else "You")
             parts.append(f"{label}: {turn.get('content', '')}")

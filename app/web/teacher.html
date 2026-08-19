@@ -467,6 +467,7 @@
       .sidebar-foot { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--border); }
       .autosave-state { min-height: 20px; margin-top: 6px; color: var(--muted); }
       .md-heading { margin: 12px 0 4px; font-size: 14px; }
+      .memory-note { color: var(--muted); margin-top: 6px; }
       .split-side { display: grid; grid-template-columns: 1fr 220px; gap: 16px; margin-top: 10px; }
       .split-side-main { min-width: 0; }
       /* The thread is the thing being read, so it does not use .small. */
@@ -782,6 +783,7 @@
                 <button id="sparringSendBtn" class="primary">Spørg</button>
               </div>
             </div>
+            <div class="small memory-note" id="sparringMemoryNote"></div>
           </div>
           <aside class="split-side-rail">
             <button id="sparringNewBtn" class="side-new">＋ Ny samtale</button>
@@ -881,6 +883,7 @@
                 <button id="chatBtn" class="primary">Spørg</button>
               </div>
             </div>
+            <div class="small memory-note" id="chatMemoryNote"></div>
           </div>
           <aside class="split-side-rail">
             <button id="newChatBtn" class="side-new">＋ Ny samtale</button>
@@ -1106,6 +1109,11 @@
         </div>
 
         <div class="panel-section">
+          <h4 id="settingsMemoryTitle">Hukommelse i samtaler</h4>
+          <div class="small" id="settingsMemoryBody"></div>
+        </div>
+
+        <div class="panel-section">
           <h4 id="settingsAboutTitle">Om RUCAI</h4>
           <div class="small" id="settingsAboutBody"></div>
         </div>
@@ -1264,6 +1272,10 @@
           renameBtn: "Omdøb",
           sparringRenamePrompt: "Nyt navn til samtalen:",
           sparringMoreLabel: "Flere handlinger",
+          settingsMemoryTitle: "Hukommelse i samtaler",
+          settingsMemoryBody: "AI'en har ingen hukommelse i sig selv. Hver gang du spørger, sender RUCAI de seneste beskeder fra den åbne samtale med — 8 i sparringen om kurset, 20 i chatten med pensum, hvor der også skal være plads til de fremfundne tekstuddrag. Alt ældre end det er gemt og kan læses i listen, men indgår ikke i svaret. Starter du en ny samtale, begynder hukommelsen forfra; ingen samtale kan se ind i en anden. Samtaler gemmes per kursus og deles ikke med de studerende.",
+          sparringMemoryNote: "Husker de seneste 8 beskeder i denne samtale.",
+          chatMemoryNote: "Husker de seneste 20 beskeder i denne samtale.",
           seasonSpring: "Forår",
           seasonAutumn: "Efterår",
           termNone: "Uden semester",
@@ -1556,6 +1568,10 @@
           renameBtn: "Rename",
           sparringRenamePrompt: "New name for the conversation:",
           sparringMoreLabel: "More actions",
+          settingsMemoryTitle: "Memory in conversations",
+          settingsMemoryBody: "The AI has no memory of its own. Each time you ask, RUCAI sends the most recent messages from the open conversation along — 8 in the course sparring, 20 in the syllabus chat, where the retrieved passages also need room. Anything older is stored and readable in the list, but does not shape the answer. Starting a new conversation starts the memory over; no conversation can see into another. Conversations are stored per course and never shared with students.",
+          sparringMemoryNote: "Remembers the last 8 messages in this conversation.",
+          chatMemoryNote: "Remembers the last 20 messages in this conversation.",
           seasonSpring: "Spring",
           seasonAutumn: "Autumn",
           termNone: "No semester",
@@ -1848,6 +1864,10 @@
           ["sparringTitle", "sparringTitle"],
           ["sparringSub", "sparringSub"],
           ["sparringNewBtn", "sparringNewBtn"],
+          ["settingsMemoryTitle", "settingsMemoryTitle"],
+          ["settingsMemoryBody", "settingsMemoryBody"],
+          ["sparringMemoryNote", "sparringMemoryNote"],
+          ["chatMemoryNote", "chatMemoryNote"],
           ["sideMenuRename", "renameBtn"],
           ["sideMenuDelete", "deleteBtn"],
           ["llmSettingsSummary", "llmSettingsSummary"],
