@@ -620,7 +620,6 @@
             <button class="sidebar-btn" data-panel="blocks" id="sbBlocks">Undervisningsblokke</button>
             <button class="sidebar-btn" data-panel="chat" id="sbChat">Chat med pensum</button>
             <button class="sidebar-btn" data-panel="workshop" id="sbWorkshop">Øvelser</button>
-            <button class="sidebar-btn" data-rail="sources" id="sbSources">Kilder</button>
           </div>
           <div class="sidebar-group">
             <h5 id="sbStep3Label">3. Publicér til studerende</h5>
@@ -1240,7 +1239,6 @@
           sbBackBtn: "← Alle kurser",
           sbSettings: "⚙ Indstillinger",
           sbLogout: "Log ud",
-          panelSources: "Kilder",
           newCourseDialogTitle: "Nyt kursus",
           newCourseDialogHint: "Indsæt et link fra study.ruc.dk — eller skriv bare en titel. Alt andet kan vente.",
           newCourseInputPlaceholder: "https://study.ruc.dk/… eller kursets titel",
@@ -1536,7 +1534,6 @@
           sbBackBtn: "← All courses",
           sbSettings: "⚙ Settings",
           sbLogout: "Log out",
-          panelSources: "Sources",
           newCourseDialogTitle: "New course",
           newCourseDialogHint: "Paste a link from study.ruc.dk — or just type a title. Everything else can wait.",
           newCourseInputPlaceholder: "https://study.ruc.dk/… or the course title",
@@ -1831,7 +1828,6 @@
           ["sbBackBtn", "sbBackBtn"],
           ["sbSettings", "sbSettings"],
           ["sbLogout", "sbLogout"],
-          ["sbSources", "panelSources"],
           ["sbCourseInfo", "sbCourseInfoShort"],
           ["sbDocuments", "documentsTitle"],
           ["sbBlocks", "blocksTitle"],
@@ -2250,7 +2246,6 @@
       const PANEL_DEFS = {
         preview: { title: () => t("studentTestTitle"), pick: () => [cardOf("studentTestTitle")] },
         prompt:  { title: () => t("fullPromptTitle"),  pick: () => [cardOf("promptTitle"), cardOf("fullPromptTitle")] },
-        sources: { title: () => t("panelSources"),     pick: () => [document.getElementById("sourcesPanelCard")] },
       };
       const STEP_OF_PANEL = {
         courseInfo: 1,
@@ -2355,23 +2350,7 @@
         if (name === "preview") populatePreviewInstances();
       }
 
-      function ensureSourcesCard() {
-        let card = document.getElementById("sourcesPanelCard");
-        if (card) return card;
-        card = document.createElement("section");
-        card.className = "card";
-        card.id = "sourcesPanelCard";
-        document.getElementById("cardStash").appendChild(card);
-        card.appendChild(document.getElementById("sources"));
-        const refTitle = document.getElementById("referenceMentionsTitle");
-        if (refTitle && refTitle.parentElement) card.appendChild(refTitle.parentElement);
-        const refs = document.getElementById("referenceMentions");
-        if (refs) card.appendChild(refs);
-        return card;
-      }
-
       function enterWorkspace() {
-        ensureSourcesCard();
         const shell = document.getElementById("workspaceShell");
         const stash = document.getElementById("cardStash");
         ["viewCourse", "viewPrepare", "viewPublish"].forEach((id) => {
@@ -4214,7 +4193,6 @@
           stopThinking(chatStatus);
           chatStatus.innerHTML = `<span class="ok">${escapeHtml(t("done"))}</span> <span class="mono">intent=${escapeHtml(data.intent || "narrow")} | ${escapeHtml(t("sourceLabel"))}=${data.source_count ?? 0} | ${escapeHtml(t("chunkLabel"))}=${data.chunk_count ?? 0} | ${escapeHtml(t("roundsLabel"))}=${data.retrieval_rounds ?? 1}</span>`;
           renderGroupedSources(sourcesEl, data);
-          if (!openPanels.includes("sources")) openPanel("sources");
           answerEl.innerHTML = markdownToHtml(data.answer || "", citationRefsFromData(data), "teacher-source-ref");
           await refreshChatConversations();
           renderReferenceMentions(referenceMentionsEl, data);
