@@ -90,3 +90,27 @@ def test_explicit_document_reference_still_narrows():
     )
     assert len(kept) == 1
     assert "Kumpulainen" in kept[0]["filename"]
+
+
+def test_student_library_endpoint_requires_a_session(client):
+    assert client.get("/student/library").status_code == 401
+
+
+def test_library_defaults_to_off_for_a_student_question():
+    """The switch is the student's to flip; a question without it must not
+    quietly pull in the shared collection."""
+    from app.main import StudentChatRequest
+
+    assert StudentChatRequest(message="Hvad er X?").use_library is False
+
+
+def test_search_takes_the_library_from_its_caller():
+    """It used to read the instance's fixed library itself, which made a
+    per-question switch impossible."""
+    import inspect
+
+    from app.search import search_instance_chunks
+
+    params = inspect.signature(search_instance_chunks).parameters
+    assert "library_id" in params
+    assert params["library_id"].default is None

@@ -151,6 +151,11 @@
                 <button id="studentAskBtn">Spørg</button>
                 <button id="studentNewChatBtn" class="warn">Ny samtale</button>
               </div>
+              <label id="studentLibraryToggleWrap" class="hidden" style="display:flex;gap:8px;align-items:center;margin-top:8px;font-size:13px;">
+                <input id="studentLibraryToggle" type="checkbox" />
+                <span id="studentLibraryToggleLabel">Slå PPL-litteratur til</span>
+              </label>
+              <div id="studentLibraryHint" class="small hidden">Botten kan også slå op i en fælles samling om problemorienteret projektlæring. Kilderne derfra markeres tydeligt.</div>
             </div>
           </section>
         </div>
@@ -197,6 +202,8 @@
           referenceMentions: "Nævnt i teksterne (ikke pensumkilder)",
           noReferenceMentions: "Ingen nævnte eksterne kilder fundet.",
           askPlaceholder: "Stil et spørgsmål til materialet...",
+          libraryToggle: "Slå PPL-litteratur til",
+          libraryHint: "Botten kan også slå op i en fælles samling om problemorienteret projektlæring. Kilderne derfra markeres tydeligt.",
           ask: "Spørg",
           newChat: "Ny samtale",
           noMessages: "Ingen beskeder endnu.",
@@ -230,6 +237,8 @@
           referenceMentions: "Mentioned in texts (not curriculum sources)",
           noReferenceMentions: "No external references mentioned in retrieved text.",
           askPlaceholder: "Ask a question about the material...",
+          libraryToggle: "Include the PPL literature",
+          libraryHint: "The bot can also look things up in a shared collection on problem-oriented project learning. Sources from it are marked clearly.",
           ask: "Ask",
           newChat: "New chat",
           noMessages: "No messages yet.",
@@ -293,6 +302,10 @@
         if (askBtn) askBtn.textContent = st("ask");
         const newChatBtn = document.getElementById("studentNewChatBtn");
         if (newChatBtn) newChatBtn.textContent = st("newChat");
+        const libLabel = document.getElementById("studentLibraryToggleLabel");
+        if (libLabel) libLabel.textContent = st("libraryToggle");
+        const libHint = document.getElementById("studentLibraryHint");
+        if (libHint) libHint.textContent = st("libraryHint");
         const autoOpt = studentAnswerLangSelect.querySelector("option[value='auto']");
         if (autoOpt) autoOpt.textContent = st("autoAnswerLang");
       }
@@ -520,6 +533,7 @@
           const data = await api("/student/instance");
           instanceTitle.textContent = data.instance.name || st("chatWindow");
           await refreshStudentDocuments();
+          await refreshStudentLibraryToggle();
           await refreshStudentChatHistory();
           loginCard.classList.add("hidden");
           studentCard.classList.remove("hidden");
@@ -530,6 +544,23 @@
           loginCard.classList.remove("hidden");
           studentCard.classList.add("hidden");
           loginState.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
+        }
+      }
+
+      async function refreshStudentLibraryToggle() {
+        // Offered only when there is something to look up; a dead switch is
+        // worse than no switch.
+        const wrap = document.getElementById("studentLibraryToggleWrap");
+        const hint = document.getElementById("studentLibraryHint");
+        if (!wrap) return;
+        try {
+          const data = await api("/student/library");
+          const available = Boolean(data.available);
+          wrap.classList.toggle("hidden", !available);
+          if (hint) hint.classList.toggle("hidden", !available);
+        } catch (err) {
+          wrap.classList.add("hidden");
+          if (hint) hint.classList.add("hidden");
         }
       }
 
@@ -650,6 +681,7 @@
               k,
               ui_language: studentUiLang,
               answer_language: answerLanguage,
+              use_library: Boolean(document.getElementById("studentLibraryToggle")?.checked),
             }),
           });
           stopThinking(studentState);

@@ -108,6 +108,7 @@ from .db import (
     library_exists,
     set_instance_library,
     get_instance_library_id,
+    get_shared_library_id,
     document_in_library,
     create_block,
     update_block,
@@ -350,6 +351,9 @@ class StudentChatRequest(BaseModel):
     k: Union[int, Literal["auto"]] = "auto"
     ui_language: Literal["da", "en"] = "da"
     answer_language: Optional[Literal["da", "en"]] = None
+    # The student decides per question whether the shared PPL literature is in
+    # scope, rather than the teacher fixing it when the window was published.
+    use_library: bool = False
 
 
 class RuntimeModelRequest(BaseModel):
@@ -918,6 +922,24 @@ def student_highlight(
     return _render_highlight_response(str(doc["path"]), page, passage)
 
 
+def _student_library_id(settings, instance_id: int) -> Optional[int]:
+    """The collection a student can switch on: this window's own if one was
+    attached, otherwise the shared PPL literature."""
+    try:
+        with get_connection(settings) as conn:
+            return get_instance_library_id(conn, instance_id) or get_shared_library_id(conn)
+    except Exception:
+        logger.warning("Could not resolve the lookup library", exc_info=True)
+        return None
+
+
+@app.get("/student/library")
+def student_library_available(instance_id: int = Depends(require_student_auth)) -> dict[str, object]:
+    """Whether the switch should be offered at all."""
+    settings = load_settings()
+    return {"available": _student_library_id(settings, instance_id) is not None}
+
+
 @app.get("/student/chat/history")
 def student_chat_history(
     limit: int = Query(default=100, ge=1, le=500),
@@ -972,12 +994,14 @@ def student_chat(req: StudentChatRequest, instance_id: int = Depends(require_stu
             answer = _student_scope_redirect_answer(language, policy=student_policy)
             prompt = _build_student_prompt(req.message, sources, system_prompt, history, language=language)
         else:
+            library_id = _student_library_id(settings, instance_id) if req.use_library else None
             raw_contexts = search_instance_chunks(
                 req.message,
                 settings,
                 max(requested_sources * 4, 12),
                 instance_id,
                 include_reference_chunks=False,
+                library_id=library_id,
             )
             coverage_contexts = []
             if auto_source_count and intent == "synthesis":
@@ -999,6 +1023,7 @@ def student_chat(req: StudentChatRequest, instance_id: int = Depends(require_stu
                     instance_id,
                     include_reference_chunks=False,
                     filename_tokens=explicit_doc_tokens,
+                    library_id=library_id,
                 )
                 if targeted_raw:
                     raw_contexts = targeted_raw
@@ -1008,6 +1033,7 @@ def student_chat(req: StudentChatRequest, instance_id: int = Depends(require_stu
                 min(max(requested_sources * 2, 4), 12),
                 instance_id,
                 include_reference_chunks=True,
+                library_id=library_id,
             )
             contexts = select_source_first_contexts(
                 raw_contexts,

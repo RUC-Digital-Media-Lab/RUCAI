@@ -1,9 +1,9 @@
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from pgvector import Vector
 
 from .config import Settings
-from .db import get_connection, get_instance_library_id
+from .db import get_connection
 from .embeddings import embed_text
 
 
@@ -175,6 +175,7 @@ def search_instance_chunks(
     instance_id: int,
     include_reference_chunks: bool = False,
     filename_tokens: List[str] | None = None,
+    library_id: Optional[int] = None,
 ) -> List[Dict[str, Any]]:
     if not query.strip():
         return []
@@ -192,7 +193,8 @@ def search_instance_chunks(
         filename_filter_sql = " AND (" + " OR ".join(clauses) + ")"
 
     with get_connection(settings) as conn:
-        library_id = get_instance_library_id(conn, instance_id)
+        # The library is decided by the caller: students switch it on per
+        # question rather than it being fixed when the window was published.
         with conn.cursor() as cur:
             role = "reference" if include_reference_chunks else "content"
             if library_id:

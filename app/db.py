@@ -2444,6 +2444,18 @@ def set_instance_library(
         )
 
 
+def get_shared_library_id(conn: psycopg.Connection) -> Optional[int]:
+    """The shared lookup collection students can switch on themselves.
+
+    Chosen by lowest id so the answer is stable rather than dependent on
+    insertion order; in practice there is one, the PPL literature.
+    """
+    with conn.cursor() as cur:
+        cur.execute("SELECT id FROM courses WHERE is_library = TRUE ORDER BY id LIMIT 1;")
+        row = cur.fetchone()
+    return int(row[0]) if row else None
+
+
 def get_instance_library_id(conn: psycopg.Connection, instance_id: int) -> Optional[int]:
     with conn.cursor() as cur:
         cur.execute("SELECT library_course_id FROM bot_instances WHERE id = %s;", (instance_id,))

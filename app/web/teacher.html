@@ -994,10 +994,6 @@
         <div class="small" id="instanceFieldsHint">
           Chatvindue-navn er den interne titel i underviser-overblikket. Adgangskode er det, studerende bruger til login.
         </div>
-        <div class="field-label"><span id="instanceLibraryLabel">Ekstra opslagsbibliotek (valgfrit)</span> <span class="field-help" id="instanceLibraryHelp">— de studerende kan slå op i denne samling ud over kursets pensum. Kilderne markeres tydeligt.</span></div>
-        <div class="row">
-          <select id="instanceLibrarySelect" style="min-width:320px;"></select>
-        </div>
         <div class="field-label"><span id="instanceBlockLabel">Hvilke tekster skal chatvinduet dække?</span></div>
         <div class="row">
           <select id="instanceBlockSelect" style="min-width:300px;"></select>
@@ -1391,8 +1387,6 @@
           textsWord: "tekster",
           wholeCurriculum: "Hele pensum",
           noLibrary: "Intet — kun kursets pensum",
-          instanceLibraryLabel: "Ekstra opslagsbibliotek (valgfrit)",
-          instanceLibraryHelp: "— de studerende kan slå op i denne samling ud over kursets pensum. Kilderne markeres tydeligt.",
           exWrittenBy: "Skrevet af:",
           exBlockLabel: "Undervisningsblok",
           exBlockHelp: "— vælg en blok for automatisk at bruge dens tekster.",
@@ -1695,8 +1689,6 @@
           textsWord: "texts",
           wholeCurriculum: "Whole curriculum",
           noLibrary: "None — course curriculum only",
-          instanceLibraryLabel: "Extra reference library (optional)",
-          instanceLibraryHelp: "— students can look things up in this collection in addition to the course curriculum. Sources are marked clearly.",
           exWrittenBy: "Written by:",
           exBlockLabel: "Teaching block",
           exBlockHelp: "— pick a block to use its texts automatically.",
@@ -1877,8 +1869,6 @@
           ["exBlockLabel", "exBlockLabel"],
           ["exBlockHelp", "exBlockHelp"],
           ["instanceBlockLabel", "instanceBlockLabel"],
-          ["instanceLibraryLabel", "instanceLibraryLabel"],
-          ["instanceLibraryHelp", "instanceLibraryHelp"],
           ["coursesSub", "coursesSub"],
           ["newCourseTopBtn", "newCourseBtn"],
           ["newProjectTopBtn", "newProjectBtn"],
@@ -3459,21 +3449,6 @@
         }
       }
 
-      async function refreshLibraries() {
-        const sel = document.getElementById("instanceLibrarySelect");
-        if (!sel) return;
-        try {
-          const data = await api("/libraries");
-          const items = data.libraries || [];
-          const current = sel.value;
-          sel.innerHTML = `<option value="">${escapeHtml(t("noLibrary"))}</option>`
-            + items.map((l) => `<option value="${l.id}">${escapeHtml(l.title)} (${l.document_count} ${escapeHtml(t("textsWord"))})</option>`).join("");
-          if (current) sel.value = current;
-        } catch (err) {
-          sel.innerHTML = `<option value="">${escapeHtml(t("noLibrary"))}</option>`;
-        }
-      }
-
       async function refreshBlocks() {
         try {
           const [blocksData, docsData] = await Promise.all([api("/blocks"), api("/documents")]);
@@ -4039,15 +4014,12 @@
           }
           const blockSel = document.getElementById("instanceBlockSelect");
           const blockId = blockSel && blockSel.value ? Number(blockSel.value) : null;
-          const librarySel = document.getElementById("instanceLibrarySelect");
-          const libraryId = librarySel && librarySel.value ? Number(librarySel.value) : null;
           const created = await api("/instances", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               name,
               block_id: blockId,
-              library_course_id: libraryId,
               instance_code: null,
               instance_password,
               student_editable_instructions: studentEditable,
@@ -4603,7 +4575,6 @@
           await refreshLlmSettings();
           await refreshModel();
           await refreshBlocks();
-          await refreshLibraries();
           applyI18n();
           applyLockUI();
           showView(viewFromPath(window.location.pathname), false);
