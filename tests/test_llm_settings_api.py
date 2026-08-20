@@ -267,8 +267,20 @@ def test_ollama_unknown_model_gives_actionable_error(monkeypatch):
     """Regression: provider=ollama with an OpenRouter model id must not report
     'could not reach Ollama' — it must name the missing model."""
 
-    class FakeResponse:
+    class FakeStream:
         status_code = 404
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self):
+            return b""
+
+        def iter_lines(self):
+            return iter(())
 
     class FakeClient:
         def __init__(self, *a, **k):
@@ -280,8 +292,8 @@ def test_ollama_unknown_model_gives_actionable_error(monkeypatch):
         def __exit__(self, *a):
             return False
 
-        def post(self, *a, **k):
-            return FakeResponse()
+        def stream(self, *a, **k):
+            return FakeStream()
 
     monkeypatch.setattr(llm.httpx, "Client", FakeClient)
     with pytest.raises(llm.LlmError) as exc:
@@ -449,7 +461,7 @@ def test_unreachable_ollama_names_the_host(monkeypatch):
         def __exit__(self, *a):
             return False
 
-        def post(self, *a, **k):
+        def stream(self, *a, **k):
             raise llm.httpx.ConnectError("connection refused")
 
     monkeypatch.setattr(llm.httpx, "Client", FakeClient)

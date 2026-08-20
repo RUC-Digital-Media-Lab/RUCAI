@@ -1341,6 +1341,11 @@
           usageExcludes: "Estimatet gælder kun lokal kørsel og dækker ikke modelindlæsning, ventetid mellem forespørgsler eller indeksering af pensum. For tokens gennem OpenRouter vises prisen i stedet — strømforbruget sker på hardware, vi ikke har målt.",
           usageReset: "Nulstil tælleren",
           usageDetailsBtn: "Detaljer",
+          usageTokensWord: "tokens",
+          usageReading: "læser spørgsmålet",
+          usageWorking: "arbejder…",
+          usageSemester: "Dette semester",
+          usageAllTime: "I alt",
           seasonSpring: "Forår",
           seasonAutumn: "Efterår",
           termNone: "Uden semester",
@@ -1654,6 +1659,11 @@
           usageExcludes: "The estimate covers local generation only and excludes model loading, idle time between requests, and indexing the syllabus. For tokens through OpenRouter the cost is shown instead — that electricity is used on hardware we have not measured.",
           usageReset: "Reset the counter",
           usageDetailsBtn: "Details",
+          usageTokensWord: "tokens",
+          usageReading: "reading the question",
+          usageWorking: "working…",
+          usageSemester: "This semester",
+          usageAllTime: "All time",
           seasonSpring: "Spring",
           seasonAutumn: "Autumn",
           termNone: "No semester",
@@ -2900,6 +2910,10 @@
               <dt>${escapeHtml(t("usageRemoteTokens"))}</dt><dd>${formatTokens(u.remote_tokens)}</dd>
               <dt>${escapeHtml(t("usageLocalEnergyLong"))}</dt><dd>${escapeHtml(formatEnergy(u.local_wh))}</dd>
             </dl>
+            ${u.semester ? `<dl>
+              <dt>${escapeHtml(t("usageSemester"))}</dt><dd>${formatTokens(u.semester.total_tokens)} tokens · ${escapeHtml(formatEnergy(u.semester.local_wh))}</dd>
+              <dt>${escapeHtml(t("usageAllTime"))}</dt><dd>${formatTokens(u.all_time.total_tokens)} tokens · ${escapeHtml(formatEnergy(u.all_time.local_wh))}</dd>
+            </dl>` : ""}
             <div class="usage-note">${escapeHtml(t("usageExplainer"))}</div>
             <div class="usage-note" style="margin-top:8px;">${escapeHtml(t("usageExcludes"))}</div>
             <div class="row" style="margin-top:10px;">
@@ -2911,6 +2925,36 @@
           bar.classList.add("hidden");
           document.body.classList.remove("with-usage-bar");
         }
+      }
+
+      let usageLiveTimer = null;
+
+      function startUsageLive() {
+        if (usageLiveTimer) return;
+        const bar = document.getElementById("usageBar");
+        const summary = document.getElementById("usageSummary");
+        bar.classList.remove("hidden");
+        document.body.classList.add("with-usage-bar");
+        usageLiveTimer = setInterval(async () => {
+          try {
+            const live = await api("/usage/live");
+            if (!live.active) return;
+            // Before any output exists the model is still reading the prompt;
+            // saying so beats a counter frozen at zero.
+            const phase = live.output_tokens
+              ? `<strong>${formatTokens(live.output_tokens)}</strong> ${escapeHtml(t("usageTokensWord"))}`
+              : escapeHtml(t("usageReading"));
+            summary.innerHTML = `<strong>${live.seconds.toFixed(0)}s</strong> · ${phase} · ${escapeHtml(t("usageWorking"))}`;
+          } catch (err) {
+            /* the bar keeps its last state rather than flashing an error */
+          }
+        }, 500);
+      }
+
+      function stopUsageLive() {
+        if (!usageLiveTimer) return;
+        clearInterval(usageLiveTimer);
+        usageLiveTimer = null;
       }
 
       document.getElementById("usageDetailsBtn").addEventListener("click", () => {
@@ -3019,6 +3063,7 @@
         renderSparringThread();
         document.getElementById("sparringInput").value = "";
         const busyTimer = startBusyButton(sendBtn, t("sparringThinking"));
+        startUsageLive();
         try {
           const data = await api("/course/sparring", {
             method: "POST",
@@ -3043,6 +3088,7 @@
           document.getElementById("sparringInput").value = text;
           stateEl.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
         } finally {
+          stopUsageLive();
           stopBusyButton(sendBtn, busyTimer);
         }
       }
@@ -3798,6 +3844,7 @@
           allBoxes.length && ticked.length === allBoxes.length ? [] : ticked.map((c) => c.value);
         const busyTimer = startBusyButton(btn, t("working"));
         startThinking(exStateEl, t("exGenerating"));
+        startUsageLive();
         exDraftEl.innerHTML = "";
         exSaveRowEl.classList.add("hidden");
         try {
@@ -3832,6 +3879,7 @@
           stopThinking(exStateEl);
           exStateEl.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
         } finally {
+          stopUsageLive();
           stopBusyButton(btn, busyTimer);
         }
       });
@@ -4347,6 +4395,7 @@
             return;
           }
           startThinking(chatStatus, t("thinking"));
+          startUsageLive();
           answerEl.innerHTML = "";
           sourcesEl.innerHTML = "";
           referenceMentionsEl.innerHTML = "";
@@ -4364,6 +4413,7 @@
           });
           if (data.conversation_id) chatConversationId = Number(data.conversation_id);
           stopThinking(chatStatus);
+          stopUsageLive();
           chatStatus.innerHTML = `<span class="ok">${escapeHtml(t("done"))}</span> <span class="mono">intent=${escapeHtml(data.intent || "narrow")} | ${escapeHtml(t("sourceLabel"))}=${data.source_count ?? 0} | ${escapeHtml(t("chunkLabel"))}=${data.chunk_count ?? 0} | ${escapeHtml(t("roundsLabel"))}=${data.retrieval_rounds ?? 1}</span>`;
           renderGroupedSources(sourcesEl, data);
           answerEl.innerHTML = markdownToHtml(data.answer || "", citationRefsFromData(data), "teacher-source-ref");
@@ -4373,6 +4423,7 @@
           document.getElementById("question").value = "";
           await refreshChatHistory();
         } catch (err) {
+          stopUsageLive();
           stopThinking(chatStatus);
           chatStatus.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
         } finally {

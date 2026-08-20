@@ -18,6 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .auth import (
+    username_for_token,
     MIN_PASSWORD_LENGTH,
     PasswordError,
     change_password,
@@ -48,6 +49,7 @@ from .config import ensure_data_dirs, load_settings
 from .course_import import CourseImportError, import_course_from_url
 from .exercises import EXERCISE_TYPES, generate_exercise
 from .db import (
+    summarise_usage,
     create_chat_conversation,
     delete_chat_conversation,
     get_chat_conversation,
@@ -148,8 +150,22 @@ from .prompts import (
 from .search import list_instance_representative_chunks, search_chunks, search_instance_chunks
 
 logger = logging.getLogger("rucai.api")
-
 app = FastAPI(title="RUCAI")
+
+
+@app.middleware("http")
+async def attribute_usage(request, call_next):
+    """Tag the request with who made it, for token accounting.
+
+    This must happen in middleware rather than in the auth dependency: a
+    ContextVar set inside a dependency runs in its own worker-thread context
+    and is gone by the time the endpoint executes. Set here, it is inherited
+    by everything the request goes on to do.
+    """
+    header = request.headers.get("authorization") or ""
+    token = header[7:].strip() if header[:7].lower() == "bearer " else ""
+    usage_meter.current_user.set(username_for_token(token))
+    return await call_next(request)
 LOGO_DIR = Path(__file__).resolve().parent.parent / "logo"
 if LOGO_DIR.exists():
     app.mount("/logo", StaticFiles(directory=str(LOGO_DIR)), name="logo")
@@ -925,7 +941,46 @@ def student_highlight(
 
 @app.get("/usage/session")
 def read_session_usage(username: str = Depends(require_auth)) -> dict[str, object]:
-    return usage_meter.get(username).as_dict()
+    body = usage_meter.get(username).as_dict()
+    # Totals that outlive a restart, so a semester can be added up.
+    try:
+        settings = load_settings()
+        with get_connection(settings) as conn:
+            semester = summarise_usage(conn, username, since=usage_meter.semester_start())
+            total = summarise_usage(conn, username)
+    except Exception:
+        logger.warning("Could not read the stored usage totals", exc_info=True)
+        semester = total = None
+    body["semester"] = _usage_totals(semester)
+    body["all_time"] = _usage_totals(total)
+    return body
+
+
+def _usage_totals(row: Optional[dict[str, object]]) -> Optional[dict[str, object]]:
+    if row is None:
+        return None
+    local = int(row.get("local_tokens") or 0)
+    remote = int(row.get("remote_tokens") or 0)
+    return {
+        "requests": int(row.get("requests") or 0),
+        "local_tokens": local,
+        "remote_tokens": remote,
+        "total_tokens": local + remote,
+        "local_wh": round(local * usage_meter.WH_PER_TOKEN_LOCAL, 4),
+        "remote_cost_usd": round(float(row.get("remote_cost_usd") or 0.0), 6),
+    }
+
+
+@app.get("/usage/live")
+def read_live_usage(username: str = Depends(require_auth)) -> dict[str, object]:
+    """What the bar shows while an answer is being written.
+
+    A model spends the first seconds reading the prompt, where there are no
+    output tokens yet, so the two phases are reported separately rather than
+    letting the counter sit at zero and look broken.
+    """
+    active = usage_meter.progress(username)
+    return {"active": active is not None, **(active or {})}
 
 
 @app.delete("/usage/session")

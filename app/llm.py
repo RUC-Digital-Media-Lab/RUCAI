@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 from dataclasses import dataclass
 from typing import Dict, Optional
@@ -170,10 +171,12 @@ def _generate_ollama(
 ) -> str:
     url = f"{settings.ollama_base_url}/api/generate"
     keep_alive = os.getenv("CHAT_KEEP_ALIVE", "60s").strip() or "60s"
+    # Streamed so the token count can be reported while the answer is being
+    # written; the text is still assembled here and returned whole.
     payload: Dict[str, object] = {
         "model": model,
         "prompt": prompt,
-        "stream": False,
+        "stream": True,
         "keep_alive": keep_alive,
         "options": {
             "num_ctx": _chat_num_ctx(),
@@ -182,30 +185,53 @@ def _generate_ollama(
     if max_tokens:
         # A ceiling, not the target -- the prompt asks for brevity first.
         payload["options"]["num_predict"] = max_tokens  # type: ignore[index]
-    with httpx.Client(timeout=_chat_timeout_seconds()) as client:
-        try:
-            resp = client.post(url, json=payload)
-        except httpx.ConnectError as exc:
-            # The host is configurable (a laptop's own Ollama, or the lab's
-            # GPU server through a tunnel), so the error has to say which one
-            # failed -- otherwise a dropped tunnel looks like a broken model.
-            raise LlmError(
-                f"Kunne ikke nå Ollama på {settings.ollama_base_url}. "
-                "Kører serveren, og er forbindelsen til den åben?"
-            ) from exc
-        if resp.status_code == 404:
-            raise LlmError(
-                f"Modellen '{model}' findes ikke i Ollama. "
-                "Vælg en lokal model, eller skift udbyder til OpenRouter."
-            )
-        resp.raise_for_status()
-        data = resp.json()
+    who = usage_meter.begin()
+    pieces: list[str] = []
+    data: Dict[str, object] = {}
+    try:
+        with httpx.Client(timeout=_chat_timeout_seconds()) as client:
+            try:
+                with client.stream("POST", url, json=payload) as resp:
+                    if resp.status_code == 404:
+                        raise LlmError(
+                            f"Modellen '{model}' findes ikke i Ollama. "
+                            "Vælg en lokal model, eller skift udbyder til OpenRouter."
+                        )
+                    if resp.status_code >= 400:
+                        resp.read()
+                        resp.raise_for_status()
+                    for line in resp.iter_lines():
+                        if not line:
+                            continue
+                        try:
+                            chunk = json.loads(line)
+                        except ValueError:
+                            continue
+                        piece = chunk.get("response")
+                        if piece:
+                            pieces.append(piece)
+                            usage_meter.tick(who, len(pieces))
+                        if chunk.get("done"):
+                            data = chunk
+            except httpx.ConnectError as exc:
+                # The host is configurable (a laptop's own Ollama, or the lab's
+                # GPU server through a tunnel), so the error has to say which
+                # one failed -- a dropped tunnel looks like a broken model.
+                raise LlmError(
+                    f"Kunne ikke nå Ollama på {settings.ollama_base_url}. "
+                    "Kører serveren, og er forbindelsen til den åben?"
+                ) from exc
+    finally:
+        usage_meter.end(who)
+
     usage_meter.record(
         "ollama",
         int(data.get("prompt_eval_count") or 0),
-        int(data.get("eval_count") or 0),
+        # The final chunk carries the real count; the streamed pieces were only
+        # ever an approximation for the live display.
+        int(data.get("eval_count") or len(pieces)),
     )
-    response = data.get("response")
+    response = "".join(pieces) if pieces else data.get("response")
     if not isinstance(response, str):
         raise LlmError("Ollama response missing response.")
     if not response.strip():

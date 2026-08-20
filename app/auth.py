@@ -14,7 +14,6 @@ from typing import Optional
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from . import usage as usage_meter
 from .config import Settings
 
 
@@ -118,10 +117,23 @@ def require_auth(
                 detail="Session expired or invalid.",
             )
 
-    # Generation happens several layers down; this lets it be attributed
-    # without threading a username through every call.
-    usage_meter.current_user.set(username)
     return username
+
+
+def username_for_token(token: str) -> Optional[str]:
+    """Who a bearer token belongs to, or None. Never raises.
+
+    Used by the usage middleware, which must not turn an accounting concern
+    into a failed request.
+    """
+    if not token:
+        return None
+    with _session_lock:
+        session = _sessions.get(token)
+    if not session:
+        return None
+    expires, username = session
+    return username if expires > datetime.now(timezone.utc) else None
 
 
 def hash_password(password: str) -> str:

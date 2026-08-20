@@ -70,3 +70,102 @@ def test_usage_endpoint_reports_and_resets(client, auth_headers):
 
     after = client.delete("/usage/session", headers=auth_headers).json()
     assert after["total_tokens"] == 0
+
+
+def test_the_request_is_attributed_without_an_explicit_username(client, auth_headers, monkeypatch):
+    """Regression: attribution used to be set in the auth dependency, where a
+    ContextVar lives in its own worker-thread context and is gone by the time
+    the endpoint runs. Every generation was then recorded against nobody."""
+    import app.main as main
+
+    monkeypatch.setattr(
+        main, "_active_course_for_request", lambda username: {"id": 5, "title": "K", "description": ""}
+    )
+    monkeypatch.setattr(main, "get_course_prompt", lambda conn, cid: "")
+
+    def fake_generate(prompt, settings, max_tokens=None):
+        # Exactly as llm.py does it: no username in hand, only the context.
+        usage.record("ollama", 100, 50)
+        return "svar"
+
+    monkeypatch.setattr(main, "generate_answer", fake_generate)
+    monkeypatch.setattr(main, "create_sparring_conversation", lambda *a, **k: 1)
+    monkeypatch.setattr(main, "add_sparring_messages", lambda *a, **k: None)
+    monkeypatch.setattr(main, "get_sparring_conversation", lambda *a, **k: [])
+
+    resp = client.post("/course/sparring", json={"message": "Hej"}, headers=auth_headers)
+    assert resp.status_code == 200
+    assert usage.get("frede").local_tokens == 150, "the tokens must land on the logged-in user"
+
+
+def test_an_unauthenticated_request_attributes_to_nobody(client):
+    client.get("/health")
+    usage.record("ollama", 999, 999)
+    assert usage.get("").total_tokens == 0
+
+
+def test_ollama_streams_and_reports_the_models_own_count(monkeypatch):
+    """The streamed pieces drive the live counter; the final chunk carries the
+    real token count, which is what gets recorded."""
+    import json as _json
+
+    import app.llm as llm
+
+    chunks = [
+        _json.dumps({"response": "Hej"}),
+        _json.dumps({"response": " med"}),
+        _json.dumps({"response": " dig"}),
+        _json.dumps({"done": True, "prompt_eval_count": 40, "eval_count": 3}),
+    ]
+
+    class FakeStream:
+        status_code = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def iter_lines(self):
+            return iter(chunks)
+
+    class FakeClient:
+        def __init__(self, *a, **k):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def stream(self, *a, **k):
+            return FakeStream()
+
+    monkeypatch.setattr(llm.httpx, "Client", FakeClient)
+    usage.current_user.set("frede")
+    monkeypatch.setattr(usage, "_persist", lambda *a, **k: None)
+
+    from app.config import Settings
+    from pathlib import Path
+
+    settings = Settings(
+        data_root=Path("/tmp"), upload_root=Path("/tmp"), db_host="h", db_port=5432,
+        db_name="d", db_user="u", db_password="p", ollama_base_url="http://x",
+        embed_model="bge-m3", chat_model="gemma4:12b", auth_username="a",
+        auth_password="b", auth_users_file=Path("/tmp/u.json"), auth_ttl_seconds=1,
+    )
+    text = llm._generate_ollama("Hej", settings, "gemma4:12b")
+    assert text == "Hej med dig"
+    u = usage.get("frede")
+    assert u.local_input_tokens == 40
+    assert u.local_output_tokens == 3, "the model's count, not the chunk count"
+
+
+def test_progress_clears_when_generation_ends():
+    who = usage.begin("frede")
+    usage.tick(who, 12)
+    assert usage.progress("frede")["output_tokens"] == 12
+    usage.end(who)
+    assert usage.progress("frede") is None

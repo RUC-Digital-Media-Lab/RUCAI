@@ -7,8 +7,11 @@ estimate, and only for local generation.
 
 from __future__ import annotations
 
+import logging
 import threading
+import time
 from contextvars import ContextVar
+from datetime import datetime, timezone
 from dataclasses import dataclass, field
 from typing import Dict, Optional
 
@@ -19,6 +22,17 @@ from typing import Dict, Optional
 # It describes one local machine, so it must never be applied to tokens a
 # hosted provider generated on hardware we did not measure.
 WH_PER_TOKEN_LOCAL = 70.583 / 70545
+
+logger = logging.getLogger("rucai.usage")
+
+
+def semester_start(now: Optional[datetime] = None) -> datetime:
+    """Start of the current teaching semester: spring runs Jan-Jun, autumn
+    Jul-Dec, matching how courses are filed."""
+    moment = now or datetime.now(timezone.utc)
+    month = 1 if moment.month <= 6 else 7
+    return moment.replace(month=month, day=1, hour=0, minute=0, second=0, microsecond=0)
+
 
 # Set by the auth dependency so generation deep in the call stack can be
 # attributed without threading a username through every signature.
@@ -73,12 +87,15 @@ def record(
     output_tokens: int,
     cost_usd: float = 0.0,
     username: Optional[str] = None,
+    persist: bool = True,
 ) -> None:
     """Never raises: accounting must not be able to fail a real answer."""
     try:
         who = username or current_user.get() or ""
         if not who:
             return
+        if persist:
+            _persist(who, provider, int(input_tokens or 0), int(output_tokens or 0), float(cost_usd or 0.0))
         with _lock:
             usage = _sessions.setdefault(who, Usage())
             usage.requests += 1
@@ -101,3 +118,74 @@ def get(username: str) -> Usage:
 def reset(username: str) -> None:
     with _lock:
         _sessions.pop(username, None)
+
+
+def _persist(username: str, provider: str, inp: int, out: int, cost: float) -> None:
+    """A row per generation, so the totals survive a restart.
+
+    Failure is logged and swallowed: an unrecorded token is a worse outcome
+    than a failed answer only in a spreadsheet.
+    """
+    try:
+        from .config import load_settings
+        from .db import get_connection, insert_usage_event
+
+        with get_connection(load_settings()) as conn:
+            insert_usage_event(conn, username, provider, inp, out, cost)
+            conn.commit()
+    except Exception:
+        logger.warning("Could not store the usage event", exc_info=True)
+
+
+# --- Live progress ---------------------------------------------------------
+# What the bar shows while an answer is being written. Kept in memory only:
+# it describes a request that is still in flight.
+
+@dataclass
+class Progress:
+    started_at: float = 0.0
+    output_tokens: int = 0
+    streaming: bool = False
+
+
+_progress: Dict[str, Progress] = {}
+
+
+def begin(username: Optional[str] = None) -> Optional[str]:
+    who = username or current_user.get() or ""
+    if not who:
+        return None
+    with _lock:
+        _progress[who] = Progress(started_at=time.monotonic(), streaming=False)
+    return who
+
+
+def tick(who: Optional[str], output_tokens: int) -> None:
+    if not who:
+        return
+    with _lock:
+        item = _progress.get(who)
+        if item:
+            item.output_tokens = max(item.output_tokens, int(output_tokens))
+            item.streaming = True
+
+
+def end(who: Optional[str]) -> None:
+    if not who:
+        return
+    with _lock:
+        _progress.pop(who, None)
+
+
+def progress(username: str) -> Optional[Dict[str, object]]:
+    with _lock:
+        item = _progress.get(username)
+        if not item:
+            return None
+        return {
+            "seconds": round(time.monotonic() - item.started_at, 1),
+            "output_tokens": item.output_tokens,
+            # False for providers that only report tokens at the end, so the
+            # bar can show time without implying a count it does not have.
+            "counting": item.streaming,
+        }

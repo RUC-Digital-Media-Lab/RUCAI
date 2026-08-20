@@ -254,6 +254,25 @@ def ensure_schema(settings: Settings) -> None:
             )
             cur.execute(
                 """
+                CREATE TABLE IF NOT EXISTS usage_events (
+                    id BIGSERIAL PRIMARY KEY,
+                    username TEXT NOT NULL,
+                    provider TEXT NOT NULL,
+                    input_tokens INTEGER NOT NULL DEFAULT 0,
+                    output_tokens INTEGER NOT NULL DEFAULT 0,
+                    cost_usd DOUBLE PRECISION NOT NULL DEFAULT 0,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                );
+                """
+            )
+            cur.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_usage_events_user_time
+                ON usage_events(username, created_at);
+                """
+            )
+            cur.execute(
+                """
                 CREATE TABLE IF NOT EXISTS chat_conversations (
                     id BIGSERIAL PRIMARY KEY,
                     course_id BIGINT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
@@ -1330,6 +1349,65 @@ def delete_sparring_conversation(
             (conversation_id, course_id),
         )
         return cur.rowcount > 0
+
+
+def insert_usage_event(
+    conn: psycopg.Connection,
+    username: str,
+    provider: str,
+    input_tokens: int,
+    output_tokens: int,
+    cost_usd: float,
+) -> None:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO usage_events (username, provider, input_tokens, output_tokens, cost_usd)
+            VALUES (%s, %s, %s, %s, %s);
+            """,
+            (username, provider, int(input_tokens), int(output_tokens), float(cost_usd)),
+        )
+
+
+def summarise_usage(
+    conn: psycopg.Connection,
+    username: str,
+    since: Optional[datetime] = None,
+) -> dict[str, Any]:
+    """Totals per provider, optionally from a point in time."""
+    where = "WHERE username = %s"
+    params: list[Any] = [username]
+    if since is not None:
+        where += " AND created_at >= %s"
+        params.append(since)
+    with conn.cursor() as cur:
+        cur.execute(
+            f"""
+            SELECT provider,
+                   COALESCE(SUM(input_tokens), 0),
+                   COALESCE(SUM(output_tokens), 0),
+                   COALESCE(SUM(cost_usd), 0),
+                   COUNT(*)
+            FROM usage_events
+            {where}
+            GROUP BY provider;
+            """,
+            tuple(params),
+        )
+        rows = cur.fetchall()
+    totals = {
+        "local_tokens": 0,
+        "remote_tokens": 0,
+        "remote_cost_usd": 0.0,
+        "requests": 0,
+    }
+    for provider, inp, out, cost, count in rows:
+        key = "remote" if provider == "openrouter" else "local"
+        totals[f"{key}_tokens"] += int(inp) + int(out)
+        if key == "remote":
+            totals["remote_cost_usd"] += float(cost)
+        totals["requests"] += int(count)
+    return totals
 
 
 def create_chat_conversation(conn: psycopg.Connection, course_id: int, title: str) -> int:
