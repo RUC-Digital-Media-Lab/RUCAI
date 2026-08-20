@@ -2893,10 +2893,13 @@
         const bar = document.getElementById("usageBar");
         try {
           const u = await api("/usage/session");
-          const parts = [`<strong>${formatTokens(u.total_tokens)}</strong> ${escapeHtml(t("usageTokens"))}`];
-          if (u.local_tokens) {
-            parts.push(`≈ <strong>${escapeHtml(formatEnergy(u.local_wh))}</strong> ${escapeHtml(t("usageLocalEnergy"))}`);
-          }
+          // Energy belongs on the bar itself, not folded away behind Details:
+          // it is the number the platform exists to make visible. Shown even at
+          // zero, so its absence is never mistaken for it not being measured.
+          const parts = [
+            `<strong>${formatTokens(u.total_tokens)}</strong> ${escapeHtml(t("usageTokens"))}`,
+            `≈ <strong>${escapeHtml(formatEnergy(u.local_wh))}</strong> ${escapeHtml(t("usageLocalEnergy"))}`,
+          ];
           if (u.remote_tokens) {
             // No energy figure for hosted generation: the measurement describes
             // this machine, not a datacentre. Cost is reported by OpenRouter.
