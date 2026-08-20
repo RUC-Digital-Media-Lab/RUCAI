@@ -475,6 +475,34 @@
       .autosave-state { min-height: 20px; margin-top: 6px; color: var(--muted); }
       .md-heading { margin: 12px 0 4px; font-size: 14px; }
       .memory-note { color: var(--muted); margin-top: 6px; }
+      /* Pinned to the viewport: the count is about the session, not about
+         whatever card happens to be scrolled into view. */
+      .usage-bar {
+        position: fixed; bottom: 0; left: 0; right: 0; z-index: 300;
+        display: flex; align-items: center; gap: 10px;
+        padding: 6px 16px; font-size: 12.5px;
+        background: rgba(248, 247, 242, 0.96); border-top: 1px solid var(--border);
+        backdrop-filter: blur(6px); color: var(--muted);
+      }
+      .usage-summary { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
+      .usage-summary strong { color: var(--ink); font-weight: 700; }
+      .usage-more {
+        margin-left: auto; border-color: transparent; background: transparent;
+        color: var(--muted); font-size: 12.5px; padding: 4px 8px;
+      }
+      .usage-more:hover { background: rgba(24, 24, 20, 0.06); }
+      .usage-details {
+        position: fixed; right: 16px; bottom: 38px; z-index: 301; max-width: 420px;
+        background: #fff; border: 1px solid var(--border); border-radius: 12px;
+        padding: 14px 16px; box-shadow: 0 12px 30px rgba(24, 24, 20, 0.16);
+        color: var(--ink); font-size: 13px; line-height: 1.5;
+      }
+      .usage-details dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 0 0 10px; }
+      .usage-details dt { color: var(--muted); }
+      .usage-details dd { margin: 0; font-variant-numeric: tabular-nums; }
+      .usage-note { color: var(--muted); font-size: 12px; }
+      /* The bar overlays the page, so the last card needs room beneath it. */
+      body.with-usage-bar .center-pane, body.with-usage-bar .layout { padding-bottom: 44px; }
       .split-side { display: grid; grid-template-columns: 1fr 220px; gap: 16px; margin-top: 10px; }
       .split-side-main { min-width: 0; }
       /* The thread is the thing being read, so it does not use .small. */
@@ -1130,6 +1158,12 @@
       </div>
     </aside>
 
+    <div id="usageBar" class="usage-bar hidden">
+      <span id="usageSummary" class="usage-summary"></span>
+      <button type="button" id="usageDetailsBtn" class="usage-more" aria-expanded="false">Detaljer</button>
+      <div id="usageDetails" class="usage-details hidden"></div>
+    </div>
+
     <!-- A direct child of <body>, and before the script that binds it: inside
          the conversation list a positioned menu is clipped by the scrolling,
          and inside #viewLanding it is display:none whenever a course is open. -->
@@ -1296,6 +1330,17 @@
           copyInviteBtn: "Kopiér link",
           inviteCopied: "Link kopieret.",
           instanceDeleteConfirm: "Slet dette chatvindue? De studerende mister adgangen med det samme.",
+          usageTokens: "tokens i denne session",
+          usageLocalEnergy: "strøm lokalt",
+          usageRemoteCost: "hos OpenRouter",
+          usageRequests: "Forespørgsler",
+          usageLocalTokens: "Tokens lokalt",
+          usageRemoteTokens: "Tokens gennem OpenRouter",
+          usageLocalEnergyLong: "Anslået strøm, lokalt",
+          usageExplainer: "Tokens tælles af modellen selv. Strømtallet er et estimat: ca. 1 mWh per token, målt på hele maskinen under kørsel med Gemma 4 (70,6 Wh over 70.545 tokens). Cirka 1 kWh per million tokens.",
+          usageExcludes: "Estimatet gælder kun lokal kørsel og dækker ikke modelindlæsning, ventetid mellem forespørgsler eller indeksering af pensum. For tokens gennem OpenRouter vises prisen i stedet — strømforbruget sker på hardware, vi ikke har målt.",
+          usageReset: "Nulstil tælleren",
+          usageDetailsBtn: "Detaljer",
           seasonSpring: "Forår",
           seasonAutumn: "Efterår",
           termNone: "Uden semester",
@@ -1598,6 +1643,17 @@
           copyInviteBtn: "Copy link",
           inviteCopied: "Link copied.",
           instanceDeleteConfirm: "Delete this chat window? Students lose access immediately.",
+          usageTokens: "tokens this session",
+          usageLocalEnergy: "electricity locally",
+          usageRemoteCost: "at OpenRouter",
+          usageRequests: "Requests",
+          usageLocalTokens: "Tokens locally",
+          usageRemoteTokens: "Tokens through OpenRouter",
+          usageLocalEnergyLong: "Estimated electricity, local",
+          usageExplainer: "Tokens are counted by the model itself. The electricity figure is an estimate: about 1 mWh per token, measured across the whole machine during execution with Gemma 4 (70.6 Wh over 70,545 tokens). Roughly 1 kWh per million tokens.",
+          usageExcludes: "The estimate covers local generation only and excludes model loading, idle time between requests, and indexing the syllabus. For tokens through OpenRouter the cost is shown instead — that electricity is used on hardware we have not measured.",
+          usageReset: "Reset the counter",
+          usageDetailsBtn: "Details",
           seasonSpring: "Spring",
           seasonAutumn: "Autumn",
           termNone: "No semester",
@@ -1882,6 +1938,7 @@
           ["sparringTitle", "sparringTitle"],
           ["sparringSub", "sparringSub"],
           ["sparringNewBtn", "sparringNewBtn"],
+          ["usageDetailsBtn", "usageDetailsBtn"],
           ["instancePromptSummary", "instancePromptSummary"],
           ["settingsMemoryTitle", "settingsMemoryTitle"],
           ["settingsMemoryBody", "settingsMemoryBody"],
@@ -2810,6 +2867,64 @@
         }
       });
 
+      // ---- What this session has cost -------------------------------------
+      function formatEnergy(wh) {
+        if (wh >= 1000) return `${(wh / 1000).toFixed(2)} kWh`;
+        if (wh >= 1) return `${wh.toFixed(1)} Wh`;
+        return `${(wh * 1000).toFixed(0)} mWh`;
+      }
+
+      function formatTokens(n) {
+        return Number(n || 0).toLocaleString(uiLang === "en" ? "en-US" : "da-DK");
+      }
+
+      async function refreshUsage() {
+        if (!token) return;
+        const bar = document.getElementById("usageBar");
+        try {
+          const u = await api("/usage/session");
+          const parts = [`<strong>${formatTokens(u.total_tokens)}</strong> ${escapeHtml(t("usageTokens"))}`];
+          if (u.local_tokens) {
+            parts.push(`≈ <strong>${escapeHtml(formatEnergy(u.local_wh))}</strong> ${escapeHtml(t("usageLocalEnergy"))}`);
+          }
+          if (u.remote_tokens) {
+            // No energy figure for hosted generation: the measurement describes
+            // this machine, not a datacentre. Cost is reported by OpenRouter.
+            parts.push(`<strong>$${u.remote_cost_usd.toFixed(4)}</strong> ${escapeHtml(t("usageRemoteCost"))}`);
+          }
+          document.getElementById("usageSummary").innerHTML = parts.join(" · ");
+          document.getElementById("usageDetails").innerHTML = `
+            <dl>
+              <dt>${escapeHtml(t("usageRequests"))}</dt><dd>${formatTokens(u.requests)}</dd>
+              <dt>${escapeHtml(t("usageLocalTokens"))}</dt><dd>${formatTokens(u.local_tokens)}</dd>
+              <dt>${escapeHtml(t("usageRemoteTokens"))}</dt><dd>${formatTokens(u.remote_tokens)}</dd>
+              <dt>${escapeHtml(t("usageLocalEnergyLong"))}</dt><dd>${escapeHtml(formatEnergy(u.local_wh))}</dd>
+            </dl>
+            <div class="usage-note">${escapeHtml(t("usageExplainer"))}</div>
+            <div class="usage-note" style="margin-top:8px;">${escapeHtml(t("usageExcludes"))}</div>
+            <div class="row" style="margin-top:10px;">
+              <button type="button" id="usageResetBtn">${escapeHtml(t("usageReset"))}</button>
+            </div>`;
+          bar.classList.remove("hidden");
+          document.body.classList.add("with-usage-bar");
+        } catch (err) {
+          bar.classList.add("hidden");
+          document.body.classList.remove("with-usage-bar");
+        }
+      }
+
+      document.getElementById("usageDetailsBtn").addEventListener("click", () => {
+        const panel = document.getElementById("usageDetails");
+        const open = panel.classList.toggle("hidden");
+        document.getElementById("usageDetailsBtn").setAttribute("aria-expanded", open ? "false" : "true");
+      });
+
+      document.getElementById("usageDetails").addEventListener("click", async (ev) => {
+        if (!ev.target.closest("#usageResetBtn")) return;
+        await api("/usage/session", { method: "DELETE" });
+        await refreshUsage();
+      });
+
       // ---- Sparring on the course information -----------------------------
       let sparringHistory = [];
       let sparringConversationId = null;
@@ -2916,6 +3031,7 @@
             }),
           });
           sparringHistory.push({ role: "assistant", content: data.answer || "" });
+          refreshUsage();
           if (data.conversation_id) sparringConversationId = Number(data.conversation_id);
           stateEl.innerHTML = "";
           renderSparringThread();
@@ -3079,6 +3195,7 @@
           await refreshChatConversations();
           await refreshInstances();
           await refreshSavedExercises();
+          refreshUsage();
           await refreshLiveSystemPromptPreview();
           applyI18n();
           enterWorkspace();
@@ -3701,6 +3818,7 @@
           });
           stopThinking(exStateEl);
           exDraftText = data.content || "";
+          refreshUsage();
           exDraftType = data.exercise_type || payload.exercise_type;
           exDraftEl.innerHTML = markdownToHtml(exDraftText);
           const grounded = (data.context_filenames || []).map(cleanDisplayFilename).join(", ");
@@ -3784,6 +3902,7 @@
           await refreshChatConversations();
           await refreshInstances();
           await refreshSavedExercises();
+          refreshUsage();
           await refreshLiveSystemPromptPreview();
           await refreshLlmSettings();
           applyI18n();
@@ -4249,6 +4368,7 @@
           renderGroupedSources(sourcesEl, data);
           answerEl.innerHTML = markdownToHtml(data.answer || "", citationRefsFromData(data), "teacher-source-ref");
           await refreshChatConversations();
+          await refreshUsage();
           renderReferenceMentions(referenceMentionsEl, data);
           document.getElementById("question").value = "";
           await refreshChatHistory();
@@ -4571,6 +4691,7 @@
           await refreshChatConversations();
           await refreshInstances();
           await refreshSavedExercises();
+          refreshUsage();
           await refreshLiveSystemPromptPreview();
           await refreshLlmSettings();
           await refreshModel();

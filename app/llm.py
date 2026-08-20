@@ -6,6 +6,7 @@ from typing import Dict, Optional
 
 import httpx
 
+from . import usage as usage_meter
 from .config import Settings
 
 
@@ -199,6 +200,11 @@ def _generate_ollama(
             )
         resp.raise_for_status()
         data = resp.json()
+    usage_meter.record(
+        "ollama",
+        int(data.get("prompt_eval_count") or 0),
+        int(data.get("eval_count") or 0),
+    )
     response = data.get("response")
     if not isinstance(response, str):
         raise LlmError("Ollama response missing response.")
@@ -259,6 +265,13 @@ def _generate_openrouter(
         raise LlmError(f"OpenRouter error {resp.status_code}: {detail}")
 
     data = resp.json()
+    reported = data.get("usage") or {}
+    usage_meter.record(
+        "openrouter",
+        int(reported.get("prompt_tokens") or 0),
+        int(reported.get("completion_tokens") or 0),
+        float(reported.get("cost") or 0.0),
+    )
     choices = data.get("choices") or []
     if not choices:
         raise LlmError("OpenRouter returned no choices.")

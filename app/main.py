@@ -122,6 +122,7 @@ from .db import (
 )
 from .ingest import detect_scan_mode, process_ingest_job
 from .pdf_highlight import HighlightError, render_highlighted_page
+from . import usage as usage_meter
 from .llm import (
     OLLAMA_RECOMMENDED_MODELS,
     list_installed_ollama_models,
@@ -920,6 +921,17 @@ def student_highlight(
     if not doc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Source file is no longer available.")
     return _render_highlight_response(str(doc["path"]), page, passage)
+
+
+@app.get("/usage/session")
+def read_session_usage(username: str = Depends(require_auth)) -> dict[str, object]:
+    return usage_meter.get(username).as_dict()
+
+
+@app.delete("/usage/session")
+def reset_session_usage(username: str = Depends(require_auth)) -> dict[str, object]:
+    usage_meter.reset(username)
+    return usage_meter.get(username).as_dict()
 
 
 def _student_library_id(settings, instance_id: int) -> Optional[int]:

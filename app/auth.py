@@ -14,6 +14,7 @@ from typing import Optional
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from . import usage as usage_meter
 from .config import Settings
 
 
@@ -117,6 +118,9 @@ def require_auth(
                 detail="Session expired or invalid.",
             )
 
+    # Generation happens several layers down; this lets it be attributed
+    # without threading a username through every call.
+    usage_meter.current_user.set(username)
     return username
 
 
