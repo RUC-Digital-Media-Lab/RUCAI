@@ -1346,6 +1346,11 @@
           usageWorking: "arbejder…",
           usageSemester: "Dette semester",
           usageAllTime: "I alt",
+          usageRuntime: "beregningstid",
+          usageRuntimeLong: "Beregningstid i alt",
+          usageOfAPhoneCharge: "af en mobilopladning",
+          usagePhoneCharges: "mobilopladninger",
+          usagePhoneNote: "Mobilopladningen er en tommelfingerregel: én fuld opladning regnes som 15 Wh, hvilket svarer til en almindelig telefon.",
           seasonSpring: "Forår",
           seasonAutumn: "Efterår",
           termNone: "Uden semester",
@@ -1664,6 +1669,11 @@
           usageWorking: "working…",
           usageSemester: "This semester",
           usageAllTime: "All time",
+          usageRuntime: "compute time",
+          usageRuntimeLong: "Total compute time",
+          usageOfAPhoneCharge: "of a phone charge",
+          usagePhoneCharges: "phone charges",
+          usagePhoneNote: "The phone charge is a rule of thumb: one full charge is taken as 15 Wh, which is a typical handset.",
           seasonSpring: "Spring",
           seasonAutumn: "Autumn",
           termNone: "No semester",
@@ -2884,6 +2894,20 @@
         return `${(wh * 1000).toFixed(0)} mWh`;
       }
 
+      function formatDuration(seconds) {
+        const s = Math.round(Number(seconds) || 0);
+        if (s < 60) return `${s}s`;
+        const m = Math.floor(s / 60);
+        return m < 60 ? `${m}m ${s % 60}s` : `${Math.floor(m / 60)}t ${m % 60}m`;
+      }
+
+      function formatPhoneCharges(charges) {
+        const c = Number(charges) || 0;
+        // Below one charge a percentage is easier to picture than "0,22".
+        if (c < 1) return `${(c * 100).toFixed(0)} % ${t("usageOfAPhoneCharge")}`;
+        return `${c.toFixed(1)} ${t("usagePhoneCharges")}`;
+      }
+
       function formatTokens(n) {
         return Number(n || 0).toLocaleString(uiLang === "en" ? "en-US" : "da-DK");
       }
@@ -2898,7 +2922,11 @@
           // zero, so its absence is never mistaken for it not being measured.
           const parts = [
             `<strong>${formatTokens(u.total_tokens)}</strong> ${escapeHtml(t("usageTokens"))}`,
+            `<strong>${escapeHtml(formatDuration(u.seconds))}</strong> ${escapeHtml(t("usageRuntime"))}`,
             `≈ <strong>${escapeHtml(formatEnergy(u.local_wh))}</strong> ${escapeHtml(t("usageLocalEnergy"))}`,
+            // An equivalent people can picture; the assumption behind it is
+            // stated in the details panel rather than left implicit.
+            `≈ <strong>${escapeHtml(formatPhoneCharges(u.phone_charges))}</strong>`,
           ];
           if (u.remote_tokens) {
             // No energy figure for hosted generation: the measurement describes
@@ -2912,12 +2940,14 @@
               <dt>${escapeHtml(t("usageLocalTokens"))}</dt><dd>${formatTokens(u.local_tokens)}</dd>
               <dt>${escapeHtml(t("usageRemoteTokens"))}</dt><dd>${formatTokens(u.remote_tokens)}</dd>
               <dt>${escapeHtml(t("usageLocalEnergyLong"))}</dt><dd>${escapeHtml(formatEnergy(u.local_wh))}</dd>
+              <dt>${escapeHtml(t("usageRuntimeLong"))}</dt><dd>${escapeHtml(formatDuration(u.seconds))}</dd>
             </dl>
             ${u.semester ? `<dl>
               <dt>${escapeHtml(t("usageSemester"))}</dt><dd>${formatTokens(u.semester.total_tokens)} tokens · ${escapeHtml(formatEnergy(u.semester.local_wh))}</dd>
               <dt>${escapeHtml(t("usageAllTime"))}</dt><dd>${formatTokens(u.all_time.total_tokens)} tokens · ${escapeHtml(formatEnergy(u.all_time.local_wh))}</dd>
             </dl>` : ""}
             <div class="usage-note">${escapeHtml(t("usageExplainer"))}</div>
+            <div class="usage-note" style="margin-top:8px;">${escapeHtml(t("usagePhoneNote"))}</div>
             <div class="usage-note" style="margin-top:8px;">${escapeHtml(t("usageExcludes"))}</div>
             <div class="row" style="margin-top:10px;">
               <button type="button" id="usageResetBtn">${escapeHtml(t("usageReset"))}</button>

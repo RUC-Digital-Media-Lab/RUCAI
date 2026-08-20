@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from dataclasses import dataclass
 from typing import Dict, Optional
 
@@ -186,6 +187,7 @@ def _generate_ollama(
         # A ceiling, not the target -- the prompt asks for brevity first.
         payload["options"]["num_predict"] = max_tokens  # type: ignore[index]
     who = usage_meter.begin()
+    started = time.monotonic()
     pieces: list[str] = []
     data: Dict[str, object] = {}
     try:
@@ -226,10 +228,11 @@ def _generate_ollama(
 
     usage_meter.record(
         "ollama",
-        int(data.get("prompt_eval_count") or 0),
+        seconds=time.monotonic() - started,
+        input_tokens=int(data.get("prompt_eval_count") or 0),
         # The final chunk carries the real count; the streamed pieces were only
         # ever an approximation for the live display.
-        int(data.get("eval_count") or len(pieces)),
+        output_tokens=int(data.get("eval_count") or len(pieces)),
     )
     response = "".join(pieces) if pieces else data.get("response")
     if not isinstance(response, str):
@@ -261,6 +264,7 @@ def _openrouter_headers(api_key: str) -> Dict[str, str]:
 def _generate_openrouter(
     prompt: str, model: str, api_key: str, max_tokens: Optional[int] = None
 ) -> str:
+    started = time.monotonic()
     api_key = sanitize_api_key(api_key)
     payload: Dict[str, object] = {
         "model": model,
@@ -297,6 +301,7 @@ def _generate_openrouter(
         int(reported.get("prompt_tokens") or 0),
         int(reported.get("completion_tokens") or 0),
         float(reported.get("cost") or 0.0),
+        seconds=time.monotonic() - started,
     )
     choices = data.get("choices") or []
     if not choices:

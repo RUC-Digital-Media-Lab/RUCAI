@@ -23,6 +23,11 @@ from typing import Dict, Optional
 # hosted provider generated on hardware we did not measure.
 WH_PER_TOKEN_LOCAL = 70.583 / 70545
 
+# A full smartphone charge, used to make the electricity figure imaginable.
+# A round number for a typical handset battery -- current phones sit roughly
+# between 12 and 20 Wh -- and stated in the interface as the assumption it is.
+WH_PER_PHONE_CHARGE = 15.0
+
 logger = logging.getLogger("rucai.usage")
 
 
@@ -47,6 +52,7 @@ class Usage:
     remote_output_tokens: int = 0
     remote_cost_usd: float = 0.0
     requests: int = 0
+    seconds: float = 0.0
 
     @property
     def local_tokens(self) -> int:
@@ -64,6 +70,10 @@ class Usage:
     def local_wh(self) -> float:
         return self.local_tokens * WH_PER_TOKEN_LOCAL
 
+    @property
+    def phone_charges(self) -> float:
+        return self.local_wh / WH_PER_PHONE_CHARGE
+
     def as_dict(self) -> Dict[str, object]:
         return {
             "requests": self.requests,
@@ -73,7 +83,10 @@ class Usage:
             "local_wh": round(self.local_wh, 4),
             "local_kwh": round(self.local_wh / 1000, 7),
             "remote_cost_usd": round(self.remote_cost_usd, 6),
+            "seconds": round(self.seconds, 1),
+            "phone_charges": round(self.phone_charges, 4),
             "wh_per_token": WH_PER_TOKEN_LOCAL,
+            "wh_per_phone_charge": WH_PER_PHONE_CHARGE,
         }
 
 
@@ -88,6 +101,7 @@ def record(
     cost_usd: float = 0.0,
     username: Optional[str] = None,
     persist: bool = True,
+    seconds: float = 0.0,
 ) -> None:
     """Never raises: accounting must not be able to fail a real answer."""
     try:
@@ -95,10 +109,18 @@ def record(
         if not who:
             return
         if persist:
-            _persist(who, provider, int(input_tokens or 0), int(output_tokens or 0), float(cost_usd or 0.0))
+            _persist(
+                who,
+                provider,
+                int(input_tokens or 0),
+                int(output_tokens or 0),
+                float(cost_usd or 0.0),
+                float(seconds or 0.0),
+            )
         with _lock:
             usage = _sessions.setdefault(who, Usage())
             usage.requests += 1
+            usage.seconds += max(0.0, float(seconds or 0.0))
             if provider == "openrouter":
                 usage.remote_input_tokens += max(0, int(input_tokens))
                 usage.remote_output_tokens += max(0, int(output_tokens))
@@ -120,7 +142,7 @@ def reset(username: str) -> None:
         _sessions.pop(username, None)
 
 
-def _persist(username: str, provider: str, inp: int, out: int, cost: float) -> None:
+def _persist(username: str, provider: str, inp: int, out: int, cost: float, seconds: float = 0.0) -> None:
     """A row per generation, so the totals survive a restart.
 
     Failure is logged and swallowed: an unrecorded token is a worse outcome
@@ -131,7 +153,7 @@ def _persist(username: str, provider: str, inp: int, out: int, cost: float) -> N
         from .db import get_connection, insert_usage_event
 
         with get_connection(load_settings()) as conn:
-            insert_usage_event(conn, username, provider, inp, out, cost)
+            insert_usage_event(conn, username, provider, inp, out, cost, seconds)
             conn.commit()
     except Exception:
         logger.warning("Could not store the usage event", exc_info=True)

@@ -968,6 +968,10 @@ def _usage_totals(row: Optional[dict[str, object]]) -> Optional[dict[str, object
         "total_tokens": local + remote,
         "local_wh": round(local * usage_meter.WH_PER_TOKEN_LOCAL, 4),
         "remote_cost_usd": round(float(row.get("remote_cost_usd") or 0.0), 6),
+        "seconds": round(float(row.get("seconds") or 0.0), 1),
+        "phone_charges": round(
+            local * usage_meter.WH_PER_TOKEN_LOCAL / usage_meter.WH_PER_PHONE_CHARGE, 4
+        ),
     }
 
 

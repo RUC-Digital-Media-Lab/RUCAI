@@ -169,3 +169,29 @@ def test_progress_clears_when_generation_ends():
     assert usage.progress("frede")["output_tokens"] == 12
     usage.end(who)
     assert usage.progress("frede") is None
+
+
+def test_runtime_and_phone_equivalent_accumulate():
+    usage.record("ollama", 2000, 1285, username="frede", seconds=12.4, persist=False)
+    u = usage.get("frede")
+    d = u.as_dict()
+    assert d["seconds"] == 12.4
+    assert d["local_wh"] == round(3285 * WH_PER_TOKEN_LOCAL, 4)
+    # 3.29 Wh against a 15 Wh battery is a fifth of a charge.
+    assert round(d["phone_charges"] * 100) == 22
+
+
+def test_the_phone_charge_assumption_is_stated_in_the_interface():
+    """An equivalent whose basis is hidden is a rhetorical device, not a
+    measurement."""
+    from pathlib import Path
+
+    html = Path("app/web/teacher.html").read_text(encoding="utf-8")
+    assert "15 Wh" in html
+    assert "usagePhoneNote" in html
+
+
+def test_two_generations_add_their_seconds_together():
+    usage.record("ollama", 10, 10, username="frede", seconds=3.0, persist=False)
+    usage.record("openrouter", 10, 10, username="frede", seconds=1.5, persist=False)
+    assert usage.get("frede").as_dict()["seconds"] == 4.5

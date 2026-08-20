@@ -261,6 +261,7 @@ def ensure_schema(settings: Settings) -> None:
                     input_tokens INTEGER NOT NULL DEFAULT 0,
                     output_tokens INTEGER NOT NULL DEFAULT 0,
                     cost_usd DOUBLE PRECISION NOT NULL DEFAULT 0,
+                    duration_seconds DOUBLE PRECISION NOT NULL DEFAULT 0,
                     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
                 );
                 """
@@ -271,6 +272,18 @@ def ensure_schema(settings: Settings) -> None:
                 ON usage_events(username, created_at);
                 """
             )
+            cur.execute(
+                """
+                SELECT EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_name = 'usage_events' AND column_name = 'duration_seconds'
+                );
+                """
+            )
+            if not cur.fetchone()[0]:
+                cur.execute(
+                    "ALTER TABLE usage_events ADD COLUMN duration_seconds DOUBLE PRECISION NOT NULL DEFAULT 0;"
+                )
             cur.execute(
                 """
                 CREATE TABLE IF NOT EXISTS chat_conversations (
@@ -1358,14 +1371,23 @@ def insert_usage_event(
     input_tokens: int,
     output_tokens: int,
     cost_usd: float,
+    duration_seconds: float = 0.0,
 ) -> None:
     with conn.cursor() as cur:
         cur.execute(
             """
-            INSERT INTO usage_events (username, provider, input_tokens, output_tokens, cost_usd)
-            VALUES (%s, %s, %s, %s, %s);
+            INSERT INTO usage_events
+                (username, provider, input_tokens, output_tokens, cost_usd, duration_seconds)
+            VALUES (%s, %s, %s, %s, %s, %s);
             """,
-            (username, provider, int(input_tokens), int(output_tokens), float(cost_usd)),
+            (
+                username,
+                provider,
+                int(input_tokens),
+                int(output_tokens),
+                float(cost_usd),
+                float(duration_seconds),
+            ),
         )
 
 
@@ -1387,7 +1409,8 @@ def summarise_usage(
                    COALESCE(SUM(input_tokens), 0),
                    COALESCE(SUM(output_tokens), 0),
                    COALESCE(SUM(cost_usd), 0),
-                   COUNT(*)
+                   COUNT(*),
+                   COALESCE(SUM(duration_seconds), 0)
             FROM usage_events
             {where}
             GROUP BY provider;
@@ -1400,13 +1423,15 @@ def summarise_usage(
         "remote_tokens": 0,
         "remote_cost_usd": 0.0,
         "requests": 0,
+        "seconds": 0.0,
     }
-    for provider, inp, out, cost, count in rows:
+    for provider, inp, out, cost, count, seconds in rows:
         key = "remote" if provider == "openrouter" else "local"
         totals[f"{key}_tokens"] += int(inp) + int(out)
         if key == "remote":
             totals["remote_cost_usd"] += float(cost)
         totals["requests"] += int(count)
+        totals["seconds"] += float(seconds or 0.0)
     return totals
 
 
