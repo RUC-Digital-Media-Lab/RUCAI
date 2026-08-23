@@ -833,30 +833,15 @@
       <section class="card">
         <details id="advancedPromptDetails">
         <summary style="cursor:pointer;">
-        <h3 id="promptTitle" style="display:inline;">Avanceret: Se den samlede systemprompt
-          <span class="tip-wrap">
-            <span id="promptTipIcon" class="tip-icon" tabindex="0" aria-label="Tips til prompt-teknik">I</span>
-            <span id="promptTipText" class="tip-text">God prompt-teknik: Vær konkret om målgruppe, læringsmål, ønsket svarformat og længde. Bed om kildehenvisninger, og sig tydeligt hvad modellen skal gøre ved usikkerhed.</span>
-          </span>
-        </h3>
+          <h3 id="promptTitle" style="display:inline;">Se hvad modellen får at vide</h3>
         </summary>
-        <div id="promptSub" class="small">Her kan du se præcis, hvad modellen modtager. Prompten sættes automatisk sammen af kursusinfo, din tekst ovenfor og de faste grundregler.</div>
-        <details class="small">
-          <summary id="lockedRulesSummary">Faste grundregler (kan ikke redigeres)</summary>
-          <pre id="promptLocked"></pre>
-        </details>
-        <details class="small">
-          <summary id="activePromptSummary">Aktiv prompt (preview)</summary>
-          <pre id="promptPreview"></pre>
-        </details>
-        <details class="small">
-          <summary id="teacherPromptSummary">Underviser-prompt (aktiv)</summary>
-          <pre id="promptTeacherPreview"></pre>
-        </details>
-        <details class="small">
-          <summary id="studentPromptSummary">Studenter-prompt (ved publicering)</summary>
-          <pre id="promptStudentPreview"></pre>
-        </details>
+        <div id="promptSub" class="small">Prompten sættes sammen af kursusinfo, din tekst ovenfor og nogle faste regler, der sikrer, at svar bygger på kilder. De sidste linjer er låste og kan ikke ændres.</div>
+        <div class="filter-row" id="promptAudienceRow" role="group">
+          <button type="button" class="filter-chip active" data-audience="teacher" id="promptAudienceTeacher">Som du ser den</button>
+          <button type="button" class="filter-chip" data-audience="student" id="promptAudienceStudent">Som de studerende ser den</button>
+        </div>
+        <pre id="promptPreview"></pre>
+        <div id="fullPromptState" class="small"></div>
         </details>
       </section>
 
@@ -888,12 +873,6 @@
       </section>
 
 
-      <section class="card">
-        <h3 id="fullPromptTitle">Samlet systemprompt (live preview)</h3>
-        <div id="fullPromptSub" class="small">Endelig systemprompt, som modellen modtager.</div>
-        <pre id="fullPromptPreview"></pre>
-        <div id="fullPromptState" class="small"></div>
-      </section>
 
       </div>
 
@@ -1223,11 +1202,14 @@
       const promptState = document.getElementById("promptState");
       const modelState = document.getElementById("modelState");
       const promptEditableEl = document.getElementById("promptEditable");
-      const promptLockedEl = document.getElementById("promptLocked");
       const promptPreviewEl = document.getElementById("promptPreview");
-      const promptTeacherPreviewEl = document.getElementById("promptTeacherPreview");
-      const promptStudentPreviewEl = document.getElementById("promptStudentPreview");
-      const fullPromptPreviewEl = document.getElementById("fullPromptPreview");
+      // Both versions are kept so switching audience needs no round trip.
+      let promptVersions = { teacher: "", student: "" };
+      let promptAudience = "teacher";
+
+      function renderPromptPreview() {
+        promptPreviewEl.textContent = promptVersions[promptAudience] || "";
+      }
       const fullPromptStateEl = document.getElementById("fullPromptState");
       const instanceStudentPromptEl = document.getElementById("instanceStudentPrompt");
       const instancePromptReviewedEl = document.getElementById("instancePromptReviewed");
@@ -1354,6 +1336,10 @@
           usageOfAPhoneCharge: "af en mobilopladning",
           usagePhoneCharges: "mobilopladninger",
           usagePhoneNote: "Mobilopladningen er en tommelfingerregel: én fuld opladning regnes som 15 Wh, hvilket svarer til en almindelig telefon.",
+          promptTitle: "Se hvad modellen får at vide",
+          promptSub: "Prompten sættes sammen af kursusinfo, din tekst ovenfor og nogle faste regler, der sikrer, at svar bygger på kilder. De sidste linjer er låste og kan ikke ændres.",
+          promptAudienceTeacher: "Som du ser den",
+          promptAudienceStudent: "Som de studerende ser den",
           seasonSpring: "Forår",
           seasonAutumn: "Efterår",
           termNone: "Uden semester",
@@ -1497,19 +1483,11 @@
           courseDescPlaceholder: "Kursets formål, indhold og læringsmål – udfyldes automatisk, hvis du henter fra study.ruc.dk",
           setCourseBtn: "Gem kursusinformation",
           refreshCourseBtn: "Genindlæs visning",
-          promptTitle: "Avanceret: Se den samlede systemprompt",
           courseKnowledgeLabel: "Hvad skal AI'en vide om dit kursus?",
           courseKnowledgeHelp: "Valgfrit. Skriv det, du ville sige til en ny hjælpelærer: fagligt ståsted, de studerendes niveau, typiske misforståelser. Ikke praktik som lokaler, datoer eller afleveringsfrister — det hjælper ikke AI'en med at svare fagligt. Teksten sendes med hvert eneste spørgsmål, også i de studerendes chatvinduer.",
-          promptTipAria: "Tips til prompt-teknik",
-          promptTipText: "God prompt-teknik: Vær konkret om målgruppe, læringsmål, ønsket svarformat og længde. Bed om kildehenvisninger, og sig tydeligt hvad modellen skal gøre ved usikkerhed.",
-          promptSub: "Du kan redigere undervisningsinstruktionen. Nogle grundregler er faste for at sikre kildebaserede og ansvarlige svar.",
           promptPlaceholder: "Fx: Vi læser politisk kommunikation praksisteoretisk, ikke som effektforskning. Studerende er på 2. semester og har ikke haft kvantitativ metode. Mange blander connective og collective action sammen — vær eksplicit om forskellen. Undgå amerikanske eksempler; kurset er nordisk.",
           savePromptBtn: "Gem",
           refreshPromptBtn: "Hent gemt tekst",
-          lockedRulesSummary: "Faste grundregler (kan ikke redigeres)",
-          activePromptSummary: "Aktiv prompt (preview)",
-          teacherPromptSummary: "Underviser-prompt (aktiv)",
-          studentPromptSummary: "Studenter-prompt (ved publicering)",
           uploadTitle: "Upload PDF/DOCX",
           uploadBtn: "Upload og indlæs",
           documentsTitle: "Dokumenter",
@@ -1532,8 +1510,6 @@
           instancePasswordPlaceholder: "Adgangskode til studerende",
           publishInstanceBtn: "Publicér",
           deleteBtn: "Slet",
-          fullPromptTitle: "Samlet systemprompt (live preview)",
-          fullPromptSub: "Endelig systemprompt, som modellen modtager.",
           navOverview: "← Kurser",
           navCourse: "1. Kursus",
           navPrepare: "2. Forbered undervisning",
@@ -1676,6 +1652,10 @@
           usageOfAPhoneCharge: "of a phone charge",
           usagePhoneCharges: "phone charges",
           usagePhoneNote: "The phone charge is a rule of thumb: one full charge is taken as 15 Wh, which is a typical handset.",
+          promptTitle: "See what the model is told",
+          promptSub: "The prompt is assembled from the course information, your text above, and a few fixed rules that keep answers grounded in sources. The last lines are locked and cannot be changed.",
+          promptAudienceTeacher: "As you see it",
+          promptAudienceStudent: "As students see it",
           seasonSpring: "Spring",
           seasonAutumn: "Autumn",
           termNone: "No semester",
@@ -1819,19 +1799,11 @@
           courseDescPlaceholder: "The course aims, content and learning goals – auto-filled if you fetch from study.ruc.dk",
           setCourseBtn: "Save course information",
           refreshCourseBtn: "Refresh view",
-          promptTitle: "Advanced: View the full system prompt",
           courseKnowledgeLabel: "What should the AI know about your course?",
           courseKnowledgeHelp: "Optional. Write what you would tell a new teaching assistant: your academic stance, the students' level, common misconceptions. Not logistics like rooms, dates or deadlines — those do not help the AI answer academically. The text is sent with every single question, including the students' chat windows.",
-          promptTipAria: "Prompt writing tips",
-          promptTipText: "Good prompt practice: be specific about audience, learning goals, response format, and length. Ask for citations and tell the model how to handle uncertainty.",
-          promptSub: "You can edit the instructional prompt. Core safety rules are fixed to ensure grounded responses.",
           promptPlaceholder: "E.g.: We read political communication through practice theory, not effects research. Students are in their second semester and have not had quantitative methods. Many confuse connective and collective action — be explicit about the difference. Avoid US examples; this course is Nordic.",
           savePromptBtn: "Save",
           refreshPromptBtn: "Load saved text",
-          lockedRulesSummary: "Fixed ground rules (not editable)",
-          activePromptSummary: "Active prompt (preview)",
-          teacherPromptSummary: "Teacher prompt (active)",
-          studentPromptSummary: "Student prompt (on publish)",
           uploadTitle: "Upload PDF/DOCX",
           uploadBtn: "Upload and ingest",
           documentsTitle: "Documents",
@@ -1854,8 +1826,6 @@
           instancePasswordPlaceholder: "Student access password",
           publishInstanceBtn: "Publish",
           deleteBtn: "Delete",
-          fullPromptTitle: "Full system prompt (live preview)",
-          fullPromptSub: "Final system prompt received by the model.",
           navOverview: "← Courses",
           navCourse: "1. Course",
           navPrepare: "2. Prepare teaching",
@@ -1959,6 +1929,8 @@
           ["sparringTitle", "sparringTitle"],
           ["sparringSub", "sparringSub"],
           ["sparringNewBtn", "sparringNewBtn"],
+          ["promptAudienceTeacher", "promptAudienceTeacher"],
+          ["promptAudienceStudent", "promptAudienceStudent"],
           ["usageDetailsBtn", "usageDetailsBtn"],
           ["instancePromptSummary", "instancePromptSummary"],
           ["settingsMemoryTitle", "settingsMemoryTitle"],
@@ -2024,10 +1996,6 @@
           ["promptSub", "promptSub"],
           ["courseKnowledgeLabel", "courseKnowledgeLabel"],
           ["courseKnowledgeHelp", "courseKnowledgeHelp"],
-          ["lockedRulesSummary", "lockedRulesSummary"],
-          ["activePromptSummary", "activePromptSummary"],
-          ["teacherPromptSummary", "teacherPromptSummary"],
-          ["studentPromptSummary", "studentPromptSummary"],
           ["uploadTitle", "uploadTitle"],
           ["uploadBtn", "uploadBtn"],
           ["documentsTitle", "documentsTitle"],
@@ -2049,8 +2017,6 @@
           ["instanceFieldsHint", "instanceFieldsHint"],
           ["instancePromptReviewedLabel", "instancePromptReviewedLabel"],
           ["publishInstanceBtn", "publishInstanceBtn"],
-          ["fullPromptTitle", "fullPromptTitle"],
-          ["fullPromptSub", "fullPromptSub"],
           ["logoutTopBtn", "logout"],
           ["loginBtn", "login"],
           ["answerLangAutoOption", "answerLangAuto"],
@@ -2089,10 +2055,6 @@
         if (isp) isp.placeholder = t("instanceStudentPromptPlaceholder");
         const ipass = document.getElementById("instancePassword");
         if (ipass) ipass.placeholder = t("instancePasswordPlaceholder");
-        const tipIcon = document.getElementById("promptTipIcon");
-        if (tipIcon) tipIcon.setAttribute("aria-label", t("promptTipAria"));
-        const tipText = document.getElementById("promptTipText");
-        if (tipText) tipText.textContent = t("promptTipText");
       }
 
       function escapeHtml(text) {
@@ -2369,7 +2331,7 @@
           // conversation, before any material exists to design with.
           // The advanced prompt view used to be reachable only from the rail
           // entry that is gone; it sits on the page now, collapsed.
-          return [cardOf("courseInfoTitle"), cardOf("sparringTitle"), cardOf("promptTitle"), cardOf("fullPromptTitle")];
+          return [cardOf("courseInfoTitle"), cardOf("sparringTitle"), cardOf("promptTitle")];
         }
         if (step === 2) {
           return [
@@ -2617,7 +2579,8 @@
         courseState.innerHTML = `<span class="ok">${escapeHtml(uiLang === "en" ? "You do not have an active course yet. Create your first course below." : "Du har ikke et aktivt kursus endnu. Opret dit første kursus nedenfor.")}</span>`;
         promptState.innerHTML = `<span class="ok">${escapeHtml(t("writeCoursePrompt"))}</span>`;
         fullPromptStateEl.innerHTML = `<span class="ok">${escapeHtml(uiLang === "en" ? "Select or create a course to view the full system prompt." : "Vælg eller opret et kursus for at se samlet systemprompt.")}</span>`;
-        fullPromptPreviewEl.textContent = "";
+        promptVersions = { teacher: "", student: "" };
+        renderPromptPreview();
         docsState.innerHTML = `<span class="ok">${escapeHtml(uiLang === "en" ? "Select or create a course to view documents." : "Vælg eller opret et kursus for at se dokumenter.")}</span>`;
         docsList.innerHTML = "";
         chatHistoryEl.innerHTML = `<div class="small">${escapeHtml(uiLang === "en" ? "Create a course to start chat history." : "Opret et kursus for at starte chat-historik.")}</div>`;
@@ -2993,6 +2956,16 @@
         clearInterval(usageLiveTimer);
         usageLiveTimer = null;
       }
+
+      document.getElementById("promptAudienceRow").addEventListener("click", (ev) => {
+        const btn = ev.target.closest("[data-audience]");
+        if (!btn) return;
+        promptAudience = btn.getAttribute("data-audience");
+        document.querySelectorAll("#promptAudienceRow .filter-chip").forEach((b) => {
+          b.classList.toggle("active", b.getAttribute("data-audience") === promptAudience);
+        });
+        renderPromptPreview();
+      });
 
       document.getElementById("usageDetailsBtn").addEventListener("click", () => {
         const panel = document.getElementById("usageDetails");
@@ -3415,26 +3388,25 @@
         try {
           const data = await api(`/course/prompt?ui_language=${uiLang}`);
           promptEditableEl.value = data.editable_instructions || "";
-          promptLockedEl.textContent = data.locked_safety_block || "";
-          promptPreviewEl.textContent = data.effective_prompt_preview || "";
-          promptTeacherPreviewEl.textContent = data.teacher_prompt_preview || data.effective_prompt_preview || "";
-          promptStudentPreviewEl.textContent = data.student_prompt_preview || "";
+          promptVersions = {
+            teacher: data.teacher_prompt_preview || data.effective_prompt_preview || "",
+            student: data.student_prompt_preview || "",
+          };
+          renderPromptPreview();
           if (instanceStudentPromptEl) {
             instanceStudentPromptEl.value = data.student_prompt_preview || "";
           }
           if (instancePromptReviewedEl) instancePromptReviewedEl.checked = false;
           promptState.innerHTML = `<span class="ok">${escapeHtml(uiLang === "en" ? "Course prompt loaded" : "Kursusprompt hentet")}</span>`;
-          fullPromptPreviewEl.textContent = data.effective_prompt_preview || "";
           fullPromptStateEl.innerHTML = `<span class="ok">${escapeHtml(uiLang === "en" ? "Live preview updated." : "Live preview opdateret.")}</span>`;
         } catch (err) {
           if (isNoCourseError(err.message)) {
             promptState.innerHTML = `<span class="ok">${escapeHtml(t("writeCoursePrompt"))}</span>`;
-            promptTeacherPreviewEl.textContent = "";
-            promptStudentPreviewEl.textContent = "";
+            promptVersions = { teacher: "", student: "" };
+            renderPromptPreview();
             if (instanceStudentPromptEl) instanceStudentPromptEl.value = "";
             if (instancePromptReviewedEl) instancePromptReviewedEl.checked = false;
             fullPromptStateEl.innerHTML = `<span class="ok">${escapeHtml(uiLang === "en" ? "Select or create a course to view the full system prompt." : "Vælg eller opret et kursus for at se samlet systemprompt.")}</span>`;
-            fullPromptPreviewEl.textContent = "";
           } else {
             promptState.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
             fullPromptStateEl.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
@@ -3453,9 +3425,11 @@
               editable_instructions: promptEditableEl.value,
             }),
           });
-          fullPromptPreviewEl.textContent = data.effective_prompt_preview || "";
-          promptTeacherPreviewEl.textContent = data.teacher_prompt_preview || data.effective_prompt_preview || "";
-          promptStudentPreviewEl.textContent = data.student_prompt_preview || "";
+          promptVersions = {
+            teacher: data.teacher_prompt_preview || data.effective_prompt_preview || "",
+            student: data.student_prompt_preview || "",
+          };
+          renderPromptPreview();
           if (instanceStudentPromptEl) {
             instanceStudentPromptEl.value = data.student_prompt_preview || "";
           }
@@ -3464,9 +3438,8 @@
         } catch (err) {
           if (isNoCourseError(err.message)) {
             fullPromptStateEl.innerHTML = `<span class="ok">${escapeHtml(uiLang === "en" ? "Select or create a course to view the full system prompt." : "Vælg eller opret et kursus for at se samlet systemprompt.")}</span>`;
-            fullPromptPreviewEl.textContent = "";
-            promptTeacherPreviewEl.textContent = "";
-            promptStudentPreviewEl.textContent = "";
+            promptVersions = { teacher: "", student: "" };
+            renderPromptPreview();
             if (instanceStudentPromptEl) instanceStudentPromptEl.value = "";
             if (instancePromptReviewedEl) instancePromptReviewedEl.checked = false;
           } else {
