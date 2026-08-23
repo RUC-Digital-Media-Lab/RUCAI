@@ -17,6 +17,9 @@
         --danger: #b3261e;
         --ok: #1f7a45;
         --border: rgba(24, 24, 20, 0.12);
+        /* Set from the bar's measured height, so nothing can end up behind it
+           if the font or zoom changes. */
+        --usage-bar-h: 34px;
       }
       * { box-sizing: border-box; }
       body {
@@ -492,7 +495,7 @@
       }
       .usage-more:hover { background: rgba(24, 24, 20, 0.06); }
       .usage-details {
-        position: fixed; right: 16px; bottom: 38px; z-index: 301; max-width: 420px;
+        position: fixed; right: 16px; bottom: calc(var(--usage-bar-h) + 6px); z-index: 301; max-width: 420px;
         background: #fff; border: 1px solid var(--border); border-radius: 12px;
         padding: 14px 16px; box-shadow: 0 12px 30px rgba(24, 24, 20, 0.16);
         color: var(--ink); font-size: 13px; line-height: 1.5;
@@ -501,8 +504,10 @@
       .usage-details dt { color: var(--muted); }
       .usage-details dd { margin: 0; font-variant-numeric: tabular-nums; }
       .usage-note { color: var(--muted); font-size: 12px; }
-      /* The bar overlays the page, so the last card needs room beneath it. */
-      body.with-usage-bar .center-pane, body.with-usage-bar .layout { padding-bottom: 44px; }
+      /* The bar is fixed to the viewport, so the app is made shorter by
+         exactly its height rather than having things scroll underneath it. */
+      body.with-usage-bar .shell { height: calc(100vh - var(--usage-bar-h)); }
+      body.with-usage-bar .layout { padding-bottom: calc(var(--usage-bar-h) + 10px); }
       .split-side { display: grid; grid-template-columns: 1fr 220px; gap: 16px; margin-top: 10px; }
       .split-side-main { min-width: 0; }
       /* The thread is the thing being read, so it does not use .small. */
@@ -2951,6 +2956,8 @@
             </div>`;
           bar.classList.remove("hidden");
           document.body.classList.add("with-usage-bar");
+          const height = Math.ceil(bar.getBoundingClientRect().height);
+          if (height) document.documentElement.style.setProperty("--usage-bar-h", `${height}px`);
         } catch (err) {
           bar.classList.add("hidden");
           document.body.classList.remove("with-usage-bar");
