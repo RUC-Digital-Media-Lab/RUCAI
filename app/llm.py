@@ -22,11 +22,9 @@ OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 OLLAMA_RECOMMENDED_MODELS: list[dict[str, str]] = [
     {
         "id": "gemma4:12b",
-        "label": "Gemma 4 12B (stort kontekstvindue)",
-    },
-    {
-        "id": "qwen2.5:14b",
-        "label": "Qwen 2.5 14B (lille kontekstvindue)",
+        # 32k is what RUCAI actually runs it with (CHAT_NUM_CTX), not the
+        # model's own ceiling -- the number that governs a real answer.
+        "label": "Gemma 4 12B (god all-round model, 32k kontekstvindue)",
     },
 ]
 
@@ -38,11 +36,6 @@ OPENROUTER_RECOMMENDED_MODELS: list[dict[str, str]] = [
         "id": "deepseek/deepseek-v4-flash-0731",
         "label": "DeepSeek V4 Flash (billig, meget stort kontekstvindue)",
         "price_hint": "~$0.14 / $0.28 pr. mio. tokens",
-    },
-    {
-        "id": "deepseek/deepseek-v4-pro",
-        "label": "DeepSeek V4 Pro (stærkere, ca. 10x dyrere)",
-        "price_hint": "~$1.44 / $2.88 pr. mio. tokens",
     },
 ]
 

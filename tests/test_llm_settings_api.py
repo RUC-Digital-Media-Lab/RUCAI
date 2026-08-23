@@ -509,3 +509,24 @@ def test_every_curated_local_model_carries_a_description():
     for model in llm.OLLAMA_RECOMMENDED_MODELS:
         assert model["label"] != model["id"]
         assert "(" in model["label"] and ")" in model["label"]
+
+
+def test_the_menu_offers_exactly_two_models():
+    """One local, one hosted. Every entry here is one a teacher has to judge,
+    so the list stays at what we can vouch for."""
+    assert len(llm.OLLAMA_RECOMMENDED_MODELS) == 1
+    assert len(llm.OPENROUTER_RECOMMENDED_MODELS) == 1
+    assert llm.OLLAMA_RECOMMENDED_MODELS[0]["id"] == "gemma4:12b"
+    assert llm.OPENROUTER_RECOMMENDED_MODELS[0]["id"] == "deepseek/deepseek-v4-flash-0731"
+
+
+def test_the_local_label_states_the_context_actually_used():
+    """32k is CHAT_NUM_CTX, the window a real answer gets -- not the model's
+    own 256k ceiling, which RUCAI never uses."""
+    import os
+
+    from app.llm import _chat_num_ctx
+
+    label = llm.OLLAMA_RECOMMENDED_MODELS[0]["label"]
+    assert "32k" in label
+    assert _chat_num_ctx() == 32768

@@ -667,7 +667,6 @@
               <select id="sbModelSelect"></select>
               <div id="sbModelState" class="small"></div>
             </div>
-            <button class="sidebar-btn" data-rail="prompt" id="sbPrompt">Samlet systemprompt</button>
             <button class="sidebar-btn" id="sbSettings">⚙ Indstillinger</button>
             <button class="sidebar-btn" id="sbLogout">Log ud</button>
           </div>
@@ -774,7 +773,7 @@
       <section class="card" id="activeCourseCard">
         <h3 id="courseInfoTitle">Information om kurset</h3>
         <div class="import-box">
-          <div class="small" id="importHint">Hurtig start: indsæt et link til kurset på study.ruc.dk, så udfyldes titel og beskrivelse automatisk. Tjek altid teksten, før du gemmer.</div>
+          <div class="small" id="importHint">Hurtig start: indsæt et link til kurset på study.ruc.dk, så udfyldes titel og beskrivelse automatisk.</div>
           <div class="row">
             <input id="importUrl" type="url" placeholder="https://study.ruc.dk/class/view/…" />
             <button id="importCourseBtn">Hent kursusinfo</button>
@@ -790,7 +789,7 @@
           <textarea id="courseDesc" placeholder="Kursets formål, indhold og læringsmål – udfyldes automatisk, hvis du henter fra study.ruc.dk"></textarea>
         </div>
         <div class="field-label"><span id="courseKnowledgeLabel">Hvad skal AI'en vide om dit kursus?</span></div>
-        <div class="small" id="courseKnowledgeHelp">Valgfrit. Skriv det, du ville fortælle en ny hjælpelærer, før du lod vedkommende møde de studerende — fagligt ståsted, de studerendes niveau, hvordan I bruger centrale begreber, typiske misforståelser, og hvad AI'en skal undgå. Teksten sendes med hvert eneste spørgsmål, både i din egen chat, i øvelsesgeneratoren og i de chatvinduer, du publicerer til de studerende.</div>
+        <div class="small" id="courseKnowledgeHelp">Valgfrit. Skriv det, du ville sige til en ny hjælpelærer: fagligt ståsted, de studerendes niveau, typiske misforståelser. Ikke praktik som lokaler, datoer eller afleveringsfrister — det hjælper ikke AI'en med at svare fagligt. Teksten sendes med hvert eneste spørgsmål, også i de studerendes chatvinduer.</div>
         <div class="row">
           <textarea id="promptEditable" placeholder="Fx: Vi læser politisk kommunikation praksisteoretisk, ikke som effektforskning. Studerende er på 2. semester og har ikke haft kvantitativ metode. Mange blander connective og collective action sammen — vær eksplicit om forskellen. Undgå amerikanske eksempler; kurset er nordisk."></textarea>
         </div>
@@ -1272,7 +1271,6 @@
           sbCourseInfoShort: "Kursusinfo",
           sbProjectInfoShort: "Projektinfo",
           sbPublishShort: "Studenter-chatvinduer",
-          sbPromptShort: "Samlet systemprompt",
           sbStep1LabelSup: "1. Projektets materiale",
           sbStep2LabelSup: "2. Forbered vejledning",
           sbStep3LabelSup: "3. Chatvindue til gruppen",
@@ -1390,7 +1388,7 @@
           badgeActive: "Aktivt",
           badgeLocked: "Låst",
           noCourseDescription: "Ingen beskrivelse endnu.",
-          importHint: "Hurtig start: indsæt et link til kurset på study.ruc.dk, så udfyldes titel og beskrivelse automatisk. Tjek altid teksten, før du gemmer.",
+          importHint: "Hurtig start: indsæt et link til kurset på study.ruc.dk, så udfyldes titel og beskrivelse automatisk.",
           importUrlPlaceholder: "https://study.ruc.dk/class/view/…",
           importBtn: "Hent kursusinfo",
           importing: "Henter og læser kursussiden…",
@@ -1496,7 +1494,7 @@
           refreshCourseBtn: "Genindlæs visning",
           promptTitle: "Avanceret: Se den samlede systemprompt",
           courseKnowledgeLabel: "Hvad skal AI'en vide om dit kursus?",
-          courseKnowledgeHelp: "Valgfrit. Skriv det, du ville fortælle en ny hjælpelærer, før du lod vedkommende møde de studerende — fagligt ståsted, de studerendes niveau, hvordan I bruger centrale begreber, typiske misforståelser, og hvad AI'en skal undgå. Teksten sendes med hvert eneste spørgsmål, både i din egen chat, i øvelsesgeneratoren og i de chatvinduer, du publicerer til de studerende.",
+          courseKnowledgeHelp: "Valgfrit. Skriv det, du ville sige til en ny hjælpelærer: fagligt ståsted, de studerendes niveau, typiske misforståelser. Ikke praktik som lokaler, datoer eller afleveringsfrister — det hjælper ikke AI'en med at svare fagligt. Teksten sendes med hvert eneste spørgsmål, også i de studerendes chatvinduer.",
           promptTipAria: "Tips til prompt-teknik",
           promptTipText: "God prompt-teknik: Vær konkret om målgruppe, læringsmål, ønsket svarformat og længde. Bed om kildehenvisninger, og sig tydeligt hvad modellen skal gøre ved usikkerhed.",
           promptSub: "Du kan redigere undervisningsinstruktionen. Nogle grundregler er faste for at sikre kildebaserede og ansvarlige svar.",
@@ -1595,7 +1593,6 @@
           sbCourseInfoShort: "Course info",
           sbProjectInfoShort: "Project info",
           sbPublishShort: "Student chat windows",
-          sbPromptShort: "Full system prompt",
           sbStep1LabelSup: "1. Project material",
           sbStep2LabelSup: "2. Prepare supervision",
           sbStep3LabelSup: "3. Chat window for the group",
@@ -1713,7 +1710,7 @@
           badgeActive: "Active",
           badgeLocked: "Locked",
           noCourseDescription: "No description yet.",
-          importHint: "Quick start: paste a link to the course on study.ruc.dk to auto-fill title and description. Always check the text before saving.",
+          importHint: "Quick start: paste a link to the course on study.ruc.dk to auto-fill title and description.",
           importUrlPlaceholder: "https://study.ruc.dk/class/view/…",
           importBtn: "Fetch course info",
           importing: "Fetching and reading the course page…",
@@ -1819,7 +1816,7 @@
           refreshCourseBtn: "Refresh view",
           promptTitle: "Advanced: View the full system prompt",
           courseKnowledgeLabel: "What should the AI know about your course?",
-          courseKnowledgeHelp: "Optional. Write what you would tell a new teaching assistant before letting them meet students — your academic stance, the students' level, how you use key concepts, common misconceptions, and what the AI should avoid. The text is sent with every single question: in your own chat, in the exercise generator, and in the chat windows you publish to students.",
+          courseKnowledgeHelp: "Optional. Write what you would tell a new teaching assistant: your academic stance, the students' level, common misconceptions. Not logistics like rooms, dates or deadlines — those do not help the AI answer academically. The text is sent with every single question, including the students' chat windows.",
           promptTipAria: "Prompt writing tips",
           promptTipText: "Good prompt practice: be specific about audience, learning goals, response format, and length. Ask for citations and tell the model how to handle uncertainty.",
           promptSub: "You can edit the instructional prompt. Core safety rules are fixed to ensure grounded responses.",
@@ -1936,7 +1933,6 @@
           ["sbWorkshop", "sbExercises"],
           ["sbPublish", "sbPublishShort"],
           ["sbPreview", "sbPreviewShort"],
-          ["sbPrompt", "sbPromptShort"],
           ["coursesTitle", "coursesTitle"],
           ["supervisionNotice", "supervisionNotice"],
           ["blocksTitle", "blocksTitle"],
@@ -2343,7 +2339,6 @@
       // The centre shows the step you are on; the rail holds supporting panels.
       const PANEL_DEFS = {
         preview: { title: () => t("studentTestTitle"), pick: () => [cardOf("studentTestTitle")] },
-        prompt:  { title: () => t("fullPromptTitle"),  pick: () => [cardOf("promptTitle"), cardOf("fullPromptTitle")] },
       };
       const STEP_OF_PANEL = {
         courseInfo: 1,
@@ -2367,7 +2362,9 @@
         if (step === 1) {
           // The course step is information plus sparring: planning starts in
           // conversation, before any material exists to design with.
-          return [cardOf("courseInfoTitle"), cardOf("sparringTitle")];
+          // The advanced prompt view used to be reachable only from the rail
+          // entry that is gone; it sits on the page now, collapsed.
+          return [cardOf("courseInfoTitle"), cardOf("sparringTitle"), cardOf("promptTitle"), cardOf("fullPromptTitle")];
         }
         if (step === 2) {
           return [
