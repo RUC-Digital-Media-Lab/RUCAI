@@ -246,28 +246,6 @@
         color: #fff;
         border-color: transparent;
       }
-      .lock-pill {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        border-radius: 999px;
-        padding: 4px 12px;
-        font-size: 13px;
-        font-weight: 700;
-        border: 1px solid var(--border);
-        background: rgba(255, 255, 255, 0.85);
-        vertical-align: middle;
-        margin-left: 8px;
-      }
-      .lock-pill.locked { color: var(--ok); border-color: rgba(31, 122, 69, 0.4); }
-      .lock-pill.unlocked { color: var(--accent-2); border-color: rgba(255, 127, 17, 0.4); }
-      .view-notice {
-        border: 1px solid rgba(255, 127, 17, 0.4);
-        background: rgba(255, 228, 191, 0.5);
-        border-radius: 10px;
-        padding: 10px 12px;
-        font-size: 13px;
-      }
       .view-notice.ok { border-color: rgba(31, 122, 69, 0.35); background: rgba(214, 237, 228, 0.55); }
       .preview-frame {
         width: 100%;
@@ -685,7 +663,7 @@
 
       <div class="layout">
         <header class="header">
-          <h1>RUCAI <span id="lockPill" class="lock-pill hidden"></span></h1>
+          <h1>RUCAI</h1>
           <div class="header-actions">
             <div class="lang-toggle" role="group" aria-label="Language toggle">
               <button id="uiLangDaBtn" type="button" class="lang-toggle-btn">DA</button>
@@ -1184,7 +1162,6 @@
       const coursesGroupsEl = document.getElementById("coursesGroups");
       const coursesCardEl = document.getElementById("coursesCard");
       let courseFilter = "all";
-      const lockPillEl = document.getElementById("lockPill");
       const previewInstanceSelectEl = document.getElementById("previewInstanceSelect");
       const openPreviewBtnEl = document.getElementById("openPreviewBtn");
       const studentTestStateEl = document.getElementById("studentTestState");
@@ -1517,8 +1494,6 @@
           lockBtn: "Lås kurset og gå til forberedelse",
           unlockBtn: "Lås kurset op",
           lockHint: "Når kurset er låst, kan materialer og prompt ikke ændres, før du låser op igen.",
-          lockPillLocked: "Kursus låst",
-          lockPillUnlocked: "Kursus åbent",
           lockStateLocked: "Kurset er låst. Materialer og prompt er skrivebeskyttede.",
           lockStateUnlocked: "Kurset er åbent for redigering.",
           studentTestTitle: "Forhåndsvisning: sådan ser de studerende det",
@@ -1833,8 +1808,6 @@
           lockBtn: "Lock course and start preparing",
           unlockBtn: "Unlock course",
           lockHint: "While the course is locked, materials and the prompt cannot be changed until you unlock it again.",
-          lockPillLocked: "Course locked",
-          lockPillUnlocked: "Course open",
           lockStateLocked: "The course is locked. Materials and prompt are read-only.",
           lockStateUnlocked: "The course is open for editing.",
           studentTestTitle: "Preview: what students see",
@@ -2511,10 +2484,6 @@
 
       function applyLockUI() {
         const locked = activeCourseLocked;
-        lockPillEl.classList.toggle("hidden", !activeCourseId);
-        lockPillEl.classList.toggle("locked", locked);
-        lockPillEl.classList.toggle("unlocked", !locked);
-        lockPillEl.textContent = locked ? t("lockPillLocked") : t("lockPillUnlocked");
         const editingDisabled = Boolean(locked);
         for (const id of ["uploadBtn", "docFile", "courseTitle", "courseDesc", "promptEditable"]) {
           const el = document.getElementById(id);
