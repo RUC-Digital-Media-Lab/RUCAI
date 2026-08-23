@@ -13,6 +13,12 @@ logger = logging.getLogger("rucai.embeddings")
 # hyphenation -- tokenises far above the usual ratio, so an 800-word chunk can
 # still overflow. Measured identically against two hosts: the ceiling sits near
 # 6100 characters for that kind of text.
+# Measured 2026-08-23: the ceiling is the model's, not a setting we can raise.
+# /api/embeddings rejects input above ~6,100 characters of dense academic text
+# whether num_ctx is 4096, 8192 or absent. /api/embed accepts the same input
+# only because it truncates by default -- with truncate=False it returns the
+# same error at the same size. Switching to it would therefore not embed more
+# text; it would silently drop the overflow instead of shrinking it visibly.
 EMBED_OVERFLOW_MARKER = "exceeds the context length"
 EMBED_SHRINK_FACTOR = 0.8
 EMBED_MIN_CHARS = 500

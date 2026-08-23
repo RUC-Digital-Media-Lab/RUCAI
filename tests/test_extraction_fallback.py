@@ -108,3 +108,16 @@ def test_embedding_still_raises_other_errors(monkeypatch):
     monkeypatch.setattr("app.embeddings._embed_once", fake_once)
     with pytest.raises(httpx.HTTPStatusError):
         embed_text("short text", _settings())
+
+
+def test_the_newer_embed_endpoint_is_only_a_compatibility_fallback():
+    """It must never be used to get around the length limit: it accepts longer
+    input only by truncating it, which loses text without saying so."""
+    from pathlib import Path
+
+    source = Path("app/embeddings.py").read_text(encoding="utf-8")
+    fallback = source[source.index("except httpx.HTTPStatusError"):]
+    assert "status_code != 404" in fallback, "the fallback is for the old/new API split alone"
+    # The word appears in the comment explaining why; what must not appear is
+    # the payload key that would ask for it.
+    assert '"truncate"' not in source, "truncation must not be requested in a payload"
