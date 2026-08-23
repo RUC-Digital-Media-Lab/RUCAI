@@ -22,9 +22,10 @@ OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 OLLAMA_RECOMMENDED_MODELS: list[dict[str, str]] = [
     {
         "id": "gemma4:12b",
-        # 32k is what RUCAI actually runs it with (CHAT_NUM_CTX), not the
-        # model's own ceiling -- the number that governs a real answer.
-        "label": "Gemma 4 12B (god all-round model, 32k kontekstvindue)",
+        # Says whose hardware rather than "local": the model runs on Digital
+        # Media Lab's server, not on the teacher's machine, and that is the
+        # claim that carries the privacy meaning.
+        "label": "Gemma 4 12B (god all-round model, kører på Digital Media Labs server)",
     },
 ]
 
@@ -34,7 +35,7 @@ OPENROUTER_RECOMMENDED_MODELS: list[dict[str, str]] = [
     # made Pro look three times cheaper than it is.
     {
         "id": "deepseek/deepseek-v4-flash-0731",
-        "label": "DeepSeek V4 Flash (billig, meget stort kontekstvindue)",
+        "label": "DeepSeek V4 Flash (high-end model, kører via API-kald til OpenRouter)",
         "price_hint": "~$0.14 / $0.28 pr. mio. tokens",
     },
 ]

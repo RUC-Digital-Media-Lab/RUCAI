@@ -520,13 +520,12 @@ def test_the_menu_offers_exactly_two_models():
     assert llm.OPENROUTER_RECOMMENDED_MODELS[0]["id"] == "deepseek/deepseek-v4-flash-0731"
 
 
-def test_the_local_label_states_the_context_actually_used():
-    """32k is CHAT_NUM_CTX, the window a real answer gets -- not the model's
-    own 256k ceiling, which RUCAI never uses."""
-    import os
-
-    from app.llm import _chat_num_ctx
-
-    label = llm.OLLAMA_RECOMMENDED_MODELS[0]["label"]
-    assert "32k" in label
-    assert _chat_num_ctx() == 32768
+def test_the_labels_say_where_the_computation_happens():
+    """Where a question is processed is the distinction that matters between
+    these two, so each label names it rather than only describing quality."""
+    local = llm.OLLAMA_RECOMMENDED_MODELS[0]["label"]
+    hosted = llm.OPENROUTER_RECOMMENDED_MODELS[0]["label"]
+    assert "Digital Media Lab" in local
+    assert "OpenRouter" in hosted
+    # "lokalt" invites the reading that it runs on the teacher's own machine.
+    assert "lokal" not in local.lower()
