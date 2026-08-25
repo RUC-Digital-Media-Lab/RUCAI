@@ -954,8 +954,11 @@ def student_highlight(
             )
         passage = get_instance_chunk_content(conn, instance_id, document_id, chunk_index)
         if passage is None:
-            # The passage may come from the shared library attached to this window.
-            library_id = get_instance_library_id(conn, instance_id)
+            # The passage may come from the lookup collection. It has to be
+            # resolved exactly as the chat resolves it -- this window's own
+            # library if one was ever attached, otherwise the shared one --
+            # or a source the student was just shown cannot be opened.
+            library_id = get_instance_library_id(conn, instance_id) or get_shared_library_id(conn)
             if library_id and document_in_library(conn, document_id, library_id):
                 passage = get_chunk_content(conn, document_id, chunk_index)
         if passage is None:

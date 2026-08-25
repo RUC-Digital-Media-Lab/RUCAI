@@ -64,9 +64,11 @@ def test_student_highlight_scoped_to_own_instance(client: TestClient, monkeypatc
         "get_bot_instance_by_id",
         lambda conn, instance_id: {"id": instance_id, "is_active": True, "name": "Hold A"},
     )
-    # No matching row in this instance's frozen corpus, and no library attached.
+    # No matching row in this instance's frozen corpus, and no collection to
+    # fall back to -- neither the window's own nor a shared one.
     monkeypatch.setattr(main, "get_instance_chunk_content", lambda conn, inst, doc, idx: None)
     monkeypatch.setattr(main, "get_instance_library_id", lambda conn, inst: None)
+    monkeypatch.setattr(main, "get_shared_library_id", lambda conn: None)
 
     token = create_student_session(42, load_settings())
     resp = client.get(
@@ -122,6 +124,63 @@ def test_student_highlight_rejects_document_outside_attached_library(client: Tes
     token = create_student_session(42, load_settings())
     resp = client.get(
         "/student/highlight?document_id=123&page=1&chunk_index=0",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert resp.status_code == 404
+
+
+def test_student_highlight_reaches_the_shared_library(client: TestClient, monkeypatch):
+    """Regression: the source list offered a passage the viewer then refused.
+
+    The chat resolves the collection as "this window's own library, or the
+    shared one"; the highlight endpoint only looked at the window's own, which
+    is never set since the teacher-side selector was removed. Every PPL source
+    a student was shown answered "Passage not found in this chat window."
+    """
+    from app.auth import create_student_session
+    from app.config import load_settings
+
+    monkeypatch.setattr(
+        main,
+        "get_bot_instance_by_id",
+        lambda conn, instance_id: {"id": instance_id, "is_active": True, "name": "grp1"},
+    )
+    monkeypatch.setattr(main, "get_instance_chunk_content", lambda conn, inst, doc, idx: None)
+    # No library attached to the window -- exactly the production state.
+    monkeypatch.setattr(main, "get_instance_library_id", lambda conn, inst: None)
+    monkeypatch.setattr(main, "get_shared_library_id", lambda conn: 13)
+    monkeypatch.setattr(main, "document_in_library", lambda conn, doc, lib: lib == 13)
+    monkeypatch.setattr(main, "get_chunk_content", lambda conn, doc, idx: "PPL-passage")
+    monkeypatch.setattr(main, "get_document", lambda conn, doc: {"path": "/tmp/ppl.pdf"})
+    monkeypatch.setattr(main, "render_highlighted_page", lambda path, page, passage: b"\xff\xd8jpeg")
+
+    token = create_student_session(42, load_settings())
+    resp = client.get(
+        "/student/highlight?document_id=7&page=231&chunk_index=3",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert resp.status_code == 200
+    assert resp.headers["content-type"] == "image/jpeg"
+
+
+def test_a_document_in_no_library_is_still_refused(client: TestClient, monkeypatch):
+    """The fallback must widen access to the collection, not to everything."""
+    from app.auth import create_student_session
+    from app.config import load_settings
+
+    monkeypatch.setattr(
+        main,
+        "get_bot_instance_by_id",
+        lambda conn, instance_id: {"id": instance_id, "is_active": True, "name": "grp1"},
+    )
+    monkeypatch.setattr(main, "get_instance_chunk_content", lambda conn, inst, doc, idx: None)
+    monkeypatch.setattr(main, "get_instance_library_id", lambda conn, inst: None)
+    monkeypatch.setattr(main, "get_shared_library_id", lambda conn: 13)
+    monkeypatch.setattr(main, "document_in_library", lambda conn, doc, lib: False)
+
+    token = create_student_session(42, load_settings())
+    resp = client.get(
+        "/student/highlight?document_id=999&page=1&chunk_index=0",
         headers={"Authorization": f"Bearer {token}"},
     )
     assert resp.status_code == 404
