@@ -100,7 +100,12 @@ def test_student_login_and_chat_success(client: TestClient, monkeypatch):
         ],
     )
     monkeypatch.setattr(main, "list_student_chat_messages_for_instance", lambda _conn, _iid, limit=20: [])
-    monkeypatch.setattr(main, "insert_student_chat_message", lambda _conn, _iid, _role, _content: None)
+    monkeypatch.setattr(
+        main, "insert_student_chat_message", lambda _conn, _iid, _role, _content, conversation_id=None: None
+    )
+    # A student answer is now filed into a conversation before it is stored.
+    monkeypatch.setattr(main, "get_student_conversation", lambda _conn, _iid, _cid: None)
+    monkeypatch.setattr(main, "create_student_conversation", lambda _conn, _iid, _title: 1)
     monkeypatch.setattr(main, "generate_answer", lambda _prompt, _settings: "Svar [1]")
 
     login = client.post("/student/login", json={"instance_code": "ABC234XY", "password": "pw1234"})

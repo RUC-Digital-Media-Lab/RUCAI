@@ -120,6 +120,24 @@ def require_auth(
     return username
 
 
+def student_key_for_token(token: str) -> Optional[str]:
+    """An accounting key for a student session. Never raises.
+
+    Keyed by the session rather than the chat window, so the bar reports what
+    this student used and not what their whole class did.
+    """
+    if not token:
+        return None
+    with _session_lock:
+        session = _student_sessions.get(token)
+    if not session:
+        return None
+    expires, instance_id = session
+    if expires <= datetime.now(timezone.utc):
+        return None
+    return f"student:{instance_id}:{token[:12]}"
+
+
 def username_for_token(token: str) -> Optional[str]:
     """Who a bearer token belongs to, or None. Never raises.
 

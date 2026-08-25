@@ -176,6 +176,7 @@ def search_instance_chunks(
     include_reference_chunks: bool = False,
     filename_tokens: List[str] | None = None,
     library_id: Optional[int] = None,
+    library_only: bool = False,
 ) -> List[Dict[str, Any]]:
     if not query.strip():
         return []
@@ -236,12 +237,17 @@ def search_instance_chunks(
                 )
                 library_rows = [tuple(r) + ("library",) for r in cur.fetchall()]
 
-                course_quota = max(1, -(-top_k * 2 // 3))  # ceil(top_k * 2/3)
-                chosen = course_rows[:course_quota]
-                chosen += library_rows[: max(0, top_k - len(chosen))]
-                # Anything still free goes to whichever corpus has more to offer.
-                if len(chosen) < top_k:
-                    chosen += course_rows[course_quota : course_quota + (top_k - len(chosen))]
+                if library_only:
+                    # Asking about project work itself: the syllabus would only
+                    # dilute the answer, so it is left out entirely.
+                    chosen = library_rows[:top_k]
+                else:
+                    course_quota = max(1, -(-top_k * 2 // 3))  # ceil(top_k * 2/3)
+                    chosen = course_rows[:course_quota]
+                    chosen += library_rows[: max(0, top_k - len(chosen))]
+                    # Anything still free goes to whichever corpus has more to offer.
+                    if len(chosen) < top_k:
+                        chosen += course_rows[course_quota : course_quota + (top_k - len(chosen))]
                 rows = sorted(chosen, key=lambda r: r[6] if r[6] is not None else 1e9)[:top_k]
             else:
                 cur.execute(

@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 
 from .auth import (
     username_for_token,
+    student_key_for_token,
     MIN_PASSWORD_LENGTH,
     PasswordError,
     change_password,
@@ -103,6 +104,11 @@ from .db import (
     set_active_course_by_id,
     set_bot_instance_status,
     insert_student_chat_message,
+    create_student_conversation,
+    delete_student_conversation,
+    get_student_conversation,
+    list_student_conversations,
+    rename_student_conversation,
     set_course_locked,
     list_blocks_for_course,
     list_libraries,
@@ -164,7 +170,8 @@ async def attribute_usage(request, call_next):
     """
     header = request.headers.get("authorization") or ""
     token = header[7:].strip() if header[:7].lower() == "bearer " else ""
-    usage_meter.current_user.set(username_for_token(token))
+    # Students carry their own kind of token; both are worth counting.
+    usage_meter.current_user.set(username_for_token(token) or student_key_for_token(token))
     return await call_next(request)
 LOGO_DIR = Path(__file__).resolve().parent.parent / "logo"
 if LOGO_DIR.exists():
@@ -363,13 +370,21 @@ class StudentLoginRequest(BaseModel):
     password: str = Field(min_length=1, max_length=200)
 
 
+class StudentRenameRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+
+
 class StudentChatRequest(BaseModel):
     message: str = Field(min_length=1)
+    conversation_id: Optional[int] = None
     k: Union[int, Literal["auto"]] = "auto"
     ui_language: Literal["da", "en"] = "da"
     answer_language: Optional[Literal["da", "en"]] = None
-    # The student decides per question whether the shared PPL literature is in
-    # scope, rather than the teacher fixing it when the window was published.
+    # What the answer may draw on. "course" is the syllabus for this window,
+    # "both" adds the shared PPL literature, "ppl" leaves the syllabus out so a
+    # student can ask about project work itself.
+    sources: Literal["course", "both", "ppl"] = "course"
+    # Kept so an older client still works; "both" is what it meant.
     use_library: bool = False
 
 
@@ -1004,6 +1019,60 @@ def _student_library_id(settings, instance_id: int) -> Optional[int]:
         return None
 
 
+@app.get("/student/conversations")
+def read_student_conversations(instance_id: int = Depends(require_student_auth)) -> dict[str, object]:
+    settings = load_settings()
+    with get_connection(settings) as conn:
+        return {"conversations": list_student_conversations(conn, instance_id)}
+
+
+@app.get("/student/conversations/{conversation_id}")
+def read_student_conversation(
+    conversation_id: int, instance_id: int = Depends(require_student_auth)
+) -> dict[str, object]:
+    settings = load_settings()
+    with get_connection(settings) as conn:
+        messages = get_student_conversation(conn, instance_id, conversation_id)
+    if messages is None:
+        raise HTTPException(status_code=404, detail="Samtalen blev ikke fundet.")
+    return {"conversation_id": conversation_id, "messages": messages}
+
+
+@app.put("/student/conversations/{conversation_id}/title")
+def rename_student_chat(
+    conversation_id: int,
+    req: StudentRenameRequest,
+    instance_id: int = Depends(require_student_auth),
+) -> dict[str, object]:
+    settings = load_settings()
+    with get_connection(settings) as conn:
+        renamed = rename_student_conversation(conn, instance_id, conversation_id, req.title)
+        conn.commit()
+    if not renamed:
+        raise HTTPException(status_code=404, detail="Samtalen blev ikke fundet.")
+    return {"conversation_id": conversation_id, "title": req.title.strip()}
+
+
+@app.delete("/student/conversations/{conversation_id}")
+def remove_student_conversation(
+    conversation_id: int, instance_id: int = Depends(require_student_auth)
+) -> dict[str, object]:
+    settings = load_settings()
+    with get_connection(settings) as conn:
+        deleted = delete_student_conversation(conn, instance_id, conversation_id)
+        conn.commit()
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Samtalen blev ikke fundet.")
+    return {"deleted": conversation_id}
+
+
+@app.get("/student/usage")
+def read_student_usage(instance_id: int = Depends(require_student_auth)) -> dict[str, object]:
+    """The same accounting the teacher bar shows, for this student's session."""
+    key = usage_meter.current_user.get() or ""
+    return usage_meter.get(key).as_dict()
+
+
 @app.get("/student/library")
 def student_library_available(instance_id: int = Depends(require_student_auth)) -> dict[str, object]:
     """Whether the switch should be offered at all."""
@@ -1065,7 +1134,9 @@ def student_chat(req: StudentChatRequest, instance_id: int = Depends(require_stu
             answer = _student_scope_redirect_answer(language, policy=student_policy)
             prompt = _build_student_prompt(req.message, sources, system_prompt, history, language=language)
         else:
-            library_id = _student_library_id(settings, instance_id) if req.use_library else None
+            mode = req.sources if req.sources != "course" or not req.use_library else "both"
+            library_id = _student_library_id(settings, instance_id) if mode in ("both", "ppl") else None
+            library_only = mode == "ppl" and library_id is not None
             raw_contexts = search_instance_chunks(
                 req.message,
                 settings,
@@ -1073,6 +1144,7 @@ def student_chat(req: StudentChatRequest, instance_id: int = Depends(require_stu
                 instance_id,
                 include_reference_chunks=False,
                 library_id=library_id,
+                library_only=library_only,
             )
             coverage_contexts = []
             if auto_source_count and intent == "synthesis":
@@ -1095,6 +1167,7 @@ def student_chat(req: StudentChatRequest, instance_id: int = Depends(require_stu
                     include_reference_chunks=False,
                     filename_tokens=explicit_doc_tokens,
                     library_id=library_id,
+                    library_only=library_only,
                 )
                 if targeted_raw:
                     raw_contexts = targeted_raw
@@ -1105,6 +1178,7 @@ def student_chat(req: StudentChatRequest, instance_id: int = Depends(require_stu
                 instance_id,
                 include_reference_chunks=True,
                 library_id=library_id,
+                library_only=library_only,
             )
             contexts = select_source_first_contexts(
                 raw_contexts,
@@ -1129,8 +1203,13 @@ def student_chat(req: StudentChatRequest, instance_id: int = Depends(require_stu
                     answer = generate_answer(prompt, settings)
                 except httpx.HTTPError as exc:
                     raise _llm_http_error(exc, language) from exc
-        insert_student_chat_message(conn, instance_id, "user", req.message)
-        insert_student_chat_message(conn, instance_id, "assistant", str(answer))
+        conversation_id = req.conversation_id
+        if conversation_id is None or get_student_conversation(conn, instance_id, conversation_id) is None:
+            # A missing or foreign conversation opens a new thread rather than
+            # discarding the answer the student just waited for.
+            conversation_id = create_student_conversation(conn, instance_id, req.message)
+        insert_student_chat_message(conn, instance_id, "user", req.message, conversation_id)
+        insert_student_chat_message(conn, instance_id, "assistant", str(answer), conversation_id)
         conn.commit()
 
     citations = []

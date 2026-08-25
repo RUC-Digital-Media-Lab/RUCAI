@@ -67,6 +67,37 @@
       .doc-item { border: 1px solid #ddd8cf; border-radius: 8px; padding: 8px; margin-bottom: 8px; background: #fff; }
       .doc-item .mono { color: #666; font-size: 12px; }
       .hidden { display: none !important; }
+      .source-modes { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+      .mode-chip {
+        padding: 6px 14px; font-size: 13px; border-radius: 999px; border: 1px solid #ddd8cf;
+        background: #fff; color: #555; font-weight: 600;
+      }
+      .mode-chip:hover { background: rgba(24,24,20,0.05); }
+      .mode-chip.active { background: #0f8b8d; border-color: #0f8b8d; color: #fff; }
+      .student-split { display: grid; grid-template-columns: 1fr 200px; gap: 14px; }
+      .student-split-main { min-width: 0; }
+      .student-split-rail { border-left: 1px solid #ddd8cf; padding-left: 12px; min-width: 0; }
+      .side-new { width: 100%; text-align: left; font-size: 13px; padding: 8px 10px; margin-bottom: 8px; background: #fff; color: #1f1f1d; border: 1px solid #ddd8cf; }
+      .side-list { display: flex; flex-direction: column; gap: 2px; max-height: 320px; overflow: auto; }
+      .side-item { display: flex; align-items: center; gap: 4px; }
+      .side-item button.open {
+        flex: 1; text-align: left; font-size: 13px; padding: 7px 9px; border: 1px solid transparent;
+        background: transparent; color: #1f1f1d; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      }
+      .side-item button.open:hover { background: rgba(24,24,20,0.05); }
+      .side-item button.open.active { background: rgba(24,24,20,0.08); }
+      .side-item button.remove { border: 0; background: transparent; color: #777; padding: 6px 8px; opacity: 0; }
+      .side-item:hover button.remove { opacity: 1; }
+      .side-item button.remove:hover { color: #b3261e; }
+      /* Same bar the teacher sees, so a student can watch what a question costs. */
+      .usage-bar {
+        position: fixed; bottom: 0; left: 0; right: 0; z-index: 300;
+        display: flex; align-items: center; gap: 14px; padding: 6px 16px; font-size: 12.5px;
+        background: rgba(247,245,240,0.96); border-top: 1px solid #ddd8cf; color: #555;
+      }
+      .usage-bar strong { color: #1f1f1d; }
+      body.with-usage-bar .wrap { padding-bottom: 46px; }
+      @media (max-width: 960px) { .student-split { grid-template-columns: 1fr; } .student-split-rail { border-left: 0; padding-left: 0; } }
       .student-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
       .student-head h3 { margin: 0; }
       #studentLogoutBtn { margin-left: auto; }
@@ -88,8 +119,7 @@
       .student-compose textarea { min-height: 96px; }
       @media (min-width: 961px) {
         .student-compose .actions { justify-content: flex-end; }
-        .student-compose #studentTopK { max-width: 120px; }
-      }
+        }
     </style>
   </head>
   <body>
@@ -125,41 +155,39 @@
             <div class="small"><strong id="studentReferenceMentionsTitle">Nævnt i teksterne (ikke pensumkilder)</strong></div>
             <div id="studentReferenceMentions"></div>
             <div class="small"><strong id="studentHistoryTitle">Samtalehistorik</strong></div>
-            <div id="studentChatHistory" class="history"></div>
+            <div class="student-split">
+              <div class="student-split-main">
+                <div id="studentChatHistory" class="history"></div>
+              </div>
+              <aside class="student-split-rail">
+                <button type="button" id="studentNewConversationBtn" class="side-new">＋ Ny samtale</button>
+                <div id="studentConversations" class="side-list"></div>
+              </aside>
+            </div>
             <div class="student-compose">
               <div class="row">
                 <textarea id="studentQuestion" placeholder="Stil et spørgsmål til materialet..."></textarea>
               </div>
               <div class="row actions">
-                <select id="studentTopK" aria-label="Sources per answer" style="max-width:120px;">
-                  <option value="auto" selected>Auto</option>
-                  <option value="1">1</option>
-                  <option value="2">2</option>
-                  <option value="3">3</option>
-                  <option value="4">4</option>
-                  <option value="5">5</option>
-                  <option value="6">6</option>
-                  <option value="7">7</option>
-                  <option value="8">8</option>
-                  <option value="10">10</option>
-                </select>
-                <select id="studentAnswerLangSelect" style="max-width:180px;">
-                  <option value="auto">Auto (UI-sprog)</option>
-                  <option value="da">Dansk</option>
-                  <option value="en">English</option>
-                </select>
                 <button id="studentAskBtn">Spørg</button>
                 <button id="studentNewChatBtn" class="warn">Ny samtale</button>
               </div>
-              <label id="studentLibraryToggleWrap" class="hidden" style="display:flex;gap:8px;align-items:center;margin-top:8px;font-size:13px;">
-                <input id="studentLibraryToggle" type="checkbox" />
-                <span id="studentLibraryToggleLabel">Slå PPL-litteratur til</span>
-              </label>
-              <div id="studentLibraryHint" class="small hidden">Botten kan også slå op i en fælles samling om problemorienteret projektlæring. Kilderne derfra markeres tydeligt.</div>
+              <div id="studentSourcesWrap" class="hidden">
+                <div class="source-modes" role="group">
+                  <button type="button" class="mode-chip active" data-sources="course" id="studentSourcesCourse">Pensum</button>
+                  <button type="button" class="mode-chip" data-sources="both" id="studentSourcesBoth">Pensum + PPL</button>
+                  <button type="button" class="mode-chip" data-sources="ppl" id="studentSourcesPpl">Kun PPL</button>
+                </div>
+                <div id="studentSourcesHint" class="small">Vælg hvad svaret må bygge på. "Kun PPL" svarer alene ud fra litteraturen om problemorienteret projektlæring.</div>
+              </div>
             </div>
           </section>
         </div>
       </section>
+    </div>
+
+    <div id="studentUsageBar" class="usage-bar hidden">
+      <span id="studentUsageSummary"></span>
     </div>
 
     <script>
@@ -174,7 +202,6 @@
       const loginCard = document.getElementById("loginCard");
       const studentCard = document.getElementById("studentCard");
       const loginState = document.getElementById("loginState");
-      const loginHint = document.getElementById("studentLoginHint");
       const studentState = document.getElementById("studentState");
       const instanceTitle = document.getElementById("instanceTitle");
       const answerEl = document.getElementById("studentAnswer");
@@ -184,13 +211,11 @@
       const studentDocsEl = document.getElementById("studentDocs");
       const studentUiLangDaBtn = document.getElementById("studentUiLangDaBtn");
       const studentUiLangEnBtn = document.getElementById("studentUiLangEnBtn");
-      const studentAnswerLangSelect = document.getElementById("studentAnswerLangSelect");
       const pathMatch = window.location.pathname.match(/^\/student\/i\/([^/]+)$/);
       const defaultInstanceCode = pathMatch ? decodeURIComponent(pathMatch[1] || "").toUpperCase() : "";
       const STUDENT_I18N = {
         da: {
           title: "RUCAI Studerende",
-          loginHint: "Log ind med adgangskode fra underviserens invitationslink.",
           login: "Log ind",
           passwordPlaceholder: "adgangskode",
           invalidInvite: "Åbn via invitationslink fra underviser.",
@@ -202,8 +227,17 @@
           referenceMentions: "Nævnt i teksterne (ikke pensumkilder)",
           noReferenceMentions: "Ingen nævnte eksterne kilder fundet.",
           askPlaceholder: "Stil et spørgsmål til materialet...",
-          libraryToggle: "Slå PPL-litteratur til",
-          libraryHint: "Botten kan også slå op i en fælles samling om problemorienteret projektlæring. Kilderne derfra markeres tydeligt.",
+          noConversations: "Ingen tidligere samtaler.",
+          untitled: "Uden titel",
+          deleteConversation: "Slet samtale",
+          tokensThisSession: "tokens i denne session",
+          electricity: "strøm",
+          ofAPhoneCharge: "af en mobilopladning",
+          phoneCharges: "mobilopladninger",
+          sourcesCourse: "Pensum",
+          sourcesBoth: "Pensum + PPL",
+          sourcesPpl: "Kun PPL",
+          sourcesHint: "Vælg hvad svaret må bygge på. \"Kun PPL\" svarer alene ud fra litteraturen om problemorienteret projektlæring.",
           ask: "Spørg",
           newChat: "Ny samtale",
           noMessages: "Ingen beskeder endnu.",
@@ -225,7 +259,6 @@
         },
         en: {
           title: "RUCAI Student",
-          loginHint: "Log in with the password from the teacher invitation link.",
           login: "Log in",
           passwordPlaceholder: "password",
           invalidInvite: "Open via the invitation link from your teacher.",
@@ -237,8 +270,17 @@
           referenceMentions: "Mentioned in texts (not curriculum sources)",
           noReferenceMentions: "No external references mentioned in retrieved text.",
           askPlaceholder: "Ask a question about the material...",
-          libraryToggle: "Include the PPL literature",
-          libraryHint: "The bot can also look things up in a shared collection on problem-oriented project learning. Sources from it are marked clearly.",
+          noConversations: "No earlier conversations.",
+          untitled: "Untitled",
+          deleteConversation: "Delete conversation",
+          tokensThisSession: "tokens this session",
+          electricity: "electricity",
+          ofAPhoneCharge: "of a phone charge",
+          phoneCharges: "phone charges",
+          sourcesCourse: "Syllabus",
+          sourcesBoth: "Syllabus + PPL",
+          sourcesPpl: "PPL only",
+          sourcesHint: "Choose what the answer may draw on. \"PPL only\" answers from the problem-oriented project learning literature alone.",
           ask: "Ask",
           newChat: "New chat",
           noMessages: "No messages yet.",
@@ -271,7 +313,6 @@
         studentUiLangEnBtn.classList.toggle("active", studentUiLang === "en");
         studentUiLangDaBtn.setAttribute("aria-pressed", studentUiLang === "da" ? "true" : "false");
         studentUiLangEnBtn.setAttribute("aria-pressed", studentUiLang === "en" ? "true" : "false");
-        studentAnswerLangSelect.value = studentAnswerLang;
         const t = (id, key) => {
           const el = document.getElementById(id);
           if (el) el.textContent = st(key);
@@ -302,12 +343,10 @@
         if (askBtn) askBtn.textContent = st("ask");
         const newChatBtn = document.getElementById("studentNewChatBtn");
         if (newChatBtn) newChatBtn.textContent = st("newChat");
-        const libLabel = document.getElementById("studentLibraryToggleLabel");
-        if (libLabel) libLabel.textContent = st("libraryToggle");
-        const libHint = document.getElementById("studentLibraryHint");
-        if (libHint) libHint.textContent = st("libraryHint");
-        const autoOpt = studentAnswerLangSelect.querySelector("option[value='auto']");
-        if (autoOpt) autoOpt.textContent = st("autoAnswerLang");
+        for (const [id, key] of [["studentSourcesCourse","sourcesCourse"],["studentSourcesBoth","sourcesBoth"],["studentSourcesPpl","sourcesPpl"],["studentSourcesHint","sourcesHint"]]) {
+          const el = document.getElementById(id);
+          if (el) el.textContent = st(key);
+        }
       }
 
       function escapeHtml(text) {
@@ -534,7 +573,9 @@
           instanceTitle.textContent = data.instance.name || st("chatWindow");
           await refreshStudentDocuments();
           await refreshStudentLibraryToggle();
+          await refreshStudentConversations();
           await refreshStudentChatHistory();
+          refreshStudentUsage();
           loginCard.classList.add("hidden");
           studentCard.classList.remove("hidden");
           applyStudentI18n();
@@ -547,22 +588,115 @@
         }
       }
 
+      let studentConversationId = null;
+
+      async function refreshStudentConversations() {
+        const list = document.getElementById("studentConversations");
+        if (!list) return;
+        try {
+          const data = await api("/student/conversations");
+          const items = data.conversations || [];
+          if (!items.length) {
+            list.innerHTML = `<div class="small" style="padding:4px 2px;">${escapeHtml(st("noConversations"))}</div>`;
+            return;
+          }
+          list.innerHTML = items.map((c) => {
+            const title = (c.title || "").trim() || st("untitled");
+            const active = String(c.id) === String(studentConversationId) ? " active" : "";
+            return `<div class="side-item"><button type="button" class="open${active}" data-open="${c.id}" title="${escapeHtml(title)}">${escapeHtml(title)}</button>`
+              + `<button type="button" class="remove" data-remove="${c.id}" aria-label="${escapeHtml(st("deleteConversation"))}">×</button></div>`;
+          }).join("");
+        } catch (err) {
+          list.innerHTML = "";
+        }
+      }
+
+      async function openStudentConversation(id) {
+        try {
+          studentConversationId = Number(id);
+          answerEl.textContent = "";
+          sourcesEl.innerHTML = "";
+          studentReferenceMentionsEl.innerHTML = "";
+          await refreshStudentChatHistory();
+          await refreshStudentConversations();
+        } catch (err) {
+          studentState.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
+        }
+      }
+
+      function startNewStudentConversation() {
+        studentConversationId = null;
+        answerEl.textContent = "";
+        sourcesEl.innerHTML = "";
+        studentReferenceMentionsEl.innerHTML = "";
+        studentChatHistoryEl.innerHTML = "";
+        studentState.innerHTML = "";
+      }
+
+      async function deleteStudentConversation(id) {
+        try {
+          await api(`/student/conversations/${id}`, { method: "DELETE" });
+          if (String(id) === String(studentConversationId)) startNewStudentConversation();
+          await refreshStudentConversations();
+        } catch (err) {
+          studentState.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
+        }
+      }
+
+      async function refreshStudentUsage() {
+        const bar = document.getElementById("studentUsageBar");
+        if (!bar || !token) return;
+        try {
+          const u = await api("/student/usage");
+          const wh = Number(u.local_wh) || 0;
+          const energy = wh >= 1000 ? `${(wh/1000).toFixed(2)} kWh` : wh >= 1 ? `${wh.toFixed(1)} Wh` : `${(wh*1000).toFixed(0)} mWh`;
+          const charges = Number(u.phone_charges) || 0;
+          const equiv = charges < 1 ? `${(charges*100).toFixed(0)} % ${st("ofAPhoneCharge")}` : `${charges.toFixed(1)} ${st("phoneCharges")}`;
+          document.getElementById("studentUsageSummary").innerHTML =
+            `<strong>${Number(u.total_tokens || 0).toLocaleString(studentUiLang === "en" ? "en-US" : "da-DK")}</strong> ${escapeHtml(st("tokensThisSession"))}`
+            + ` · ≈ <strong>${escapeHtml(energy)}</strong> ${escapeHtml(st("electricity"))}`
+            + ` · ≈ <strong>${escapeHtml(equiv)}</strong>`;
+          bar.classList.remove("hidden");
+          document.body.classList.add("with-usage-bar");
+        } catch (err) {
+          bar.classList.add("hidden");
+          document.body.classList.remove("with-usage-bar");
+        }
+      }
+
+      document.getElementById("studentNewConversationBtn").addEventListener("click", startNewStudentConversation);
+      document.getElementById("studentConversations").addEventListener("click", async (ev) => {
+        const open = ev.target.closest("[data-open]");
+        if (open) return openStudentConversation(open.getAttribute("data-open"));
+        const remove = ev.target.closest("[data-remove]");
+        if (remove) await deleteStudentConversation(remove.getAttribute("data-remove"));
+      });
+
+      let studentSources = "course";
+
       async function refreshStudentLibraryToggle() {
-        // Offered only when there is something to look up; a dead switch is
-        // worse than no switch.
-        const wrap = document.getElementById("studentLibraryToggleWrap");
-        const hint = document.getElementById("studentLibraryHint");
+        // Offered only when the PPL collection exists; dead controls are worse
+        // than absent ones.
+        const wrap = document.getElementById("studentSourcesWrap");
         if (!wrap) return;
         try {
           const data = await api("/student/library");
-          const available = Boolean(data.available);
-          wrap.classList.toggle("hidden", !available);
-          if (hint) hint.classList.toggle("hidden", !available);
+          wrap.classList.toggle("hidden", !data.available);
+          if (!data.available) studentSources = "course";
         } catch (err) {
           wrap.classList.add("hidden");
-          if (hint) hint.classList.add("hidden");
+          studentSources = "course";
         }
       }
+
+      document.getElementById("studentSourcesWrap").addEventListener("click", (ev) => {
+        const chip = ev.target.closest("[data-sources]");
+        if (!chip) return;
+        studentSources = chip.getAttribute("data-sources");
+        document.querySelectorAll("#studentSourcesWrap .mode-chip").forEach((b) => {
+          b.classList.toggle("active", b.getAttribute("data-sources") === studentSources);
+        });
+      });
 
       async function refreshStudentDocuments() {
         try {
@@ -584,8 +718,12 @@
       }
 
       async function refreshStudentChatHistory() {
+        if (!studentConversationId) {
+          studentChatHistoryEl.innerHTML = `<div class="small">${escapeHtml(st("noMessages"))}</div>`;
+          return;
+        }
         try {
-          const data = await api("/student/chat/history?limit=100");
+          const data = await api(`/student/conversations/${studentConversationId}`);
           const items = data.messages || [];
           if (!items.length) {
             studentChatHistoryEl.innerHTML = `<div class="small">${escapeHtml(st("noMessages"))}</div>`;
@@ -643,10 +781,6 @@
       studentUiLangDaBtn.addEventListener("click", async () => { await setStudentUiLang("da"); });
       studentUiLangEnBtn.addEventListener("click", async () => { await setStudentUiLang("en"); });
 
-      studentAnswerLangSelect.addEventListener("change", () => {
-        studentAnswerLang = studentAnswerLangSelect.value;
-        localStorage.setItem("rucai_student_answer_lang", studentAnswerLang);
-      });
 
       document.getElementById("studentLogoutBtn").addEventListener("click", () => {
         token = "";
@@ -662,7 +796,8 @@
         const busyTimer = startBusyButton(studentAskBtn, st("working"));
         try {
           const message = document.getElementById("studentQuestion").value.trim();
-          const selectedK = document.getElementById("studentTopK").value || "auto";
+          // No chooser: the server picks how many sources each question needs.
+          const selectedK = "auto";
           const k = selectedK === "auto" ? "auto" : Number(selectedK);
           if (!message) {
             studentState.innerHTML = `<span class="err">${escapeHtml(st("writeQuestion"))}</span>`;
@@ -681,7 +816,8 @@
               k,
               ui_language: studentUiLang,
               answer_language: answerLanguage,
-              use_library: Boolean(document.getElementById("studentLibraryToggle")?.checked),
+              sources: studentSources,
+              conversation_id: studentConversationId,
             }),
           });
           stopThinking(studentState);
@@ -689,6 +825,9 @@
           renderGroupedSources(sourcesEl, data);
           answerEl.innerHTML = markdownToHtml(data.answer || "", citationRefsFromData(data), "student-source-ref");
           renderStudentReferenceMentions(studentReferenceMentionsEl, data);
+          if (data.conversation_id) studentConversationId = Number(data.conversation_id);
+          await refreshStudentConversations();
+          refreshStudentUsage();
           document.getElementById("studentQuestion").value = "";
           await refreshStudentChatHistory();
         } catch (err) {
