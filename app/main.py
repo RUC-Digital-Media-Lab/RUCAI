@@ -13,7 +13,7 @@ from pathlib import Path
 from threading import Thread
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile, status
-from fastapi.responses import HTMLResponse, Response
+from fastapi.responses import JSONResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -157,6 +157,18 @@ from .search import list_instance_representative_chunks, search_chunks, search_i
 
 logger = logging.getLogger("rucai.api")
 app = FastAPI(title="RUCAI")
+
+
+@app.exception_handler(LlmError)
+async def llm_error_handler(request, exc: LlmError):
+    """A provider that cannot answer is not a bug in RUCAI.
+
+    Registered once rather than caught per endpoint: the sparring chat raised
+    LlmError straight through FastAPI and the teacher saw "Internal Server
+    Error" instead of what actually happened.
+    """
+    logger.warning("LLM error on %s: %s", request.url.path, exc)
+    return JSONResponse(status_code=502, content={"detail": str(exc)})
 
 
 @app.middleware("http")

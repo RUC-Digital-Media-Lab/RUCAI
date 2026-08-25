@@ -529,3 +529,82 @@ def test_the_labels_say_where_the_computation_happens():
     assert "OpenRouter" in hosted
     # "lokalt" invites the reading that it runs on the teacher's own machine.
     assert "lokal" not in local.lower()
+
+
+def test_a_reasoning_turn_with_no_answer_is_retried(monkeypatch):
+    """DeepSeek occasionally spends a turn thinking and writes nothing. That is
+    a hiccup, not a failure -- asking again is cheap."""
+    calls = []
+
+    def fake_once(prompt, model, api_key, max_tokens=None):
+        calls.append(1)
+        if len(calls) == 1:
+            raise llm.EmptyAnswer("tænkte men skrev intet")
+        return "Et rigtigt svar"
+
+    monkeypatch.setattr(llm, "_generate_openrouter", fake_once)
+    config = llm.LlmConfig(provider="openrouter", model="deepseek/x", api_key=REAL_KEY)
+    assert llm.generate_with_config("Hej", _settings(), config) == "Et rigtigt svar"
+    assert len(calls) == 2
+
+
+def test_two_empty_turns_become_a_readable_error(monkeypatch):
+    def always_empty(prompt, model, api_key, max_tokens=None):
+        raise llm.EmptyAnswer("tænkte men skrev intet")
+
+    monkeypatch.setattr(llm, "_generate_openrouter", always_empty)
+    config = llm.LlmConfig(provider="openrouter", model="deepseek/x", api_key=REAL_KEY)
+    with pytest.raises(llm.LlmError) as exc:
+        llm.generate_with_config("Hej", _settings(), config)
+    message = str(exc.value)
+    assert "to gange" in message
+    assert "Indstillinger" in message
+
+
+def test_an_empty_content_with_reasoning_raises_the_retryable_error(monkeypatch):
+    class FakeResponse:
+        status_code = 200
+
+        def json(self):
+            return {
+                "choices": [
+                    {
+                        "message": {"content": "", "reasoning": "Jeg overvejer sagen …"},
+                        "finish_reason": "stop",
+                    }
+                ]
+            }
+
+    class FakeClient:
+        def __init__(self, *a, **k):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def post(self, *a, **k):
+            return FakeResponse()
+
+    monkeypatch.setattr(llm.httpx, "Client", FakeClient)
+    with pytest.raises(llm.EmptyAnswer):
+        llm._generate_openrouter("Hi", "deepseek/x", REAL_KEY)
+
+
+def test_llm_errors_reach_the_client_as_502_not_500(client, auth_headers, monkeypatch):
+    """Regression: the sparring chat let LlmError escape and the teacher saw
+    'Internal Server Error'."""
+    monkeypatch.setattr(
+        main, "_active_course_for_request", lambda username: {"id": 5, "title": "K", "description": ""}
+    )
+    monkeypatch.setattr(main, "get_course_prompt", lambda conn, cid: "")
+
+    def boom(prompt, settings, max_tokens=None):
+        raise llm.LlmError("Modellen svarede ikke.")
+
+    monkeypatch.setattr(main, "generate_answer", boom)
+    resp = client.post("/course/sparring", json={"message": "Hej"}, headers=auth_headers)
+    assert resp.status_code == 502
+    assert "Modellen svarede ikke." in resp.json()["detail"]

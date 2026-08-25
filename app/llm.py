@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import time
 from dataclasses import dataclass
@@ -43,8 +44,19 @@ OPENROUTER_RECOMMENDED_MODELS: list[dict[str, str]] = [
 VALID_PROVIDERS = {"ollama", "openrouter"}
 
 
+logger = logging.getLogger("rucai.llm")
+
+
 class LlmError(Exception):
     """Raised when the configured provider cannot produce an answer."""
+
+
+class EmptyAnswer(LlmError):
+    """The provider replied successfully but with no answer text.
+
+    Separate from LlmError so it can be retried rather than surfaced: a
+    reasoning model occasionally spends a turn thinking and writes nothing.
+    """
 
 
 def sanitize_api_key(raw: str) -> str:
@@ -300,8 +312,13 @@ def _generate_openrouter(
     choices = data.get("choices") or []
     if not choices:
         raise LlmError("OpenRouter returned no choices.")
-    content = (choices[0].get("message") or {}).get("content")
+    message = choices[0].get("message") or {}
+    content = message.get("content")
     if not isinstance(content, str) or not content.strip():
+        # The reasoning field is the model talking to itself, not an answer,
+        # so it is never shown -- but its presence tells us what happened.
+        if choices[0].get("finish_reason") == "stop" and message.get("reasoning"):
+            raise EmptyAnswer(f"Modellen '{model}' tænkte, men skrev ikke noget svar.")
         # Reasoning models spend the completion budget on thinking before they
         # write anything, so a token cap can consume the whole answer and
         # return nothing at all. Say that, rather than "empty message".
@@ -317,11 +334,23 @@ def _generate_openrouter(
 def generate_with_config(
     prompt: str, settings: Settings, config: LlmConfig, max_tokens: Optional[int] = None
 ) -> str:
-    if config.provider == "openrouter":
-        if not config.api_key:
-            raise LlmError("Missing OpenRouter API key.")
-        return _generate_openrouter(prompt, config.model, config.api_key, max_tokens)
-    return _generate_ollama(prompt, settings, config.model, max_tokens)
+    if config.provider != "openrouter":
+        return _generate_ollama(prompt, settings, config.model, max_tokens)
+    if not config.api_key:
+        raise LlmError("Missing OpenRouter API key.")
+    for attempt in (1, 2):
+        try:
+            return _generate_openrouter(prompt, config.model, config.api_key, max_tokens)
+        except EmptyAnswer:
+            # Asking again is cheap, and a turn that produced only reasoning is
+            # not a state the model stays stuck in.
+            if attempt == 2:
+                raise LlmError(
+                    f"Modellen '{config.model}' svarede ikke to gange i træk. "
+                    "Prøv igen, eller skift model under Indstillinger."
+                )
+            logger.info("Empty answer from %s; retrying once", config.model)
+    raise LlmError("unreachable")
 
 
 def generate_answer(prompt: str, settings: Settings, max_tokens: Optional[int] = None) -> str:
