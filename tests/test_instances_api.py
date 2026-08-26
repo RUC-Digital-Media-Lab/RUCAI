@@ -106,7 +106,10 @@ def test_student_login_and_chat_success(client: TestClient, monkeypatch):
     # A student answer is now filed into a conversation before it is stored.
     monkeypatch.setattr(main, "get_student_conversation", lambda _conn, _iid, _cid: None)
     monkeypatch.setattr(main, "create_student_conversation", lambda _conn, _iid, _title: 1)
+    # The student chat goes through generate_with_config: it pins the local
+    # model rather than following the teacher's global provider choice.
     monkeypatch.setattr(main, "generate_answer", lambda _prompt, _settings: "Svar [1]")
+    monkeypatch.setattr(main, "generate_with_config", lambda _p, _s, _c: "Svar [1]")
 
     login = client.post("/student/login", json={"instance_code": "ABC234XY", "password": "pw1234"})
     assert login.status_code == 200

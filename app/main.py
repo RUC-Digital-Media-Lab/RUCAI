@@ -915,9 +915,9 @@ def student_instance(instance_id: int = Depends(require_student_auth)) -> dict[s
         item = get_bot_instance_by_id(conn, instance_id)
     if not item or not item.get("is_active"):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Student session expired or invalid.")
-    # Students should be able to see which model answered them, and whether it
-    # ran here or at a provider -- the same transparency the teacher has.
-    config = resolve_llm_config(settings)
+    # Students should be able to see which model answered them -- and it is
+    # this one, not whatever the teacher picked globally.
+    config = _student_llm_config(settings)
     return {
         "instance": {
             "id": item["id"],
@@ -1026,6 +1026,18 @@ def read_live_usage(username: str = Depends(require_auth)) -> dict[str, object]:
 def reset_session_usage(username: str = Depends(require_auth)) -> dict[str, object]:
     usage_meter.reset(username)
     return usage_meter.get(username).as_dict()
+
+
+def _student_llm_config(settings) -> LlmConfig:
+    """Students always get the model running on our own hardware.
+
+    Not the teacher's global choice: a class asks at the same time and needs a
+    predictable wait. Measured against the same question, the local model took
+    13s consistently while the hosted one ranged from 19s to over ten minutes.
+    Set STUDENT_CHAT_MODEL to use a different local model.
+    """
+    model = os.getenv("STUDENT_CHAT_MODEL", "").strip() or settings.chat_model
+    return LlmConfig(provider="ollama", model=model)
 
 
 def _student_library_id(settings, instance_id: int) -> Optional[int]:
@@ -1220,7 +1232,7 @@ def student_chat(req: StudentChatRequest, instance_id: int = Depends(require_stu
             else:
                 prompt = _build_student_prompt(req.message, sources, system_prompt, history, language=language)
                 try:
-                    answer = generate_answer(prompt, settings)
+                    answer = generate_with_config(prompt, settings, _student_llm_config(settings))
                 except httpx.HTTPError as exc:
                     raise _llm_http_error(exc, language) from exc
         conversation_id = req.conversation_id
