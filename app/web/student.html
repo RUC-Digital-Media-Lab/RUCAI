@@ -170,7 +170,6 @@
               </div>
               <div class="row actions">
                 <button id="studentAskBtn">Spørg</button>
-                <button id="studentNewChatBtn" class="warn">Ny samtale</button>
               </div>
               <div id="studentSourcesWrap" class="hidden">
                 <div class="source-modes" role="group">
@@ -239,7 +238,6 @@
           sourcesPpl: "Kun PPL",
           sourcesHint: "Vælg hvad svaret må bygge på. \"Kun PPL\" svarer alene ud fra litteraturen om problemorienteret projektlæring.",
           ask: "Spørg",
-          newChat: "Ny samtale",
           noMessages: "Ingen beskeder endnu.",
           noDocs: "Ingen dokumenter fundet i denne instance.",
           noCode: "Invitationslink mangler kode.",
@@ -282,7 +280,6 @@
           sourcesPpl: "PPL only",
           sourcesHint: "Choose what the answer may draw on. \"PPL only\" answers from the problem-oriented project learning literature alone.",
           ask: "Ask",
-          newChat: "New chat",
           noMessages: "No messages yet.",
           noDocs: "No documents found in this instance.",
           noCode: "Invitation link is missing code.",
@@ -341,8 +338,6 @@
         }
         const askBtn = document.getElementById("studentAskBtn");
         if (askBtn) askBtn.textContent = st("ask");
-        const newChatBtn = document.getElementById("studentNewChatBtn");
-        if (newChatBtn) newChatBtn.textContent = st("newChat");
         for (const [id, key] of [["studentSourcesCourse","sourcesCourse"],["studentSourcesBoth","sourcesBoth"],["studentSourcesPpl","sourcesPpl"],["studentSourcesHint","sourcesHint"]]) {
           const el = document.getElementById(id);
           if (el) el.textContent = st(key);
@@ -838,21 +833,6 @@
         }
       });
 
-      document.getElementById("studentNewChatBtn").addEventListener("click", async () => {
-        const ok = confirm(studentUiLang === "en" ? "Are you sure? This deletes the current conversation history." : "Er du sikker? Det sletter den nuværende samtalehistorik.");
-        if (!ok) return;
-        try {
-          await api("/student/chat/history", { method: "DELETE" });
-          document.getElementById("studentQuestion").value = "";
-          answerEl.textContent = "";
-          sourcesEl.innerHTML = "";
-          studentReferenceMentionsEl.innerHTML = "";
-          studentState.innerHTML = `<span class="ok">${escapeHtml(st("newChat"))}</span>`;
-          await refreshStudentChatHistory();
-        } catch (err) {
-          studentState.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
-        }
-      });
 
       if (previewMode) {
         const banner = document.createElement("div");
