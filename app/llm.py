@@ -315,19 +315,24 @@ def _generate_openrouter(
     message = choices[0].get("message") or {}
     content = message.get("content")
     if not isinstance(content, str) or not content.strip():
-        # The reasoning field is the model talking to itself, not an answer,
-        # so it is never shown -- but its presence tells us what happened.
-        if choices[0].get("finish_reason") == "stop" and message.get("reasoning"):
-            raise EmptyAnswer(f"Modellen '{model}' tænkte, men skrev ikke noget svar.")
-        # Reasoning models spend the completion budget on thinking before they
-        # write anything, so a token cap can consume the whole answer and
-        # return nothing at all. Say that, rather than "empty message".
-        if choices[0].get("finish_reason") == "length":
+        finish = choices[0].get("finish_reason")
+        # Running out of room is a configuration problem, not a hiccup: asking
+        # again would hit the same ceiling, so it is reported rather than
+        # retried.
+        if finish == "length":
             raise LlmError(
                 f"Modellen '{model}' nåede sin grænse for svarlængde, før den skrev et svar. "
                 "Ræsonnerende modeller bruger budgettet på at tænke først — hæv eller fjern grænsen."
             )
-        raise LlmError("OpenRouter returned an empty message.")
+        # Anything else empty is treated as retryable. An earlier version asked
+        # for finish_reason 'stop' *and* a reasoning field before retrying, and
+        # a student hit an empty answer that matched neither, so the request
+        # failed on the first try instead of the second.
+        logger.info(
+            "Empty answer from %s (finish_reason=%r, reasoning=%s)",
+            model, finish, bool(message.get("reasoning")),
+        )
+        raise EmptyAnswer(f"Modellen '{model}' svarede uden indhold.")
     return content.strip()
 
 

@@ -561,6 +561,59 @@ def test_two_empty_turns_become_a_readable_error(monkeypatch):
     assert "Indstillinger" in message
 
 
+def _fake_openrouter(monkeypatch, payload):
+    class FakeResponse:
+        status_code = 200
+
+        def json(self):
+            return payload
+
+    class FakeClient:
+        def __init__(self, *a, **k):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def post(self, *a, **k):
+            return FakeResponse()
+
+    monkeypatch.setattr(llm.httpx, "Client", FakeClient)
+
+
+@pytest.mark.parametrize(
+    "choice",
+    [
+        {"message": {"content": "", "reasoning": "Jeg overvejer …"}, "finish_reason": "stop"},
+        {"message": {"content": ""}, "finish_reason": "stop"},
+        {"message": {"content": None}, "finish_reason": "error"},
+        {"message": {}, "finish_reason": None},
+    ],
+    ids=["reasoning-stop", "no-reasoning", "content-none", "empty-message"],
+)
+def test_every_shape_of_empty_answer_is_retryable(monkeypatch, choice):
+    """Regression: the retry required finish_reason 'stop' AND a reasoning
+    field. A student hit an empty answer matching neither and got the error on
+    the first attempt instead of a second try."""
+    _fake_openrouter(monkeypatch, {"choices": [choice]})
+    with pytest.raises(llm.EmptyAnswer):
+        llm._generate_openrouter("Hi", "deepseek/x", REAL_KEY)
+
+
+def test_running_out_of_room_is_reported_not_retried(monkeypatch):
+    """Asking again would hit the same ceiling."""
+    _fake_openrouter(
+        monkeypatch, {"choices": [{"message": {"content": None}, "finish_reason": "length"}]}
+    )
+    with pytest.raises(llm.LlmError) as exc:
+        llm._generate_openrouter("Hi", "deepseek/x", REAL_KEY)
+    assert not isinstance(exc.value, llm.EmptyAnswer)
+    assert "svarlængde" in str(exc.value)
+
+
 def test_an_empty_content_with_reasoning_raises_the_retryable_error(monkeypatch):
     class FakeResponse:
         status_code = 200
