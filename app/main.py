@@ -915,6 +915,9 @@ def student_instance(instance_id: int = Depends(require_student_auth)) -> dict[s
         item = get_bot_instance_by_id(conn, instance_id)
     if not item or not item.get("is_active"):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Student session expired or invalid.")
+    # Students should be able to see which model answered them, and whether it
+    # ran here or at a provider -- the same transparency the teacher has.
+    config = resolve_llm_config(settings)
     return {
         "instance": {
             "id": item["id"],
@@ -922,6 +925,8 @@ def student_instance(instance_id: int = Depends(require_student_auth)) -> dict[s
             "instance_code": item["instance_code"],
             "chunk_count": item["chunk_count"],
             "source_course_id": item.get("source_course_id"),
+            "model": config.model,
+            "model_is_local": config.provider != "openrouter",
         }
     }
 

@@ -179,3 +179,22 @@ def test_teaching_is_the_default_so_ppl_is_not_added_by_accident():
 
     assert "PPL" not in to_student_editable_instructions("x", "da")
     assert "PPL" not in to_student_editable_instructions("x", "en")
+
+
+def test_neither_student_base_prompt_pushes_ppl():
+    """The English base prompt kept its own hardcoded PPL block after the
+    policy suffix was made conditional -- so an English course still steered
+    students into project pedagogy."""
+    from app.prompts import STUDENT_BASE_SYSTEM_PROMPT_DA, STUDENT_BASE_SYSTEM_PROMPT_EN
+
+    assert "PPL" not in STUDENT_BASE_SYSTEM_PROMPT_DA
+    assert "PPL" not in STUDENT_BASE_SYSTEM_PROMPT_EN
+
+
+def test_both_student_prompts_ask_for_a_short_answer():
+    """Over half a student answer's generation time went on reasoning for a
+    600-word reply nobody asked for."""
+    from app.prompts import STUDENT_BASE_SYSTEM_PROMPT_DA, STUDENT_BASE_SYSTEM_PROMPT_EN
+
+    assert "250 ord" in STUDENT_BASE_SYSTEM_PROMPT_DA
+    assert "250 words" in STUDENT_BASE_SYSTEM_PROMPT_EN
