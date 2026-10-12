@@ -24,6 +24,10 @@
       }
       .gate-logo { display: block; margin: 0 auto 26px; height: 168px; width: auto; max-width: 100%; object-fit: contain; }
       @media (max-height: 640px) { .gate-logo { height: 120px; margin-bottom: 18px; } }
+      /* A line on what this is, and who to ask: the login is the first thing a new user sees. */
+      .gate-tagline { margin: -12px 0 18px; text-align: center; color: var(--muted, #666); font-size: 14px; line-height: 1.45; }
+      .gate-help { margin: 14px 0 0; text-align: center; color: var(--muted, #666); font-size: 12.5px; line-height: 1.45; }
+      .gate-help a { color: inherit; }
       .gate-fields { display: grid; gap: 10px; }
       .offscreen { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
       /* The eye in the password box: shows what was typed. */
@@ -201,6 +205,7 @@
     <div class="wrap">
       <section id="loginCard" class="card gate-card">
         <img class="gate-logo" src="/logo/RUCAI_logo_mark.png" alt="RUCAI" />
+        <p id="gateNote" class="gate-tagline hidden"></p>
         <form id="studentLoginForm" class="gate-fields" action="/student/login" method="post" novalidate>
           <input id="portalUsername" name="username" class="hidden" type="text" autocomplete="username" placeholder="brugernavn" />
           <!-- A window's code as the username Chrome saves the password
@@ -383,6 +388,11 @@
           fillPassword: "Udfyld password.",
           loggedIn: "Logget ind.",
           done: "Færdig",
+          you: "Dig",
+          gateCourse: "Chatvindue til »{course}«.",
+          gateAsk: "Skriv den adgangskode, du har fået af din underviser.",
+          answerFromOne: "Svaret bygger på 1 tekst – se den nedenfor.",
+          answerFromMany: "Svaret bygger på {n} tekster – se dem nedenfor.",
           sourceLabel: "kilder",
           fromCurriculum: "pensum",
           fromLibrary: "opslagsbibliotek",
@@ -453,6 +463,11 @@
           fillPassword: "Enter password.",
           loggedIn: "Logged in.",
           done: "Done",
+          you: "You",
+          gateCourse: "Chat window for »{course}«.",
+          gateAsk: "Type the password your teacher gave you.",
+          answerFromOne: "The answer draws on 1 text – see it below.",
+          answerFromMany: "The answer draws on {n} texts – see them below.",
           sourceLabel: "sources",
           fromCurriculum: "curriculum",
           fromLibrary: "reference library",
@@ -474,6 +489,23 @@
         return (STUDENT_I18N[lang] && STUDENT_I18N[lang][key]) || (STUDENT_I18N.da && STUDENT_I18N.da[key]) || key;
       }
 
+      // Which course this window is for, and what to type: a student with
+      // links to several windows otherwise sees one bare password field.
+      let gateCourseTitle = "";
+      function renderGateNote() {
+        const note = document.getElementById("gateNote");
+        if (!note || PORTAL || !defaultInstanceCode) return;
+        note.textContent = (gateCourseTitle ? st("gateCourse").replace("{course}", gateCourseTitle) + " " : "") + st("gateAsk");
+        note.classList.remove("hidden");
+      }
+      if (!PORTAL && defaultInstanceCode) {
+        fetch(`/student/window/${encodeURIComponent(defaultInstanceCode)}`)
+          .then((r) => (r.ok ? r.json() : null))
+          .then((d) => { if (d && d.course_title) { gateCourseTitle = d.course_title; renderGateNote(); } })
+          .catch(() => {});
+        renderGateNote();
+      }
+
       function applyStudentI18n() {
         document.documentElement.lang = studentUiLang;
         const gpuNote = document.getElementById("gpuNotice");
@@ -491,6 +523,7 @@
         };
         t("studentLoginTitle", "title");
         t("studentLoginBtn", "login");
+        renderGateNote();
         t("studentLogoutBtn", "logout");
         if (PORTAL) instanceTitle.textContent = PORTAL.name;
         else t("instanceTitle", "chatWindow");
@@ -1266,7 +1299,6 @@
           studentDocsEl.innerHTML = docs.map((d) => `
             <div class="doc-item">
               <div><strong>${escapeHtml(cleanDisplayFilename(d.filename))}</strong></div>
-              <div class="mono">${escapeHtml(st("chunkLabel"))}: ${d.chunk_count}</div>
             </div>
           `).join("");
         } catch (err) {
@@ -1288,7 +1320,7 @@
           }
           studentChatHistoryEl.innerHTML = items.map((m) => `
             <div class="history-item">
-              <div class="history-role">${escapeHtml(m.role)}</div>
+              <div class="history-role">${escapeHtml(m.role === "assistant" ? "RUCAI" : st("you"))}</div>
               <div>${m.role === "assistant" ? markdownToHtml(m.content) : escapeHtml(m.content)}</div>
               <div class="history-time">${escapeHtml(new Date(m.created_at).toLocaleString(studentUiLang === "en" ? "en-US" : "da-DK"))}</div>
             </div>
@@ -1466,7 +1498,12 @@
           });
           stopThinking(studentState);
           clearStudyMode();
-          studentState.innerHTML = `<span class="ok">${escapeHtml(st("done"))}</span> <span class="mono">${escapeHtml(st("sourceLabel"))}=${data.source_count ?? 0} | ${escapeHtml(st("chunkLabel"))}=${data.chunk_count ?? 0}</span>`;
+          // In words, not "kilder=2 | tekstuddrag=5": the student wants to know
+          // what the answer stands on, not the counters behind it.
+          const used = Number(data.source_count) || 0;
+          studentState.innerHTML = used
+            ? `<span class="ok">${escapeHtml(used === 1 ? st("answerFromOne") : st("answerFromMany").replace("{n}", used))}</span>`
+            : "";
           renderGroupedSources(sourcesEl, data);
           answerEl.innerHTML = markdownToHtml(data.answer || "", citationRefsFromData(data), "student-source-ref");
           renderStudentReferenceMentions(studentReferenceMentionsEl, data);

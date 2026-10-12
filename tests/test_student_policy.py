@@ -12,7 +12,8 @@ def test_student_editable_filters_teacher_didactic_lines():
     out = to_student_editable_instructions(teacher_text)
     assert "lav didaktisk undervisningsplan" not in out.lower()
     assert "undervisningsplan for uge 3" not in out.lower()
-    assert "studiestøtte" in out.lower() or "student-policy" in out.lower()
+    assert "studiestøtte" in out.lower()
+    assert "Rammer for chatvinduet (låst)" in out, "a Danish heading, not \"Student-policy ... instance\""
 
 
 def test_teacher_facing_query_detection():
@@ -36,5 +37,5 @@ def test_student_scope_redirect_language():
 def test_student_editable_english_is_not_mixed_with_danish_policy_text():
     teacher_text = "Teaching context:\n- Help with concept clarification."
     out = to_student_editable_instructions(teacher_text, language="en")
-    assert "Student policy (locked for this instance)" in out
-    assert "låst for denne instance" not in out
+    assert "Chat window rules (locked)" in out
+    assert "Rammer for chatvinduet" not in out

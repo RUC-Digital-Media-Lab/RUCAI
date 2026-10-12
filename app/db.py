@@ -2490,6 +2490,23 @@ def set_bot_instance_status(
     return get_bot_instance_for_owner(conn, instance_id, owner_username)
 
 
+def get_window_course_title(conn: psycopg.Connection, instance_code: str) -> Optional[str]:
+    """The course an active window belongs to, for its login page. Only the
+    course title: the window's own name is the teacher's internal label."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT c.title
+            FROM bot_instances i
+            JOIN courses c ON c.id = i.source_course_id
+            WHERE i.instance_code = %s AND i.is_active
+            """,
+            (instance_code,),
+        )
+        row = cur.fetchone()
+    return str(row[0]) if row and row[0] else None
+
+
 def get_bot_instance_by_code(conn: psycopg.Connection, instance_code: str) -> Optional[dict[str, Any]]:
     with conn.cursor() as cur:
         cur.execute(

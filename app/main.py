@@ -121,6 +121,7 @@ from .db import (
     get_active_course,
     get_bot_instance_by_id,
     get_bot_instance_by_code,
+    get_window_course_title,
     get_bot_instance_for_owner,
     list_courses,
     list_bot_instances_for_owner,
@@ -1834,6 +1835,21 @@ def preview_instance_session(
     }
 
 
+@app.get("/student/window/{instance_code}")
+def student_window_info(instance_code: str) -> dict[str, object]:
+    """What the login page may say before anyone is signed in: which course
+    the window is for, so a student with several links knows which one this
+    is. Nothing that the code alone should not reveal."""
+    code = instance_code.strip().upper()
+    if not code or any(ch not in INSTANCE_CODE_ALPHABET for ch in code):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found.")
+    with get_connection(load_settings()) as conn:
+        title = get_window_course_title(conn, code)
+    if not title:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found.")
+    return {"course_title": title}
+
+
 @app.post("/student/login")
 def student_login(req: StudentLoginRequest, request: Request, response: Response) -> dict[str, object]:
     settings = load_settings()
@@ -2329,12 +2345,25 @@ def student_chat(
                 contexts, max_snippets_per_source=_NAMED_PASSAGES if named_contexts else 3
             )
             if not contexts:
-                answer = (
-                    "I cannot answer confidently from the published material. Please rephrase the question."
-                    if language == "en"
-                    else "Jeg kan ikke svare fagligt sikkert ud fra det publicerede materiale. "
-                    "Prøv at omformulere spørgsmålet."
-                )
+                # A window published without texts has nothing to search, and
+                # "rephrase the question" would send the student round in
+                # circles; only the teacher can fix it.
+                if not library_only and not instance_documents(settings, instance_id):
+                    answer = (
+                        "There are no texts in this chat window yet, so I have nothing to answer from. "
+                        "Please tell your teacher."
+                        if language == "en"
+                        else "Der er ingen tekster i dette chatvindue endnu, så jeg har intet at svare ud fra. "
+                        "Sig det gerne til din underviser."
+                    )
+                else:
+                    answer = (
+                        "I found nothing on that in the texts. Try asking about something more specific, "
+                        "using the words or names the texts themselves use."
+                        if language == "en"
+                        else "Jeg fandt ikke noget om det i teksterne. Spørg gerne mere konkret – "
+                        "brug fx de ord eller navne, teksterne selv bruger."
+                    )
                 messages = _build_student_messages(req.message, sources, system_prompt, history, language=language, study_mode=req.study_mode)
             else:
                 messages = _build_student_messages(req.message, sources, system_prompt, history, language=language, study_mode=req.study_mode)
