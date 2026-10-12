@@ -1,25 +1,31 @@
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import logging
 import os
+import shutil
 import time
 
 import httpx
 from datetime import datetime
 from secrets import choice
-from typing import List, Literal, Optional, Union
+from typing import Callable, List, Literal, Optional, Union
 from pathlib import Path
-from threading import Thread
+from threading import Lock, Thread
 
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile, status
-from fastapi.responses import JSONResponse, HTMLResponse, Response
+from urllib.parse import quote
+
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, Request, UploadFile, status
+from fastapi.responses import FileResponse, JSONResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .auth import (
     username_for_token,
     student_key_for_token,
+    is_preview_token,
     MIN_PASSWORD_LENGTH,
     PasswordError,
     change_password,
@@ -27,12 +33,20 @@ from .auth import (
     create_session,
     create_student_session,
     hash_password,
-    is_login_rate_limited,
+    any_login_rate_limited,
+    clear_login_failures_for,
+    login_keys,
+    record_login_failures,
     record_login_failure,
     require_auth,
     require_student_auth,
+    token_from_request,
+    end_session,
+    SESSION_COOKIE,
+    STUDENT_COOKIE,
     verify_password,
 )
+from . import slides
 from .chat import (
     build_grouped_sources,
     chat_response,
@@ -42,15 +56,27 @@ from .chat import (
     filter_contexts_for_explicit_doc_mention,
     filter_reference_noise,
     is_auto_source_count,
+    is_overview_question,
+    named_documents,
     query_document_tokens,
     resolve_requested_sources,
     select_source_first_contexts,
 )
 from .config import ensure_data_dirs, load_settings
 from .course_import import CourseImportError, import_course_from_url
-from .exercises import EXERCISE_TYPES, generate_exercise
+from . import library as lib
+from . import zotero
+from .exercises import (
+    EXERCISE_REVISION_ROUNDS,
+    EXERCISE_TYPES,
+    NoExerciseMaterial,
+    generate_exercise,
+    revise_exercise,
+)
 from .db import (
+    block_scope_document_ids,
     summarise_usage,
+    summarise_user_content,
     create_chat_conversation,
     delete_chat_conversation,
     get_chat_conversation,
@@ -66,6 +92,7 @@ from .db import (
     copy_course_chunks_to_instance,
     create_bot_instance,
     create_ingest_job,
+    update_ingest_job,
     create_or_activate_course,
     update_course_info,
     update_course_meta,
@@ -75,8 +102,16 @@ from .db import (
     upsert_llm_settings,
     create_exercise,
     delete_course,
+    delete_user_content,
+    get_block,
+    get_instance_opening_hours,
+    opening_hours_for_owner,
+    set_instance_opening_hours,
+    read_document_text,
+    delete_user_conversations,
     delete_exercise,
     rename_exercise,
+    update_exercise_content,
     list_exercises_for_course,
     delete_chat_messages_for_course,
     delete_document,
@@ -90,6 +125,14 @@ from .db import (
     list_courses,
     list_bot_instances_for_owner,
     list_bot_instance_documents,
+    window_document_ids,
+    library_documents,
+    set_document_sha,
+    set_document_reference,
+    copy_document_to_course,
+    first_passages,
+    add_documents_to_instance,
+    remove_documents_from_instance,
     get_course_prompt,
     get_document,
     get_chunk_content,
@@ -109,7 +152,6 @@ from .db import (
     get_student_conversation,
     list_student_conversations,
     rename_student_conversation,
-    set_course_locked,
     list_blocks_for_course,
     list_libraries,
     set_course_is_library,
@@ -117,19 +159,43 @@ from .db import (
     set_instance_library,
     get_instance_library_id,
     get_shared_library_id,
+    create_supervision_note,
+    list_instruction_templates,
+    create_instruction_template,
+    update_instruction_template,
+    create_instance_roles,
+    list_instance_roles,
+    get_instance_role,
+    get_student_conversation_role,
+    role_names_for_owner,
+    delete_instruction_template,
+    list_supervision_notes,
+    set_document_kind,
+    delete_supervision_note,
     document_in_library,
+    personal_library_id,
+    count_pending_ingest_jobs,
+    set_document_zotero_key,
+    get_zotero_account,
+    save_zotero_account,
+    delete_zotero_account,
     create_block,
     update_block,
     delete_block,
     set_block_documents,
+    save_block_plan,
+    list_course_plan,
     set_document_applies_to_all,
     resolve_block_document_ids,
     copy_block_chunks_to_instance,
     update_document_display_name,
     upsert_course_prompt,
 )
-from .ingest import detect_scan_mode, process_ingest_job
+from .ingest import detect_scan_mode, ingest_document, place_in_plan, process_ingest_job
+from . import moodle_import
 from .pdf_highlight import HighlightError, render_highlighted_page
+from . import gpu_health
+from . import opening_hours as hours
 from . import usage as usage_meter
 from .llm import (
     OLLAMA_RECOMMENDED_MODELS,
@@ -140,11 +206,18 @@ from .llm import (
     sanitize_api_key,
     generate_answer,
     generate_with_config,
+    chat_with_config,
     resolve_llm_config,
 )
 from .secrets_store import SecretsError, decrypt_secret, encrypt_secret, mask_secret
 from .prompts import (
+    STUDY_MODES,
+    compose_supervision_feedback_prompt,
+    compose_supervision_kickoff_prompt,
+    persona_templates,
+    study_guidance,
     SPARRING_HISTORY_MESSAGES,
+    recent_turns,
     compose_sparring_prompt,
     DEFAULT_EDITABLE_INSTRUCTIONS,
     LOCKED_SAFETY_BLOCK,
@@ -153,10 +226,30 @@ from .prompts import (
     compose_system_prompt,
     to_student_editable_instructions,
 )
-from .search import list_instance_representative_chunks, search_chunks, search_instance_chunks
+from .search import (
+    instance_documents,
+    list_instance_representative_chunks,
+    search_chunks,
+    search_instance_chunks,
+    spread_instance_chunks,
+)
 
 logger = logging.getLogger("rucai.api")
-app = FastAPI(title="RUCAI")
+def _docs_urls() -> dict[str, Optional[str]]:
+    """Where, if anywhere, the interactive API documentation is published.
+
+    Closed by default. It lists every endpoint and the shape of every request
+    -- including the one that deletes an account's material -- and crawlers
+    from Google and Amazon were already fetching it off the live site. It
+    leaks no data on its own; it hands over the map. Set API_DOCS=on to have
+    it back while working locally.
+    """
+    if os.getenv("API_DOCS", "").strip().lower() in {"on", "1", "true"}:
+        return {"docs_url": "/docs", "redoc_url": "/redoc", "openapi_url": "/openapi.json"}
+    return {"docs_url": None, "redoc_url": None, "openapi_url": None}
+
+
+app = FastAPI(title="RUCAI", **_docs_urls())
 
 
 @app.exception_handler(LlmError)
@@ -182,12 +275,43 @@ async def attribute_usage(request, call_next):
     """
     header = request.headers.get("authorization") or ""
     token = header[7:].strip() if header[:7].lower() == "bearer " else ""
-    # Students carry their own kind of token; both are worth counting.
-    usage_meter.current_user.set(username_for_token(token) or student_key_for_token(token))
+    # Sessions now normally travel in a cookie, so accounting has to read it
+    # -- the one the route itself authenticates with. A browser can hold both:
+    # a teacher who opens a window as a student, or the preview, has the
+    # teacher's cookie as well. Read teacher-first, the student's bar showed
+    # the teacher's usage and the student's questions were counted on the
+    # teacher.
+    path = request.url.path
+    student_route = path.startswith("/student/") or path.startswith("/portal/")
+    if not token:
+        token = request.cookies.get(STUDENT_COOKIE if student_route else SESSION_COOKIE) or ""
+    usage_meter.current_user.set(
+        student_key_for_token(token) if student_route else username_for_token(token)
+    )
     return await call_next(request)
+# rucai.dk/interviewtest: a proof of concept with its own login and course.
+from .interviewtest import router as interviewtest_router  # noqa: E402
+
+app.include_router(interviewtest_router)
+
+# rucai.dk/artikeltest: the same idea with news articles as the material.
+from .artikeltest import router as artikeltest_router  # noqa: E402
+
+app.include_router(artikeltest_router)
+
 LOGO_DIR = Path(__file__).resolve().parent.parent / "logo"
 if LOGO_DIR.exists():
     app.mount("/logo", StaticFiles(directory=str(LOGO_DIR)), name="logo")
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon() -> Response:
+    # Browsers ask for this path on their own (bookmarks, history, tabs that
+    # never read the page's <link rel="icon">); it used to answer 404.
+    path = LOGO_DIR / "favicon.ico"
+    if not path.exists():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
+    return FileResponse(path, media_type="image/x-icon")
 
 INSTANCE_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
@@ -225,7 +349,15 @@ def _umami_bootstrap_html() -> str:
 
 
 def _inject_umami(html: str) -> str:
-    return html.replace("<!-- UMAMI_BOOTSTRAP -->", _umami_bootstrap_html())
+    # The page also learns how long a session may sit idle, so the browser's
+    # own timer matches the server's rather than guessing at it. The server
+    # remains the one that decides; this is only so the person is told why.
+    idle = int(load_settings().auth_idle_seconds)
+    bootstrap = (
+        f'<script>window.RUCAI_IDLE_SECONDS = {idle};</script>\n    '
+        + _umami_bootstrap_html()
+    )
+    return html.replace("<!-- UMAMI_BOOTSTRAP -->", bootstrap)
 
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
@@ -263,15 +395,14 @@ class CourseInfoRequest(BaseModel):
 
 
 class CourseMetaRequest(BaseModel):
-    """Semester and kind — the two things a teacher re-files a course by."""
+    """Title, semester and kind — what a teacher re-files a course by."""
 
+    # Optional so older callers that send only the semester keep working;
+    # when given it must not be blank, since the card would then say nothing.
+    title: Optional[str] = Field(default=None, max_length=200)
     term_year: Optional[int] = Field(default=None, ge=2000, le=2100)
     term_season: Optional[Literal["spring", "autumn"]] = None
     workspace_type: Optional[Literal["teaching", "supervision"]] = None
-
-
-class CourseLockRequest(BaseModel):
-    locked: bool
 
 
 class CourseImportRequest(BaseModel):
@@ -280,12 +411,26 @@ class CourseImportRequest(BaseModel):
 
 class ExerciseGenerateRequest(BaseModel):
     exercise_type: str = Field(default="group_exercise", max_length=40)
-    topic: str = Field(default="", max_length=500)
+    # One field on the page for topic and wishes, sent as both.
+    topic: str = Field(default="", max_length=2000)
+    block_id: Optional[int] = None
     filenames: List[str] = Field(default_factory=list)
     work_format: Literal["groups", "individual", "plenary"] = "groups"
     duration_minutes: int = Field(default=30, ge=5, le=240)
     level: Literal["intro", "advanced"] = "intro"
     extra_wishes: str = Field(default="", max_length=2000)
+    ui_language: Literal["da", "en"] = "da"
+
+
+class ExerciseReviseRequest(BaseModel):
+    exercise_type: str = Field(default="group_exercise", max_length=40)
+    draft: str = Field(min_length=1, max_length=40000)
+    # The teacher's earlier requests; with this one, at most ten rounds.
+    earlier_requests: List[str] = Field(default_factory=list, max_length=EXERCISE_REVISION_ROUNDS - 1)
+    message: str = Field(min_length=1, max_length=2000)
+    topic: str = Field(default="", max_length=2000)
+    filenames: List[str] = Field(default_factory=list)
+    exercise_id: Optional[int] = None
     ui_language: Literal["da", "en"] = "da"
 
 
@@ -302,6 +447,13 @@ class ChatRequest(BaseModel):
     k: Union[int, Literal["auto"]] = "auto"
     ui_language: Literal["da", "en"] = "da"
     answer_language: Optional[Literal["da", "en"]] = None
+    # One teaching block's texts instead of the whole syllabus.
+    block_id: Optional[int] = None
+    # Off: answer without the teacher's instructions, to show what they do.
+    use_instructions: bool = True
+    # What the answer may draw on, as in the students' windows: the course's
+    # texts, those and the shared PPL literature, or the PPL literature alone.
+    sources: Literal["course", "both", "ppl"] = "course"
 
 
 class ChatRenameRequest(BaseModel):
@@ -321,6 +473,7 @@ class SparringRequest(BaseModel):
     )
     ui_language: Literal["da", "en"] = "da"
     conversation_id: Optional[int] = None
+    use_instructions: bool = True
 
 
 class PromptRequest(BaseModel):
@@ -340,6 +493,7 @@ class ReingestRequest(BaseModel):
 class UploadConfirmRequest(BaseModel):
     path: str = Field(min_length=1, max_length=1000)
     scan_mode: str = Field(min_length=1, max_length=40)
+    block_id: Optional[int] = None
 
 
 class DocumentRenameRequest(BaseModel):
@@ -353,6 +507,9 @@ class CourseLibraryRequest(BaseModel):
 class BlockRequest(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     goal: Optional[str] = Field(default=None, max_length=2000)
+    # The teacher's description of the session, usually pasted from Moodle,
+    # reading list and all. Long enough for a real one.
+    description: Optional[str] = Field(default=None, max_length=8000)
 
 
 class BlockDocumentsRequest(BaseModel):
@@ -363,6 +520,22 @@ class DocumentAllBlocksRequest(BaseModel):
     applies_to_all_blocks: bool
 
 
+class InstanceRoleIn(BaseModel):
+    """One bot in a window: its name and line as students see them, and its
+    instructions as the teacher reviewed them before publishing."""
+
+    name: str = Field(min_length=1, max_length=120)
+    description: str = Field(default="", max_length=300)
+    instructions: str = Field(min_length=1, max_length=8000)
+
+
+# A window with more bots than this is a menu, not a choice.
+MAX_INSTANCE_ROLES = 6
+# What a student's bot remembers: the conversation's last 20 messages, ten
+# questions and answers, as the teacher's chat and sparring do.
+STUDENT_HISTORY_MESSAGES = 20
+
+
 class InstanceCreateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     block_id: Optional[int] = None
@@ -371,10 +544,112 @@ class InstanceCreateRequest(BaseModel):
     instance_password: str = Field(min_length=4, max_length=200)
     student_editable_instructions: Optional[str] = None
     ui_language: Literal["da", "en"] = "da"
+    # One role: the window shows its name. Several: the students choose.
+    roles: List[InstanceRoleIn] = Field(default_factory=list, max_length=MAX_INSTANCE_ROLES)
+
+
+class TemplateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    instructions: str = Field(min_length=1, max_length=8000)
+    description: str = Field(default="", max_length=300)
+
+
+class TemplateTryRequest(BaseModel):
+    instructions: str = Field(min_length=1, max_length=8000)
+    message: str = Field(min_length=1, max_length=4000)
+    history: list[SparringTurn] = Field(default_factory=list, max_length=SPARRING_HISTORY_MESSAGES)
+    ui_language: Literal["da", "en"] = "da"
+
+
+@app.get("/templates")
+def read_templates(
+    ui_language: Optional[str] = Query(None), username: str = Depends(require_auth)
+) -> dict[str, object]:
+    """Roles a chat window can be given: RUCAI's built-in experiment bots and
+    the teacher's own saved instructions."""
+    settings = load_settings()
+    with get_connection(settings) as conn:
+        own = list_instruction_templates(conn, username)
+    return {"builtin": persona_templates(_normalize_language(ui_language)), "own": own}
+
+
+@app.post("/templates")
+def save_template(req: TemplateRequest, username: str = Depends(require_auth)) -> dict[str, object]:
+    settings = load_settings()
+    with get_connection(settings) as conn:
+        created = create_instruction_template(
+            conn, username, req.name.strip(), req.instructions.strip(), description=req.description.strip()
+        )
+        conn.commit()
+    return {"template": created}
+
+
+@app.put("/templates/{template_id}")
+def edit_template(
+    template_id: int, req: TemplateRequest, username: str = Depends(require_auth)
+) -> dict[str, object]:
+    settings = load_settings()
+    with get_connection(settings) as conn:
+        updated = update_instruction_template(
+            conn, username, template_id, req.name.strip(), req.instructions.strip(),
+            description=req.description.strip(),
+        )
+        if not updated:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Template not found.")
+        conn.commit()
+    return {
+        "template": {
+            "id": template_id,
+            "name": req.name.strip(),
+            "instructions": req.instructions.strip(),
+            "description": req.description.strip(),
+        }
+    }
+
+
+@app.post("/templates/try")
+def try_template(req: TemplateTryRequest, username: str = Depends(require_auth)) -> dict[str, object]:
+    """A role tried out before it is saved: it answers from the course's texts
+    as a student's window would. Nothing is stored."""
+    settings = load_settings()
+    language = _normalize_language(req.ui_language)
+    course = _active_course_for_request(username)
+    try:
+        response = chat_response(
+            req.message,
+            settings,
+            "auto",
+            int(course["id"]),
+            editable_instructions=req.instructions,
+            course_title=str(course.get("title") or ""),
+            course_description=str(course.get("description") or ""),
+            history=[t.model_dump() for t in req.history],
+            language=language,
+            audience="student",
+        )
+    except httpx.HTTPError as exc:
+        raise _llm_http_error(exc, language) from exc
+    return {"answer": response.get("answer", ""), "sources": response.get("sources", [])}
+
+
+@app.delete("/templates/{template_id}")
+def remove_template(template_id: int, username: str = Depends(require_auth)) -> dict[str, object]:
+    settings = load_settings()
+    with get_connection(settings) as conn:
+        if not delete_instruction_template(conn, username, template_id):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Template not found.")
+        conn.commit()
+    return {"ok": True}
 
 
 class InstanceStatusRequest(BaseModel):
     is_active: bool
+
+
+class OpeningHoursRequest(BaseModel):
+    # None or [] means always open. Each slot: {"day": 0-6, "start": "HH:MM",
+    # "end": "HH:MM"}, validated by app.opening_hours.parse_slots.
+    slots: Optional[list] = None
 
 
 class StudentLoginRequest(BaseModel):
@@ -387,7 +662,9 @@ class StudentRenameRequest(BaseModel):
 
 
 class StudentChatRequest(BaseModel):
-    message: str = Field(min_length=1)
+    # About 1,200 words: room for a pasted paragraph or section, not a whole
+    # report that would crowd the instructions out of the model's window.
+    message: str = Field(min_length=1, max_length=8000)
     conversation_id: Optional[int] = None
     k: Union[int, Literal["auto"]] = "auto"
     ui_language: Literal["da", "en"] = "da"
@@ -398,6 +675,11 @@ class StudentChatRequest(BaseModel):
     sources: Literal["course", "both", "ppl"] = "course"
     # Kept so an older client still works; "both" is what it meant.
     use_library: bool = False
+    # Which of the window's bots a new conversation is with. An existing
+    # conversation keeps its own.
+    role_id: Optional[int] = None
+    # How the student wants to be taught this turn: hint, smaller, harder, ask.
+    study_mode: str = Field(default="", max_length=20)
 
 
 class RuntimeModelRequest(BaseModel):
@@ -453,6 +735,70 @@ def student_home() -> str:
 @app.get("/student/i/{instance_code}", response_class=HTMLResponse)
 def student_home_instance(instance_code: str) -> str:
     return _inject_umami(_student_html())
+
+
+# ---- Preben: a named PPL supervisor with its own address and login ------------
+# rucai.dk/povlprebenlarsen is an ordinary chat window underneath -- a
+# supervision project's window answering from the whole PPL library -- given a
+# page of its own and a shared username and password instead of an invite
+# code. The window is created and edited like any other; this only decides
+# which one the address opens and how you log in to it.
+
+PREBEN_PATH = "povlprebenlarsen"
+
+
+def _preben_config() -> dict[str, str]:
+    return {
+        "code": os.getenv("PREBEN_INSTANCE_CODE", "PREBEN").strip().upper(),
+        "username": os.getenv("PREBEN_USERNAME", "ppl_user").strip(),
+    }
+
+
+@app.get(f"/{PREBEN_PATH}", response_class=HTMLResponse)
+def preben_home() -> str:
+    portal = {
+        "login": f"/portal/{PREBEN_PATH}/login",
+        "name": "Preben",
+        "sources": "ppl",
+    }
+    html = _student_html().replace(
+        "</head>",
+        f"<script>window.RUCAI_PORTAL = {json.dumps(portal)};</script>\n</head>",
+        1,
+    )
+    return _inject_umami(html)
+
+
+class PortalLoginRequest(BaseModel):
+    username: str = Field(min_length=1, max_length=100)
+    password: str = Field(min_length=1, max_length=200)
+
+
+@app.post(f"/portal/{PREBEN_PATH}/login")
+def preben_login(req: PortalLoginRequest, request: Request, response: Response) -> dict[str, object]:
+    """Username and password for Preben's window. Checked like a window's
+    own password -- hashed, rate-limited -- with the username as a second,
+    shared part of the credential."""
+    settings = load_settings()
+    config = _preben_config()
+    rate_keys = login_keys("student", config["code"], _client_ip(request))
+    if any_login_rate_limited(rate_keys):
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many login attempts. Try again later.")
+    with get_connection(settings) as conn:
+        item = get_bot_instance_by_code(conn, config["code"])
+    username_ok = hmac.compare_digest(req.username.strip().lower(), config["username"].lower())
+    if (
+        not item
+        or not item.get("is_active")
+        or not verify_password(req.password, str(item["password_hash"]))
+        or not username_ok
+    ):
+        record_login_failures(rate_keys)
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid username or password.")
+    clear_login_failures_for(rate_keys)
+    token = create_student_session(int(item["id"]), settings)
+    _set_session_cookie(response, request, STUDENT_COOKIE, token)
+    return {"token": token, "token_type": "bearer", "instance": {"id": item["id"], "name": item["name"]}}
 
 
 def _runtime_model_options(settings: object) -> list[str]:
@@ -590,11 +936,21 @@ def _chat_model_choices(settings) -> list[dict[str, str]]:
     return [{"id": name, "label": labels.get(name, name)} for name in chosen]
 
 
-def _llm_settings_payload(settings) -> dict[str, object]:
+def _is_admin(username: Optional[str]) -> bool:
+    """RUCAI's administrators, named in the server's environment rather than
+    in a profile a user can edit themselves."""
+    admins = {u.strip() for u in os.getenv("RUCAI_ADMINS", "").split(",") if u.strip()}
+    return bool(username) and username in admins
+
+
+KEY_ADMIN_ONLY = "Only the administrator can change the shared API key."
+
+
+def _llm_settings_payload(settings, username: Optional[str] = None) -> dict[str, object]:
     stored = None
     try:
         with get_connection(settings) as conn:
-            stored = get_llm_settings(conn)
+            stored = get_llm_settings(conn, username)
     except Exception:
         stored = None
 
@@ -605,6 +961,9 @@ def _llm_settings_payload(settings) -> dict[str, object]:
         "provider": provider,
         "chat_model": chat_model or (settings.chat_model if provider == "ollama" else ""),
         "has_api_key": bool((stored or {}).get("api_key_encrypted")),
+        # The key is shared by every teacher and paid for on one account;
+        # anyone can choose a model, only an administrator can change the key.
+        "can_manage_key": _is_admin(username),
         "api_key_hint": hint,
         "updated_by": (stored or {}).get("updated_by"),
         "updated_at": (stored or {}).get("updated_at"),
@@ -629,6 +988,7 @@ def _draft_llm_config(req: "LlmTestRequest", settings) -> LlmConfig:
         stored = None
         try:
             with get_connection(settings) as conn:
+                # Only the shared key is needed here, not anyone's model.
                 stored = get_llm_settings(conn)
         except Exception:
             stored = None
@@ -646,7 +1006,7 @@ def _draft_llm_config(req: "LlmTestRequest", settings) -> LlmConfig:
 
 @app.get("/settings/llm")
 def read_llm_settings(username: str = Depends(require_auth)) -> dict[str, object]:
-    return _llm_settings_payload(load_settings())
+    return _llm_settings_payload(load_settings(), username)
 
 
 @app.put("/settings/llm")
@@ -659,6 +1019,8 @@ def update_llm_settings(req: LlmSettingsRequest, username: str = Depends(require
     encrypted = None
     hint = None
     replace_key = False
+    if raw_key and not _is_admin(username):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=KEY_ADMIN_ONLY)
     if raw_key:
         try:
             raw_key = sanitize_api_key(raw_key)
@@ -672,7 +1034,7 @@ def update_llm_settings(req: LlmSettingsRequest, username: str = Depends(require
         replace_key = True
 
     with get_connection(settings) as conn:
-        existing = get_llm_settings(conn)
+        existing = get_llm_settings(conn, username)
         if provider == "openrouter" and not replace_key and not (existing or {}).get("api_key_encrypted"):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -696,16 +1058,19 @@ def update_llm_settings(req: LlmSettingsRequest, username: str = Depends(require
     # Keep the legacy env-based selector in sync for local Ollama.
     if provider == "ollama" and model:
         os.environ["CHAT_MODEL"] = model
-    return _llm_settings_payload(load_settings())
+    return _llm_settings_payload(load_settings(), username)
 
 
 @app.delete("/settings/llm/key")
 def remove_llm_api_key(username: str = Depends(require_auth)) -> dict[str, object]:
+    # Removing it would take OpenRouter away from every teacher at once.
+    if not _is_admin(username):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=KEY_ADMIN_ONLY)
     settings = load_settings()
     with get_connection(settings) as conn:
         clear_llm_api_key(conn)
         conn.commit()
-    return _llm_settings_payload(load_settings())
+    return _llm_settings_payload(load_settings(), username)
 
 
 @app.post("/settings/llm/test")
@@ -739,12 +1104,78 @@ def test_llm_settings(
 
 
 @app.post("/auth/login")
-def login(req: LoginRequest) -> dict[str, str]:
+def login(req: LoginRequest, request: Request, response: Response) -> dict[str, str]:
     settings = load_settings()
-    token = create_session(req.username, req.password, settings)
+    token = create_session(req.username, req.password, settings, client_ip=_client_ip(request))
     if not token:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid username or password.")
+    _set_session_cookie(response, request, SESSION_COOKIE, token)
+    # The token is still returned for scripts and tests; the browser ignores
+    # it and uses the cookie, which it cannot read.
     return {"token": token, "token_type": "bearer"}
+
+
+@app.post("/auth/logout")
+def logout(request: Request, response: Response) -> dict[str, bool]:
+    """End the session on the server, not just in the browser.
+
+    Signing out used to clear the browser's copy of the token and leave the
+    session alive for another twelve hours.
+    """
+    end_session(token_from_request(request, None, SESSION_COOKIE))
+    _clear_session_cookie(response, request, SESSION_COOKIE)
+    return {"ok": True}
+
+
+@app.post("/student/logout")
+def student_logout(request: Request, response: Response) -> dict[str, bool]:
+    end_session(token_from_request(request, None, STUDENT_COOKIE))
+    _clear_session_cookie(response, request, STUDENT_COOKIE)
+    return {"ok": True}
+
+
+def _student_prompt_for_window(conn, course: dict, language: str, block_id: Optional[int]):
+    """What a student bot's instructions become in a window: RUCAI's base
+    role, the course, the session, the instructions and the locked rules.
+    Publishing and the preview the teacher reviews both use this, so what
+    the teacher reads is what the students get."""
+    # A window published from one session carries that session's own
+    # description; a whole-course window has none to carry.
+    session_text = ""
+    if block_id:
+        block = get_block(conn, int(block_id), int(course["id"]))
+        session_text = str((block or {}).get("description") or "")
+
+    def student_prompt(instructions: str) -> str:
+        return compose_system_prompt(
+            instructions,
+            course_title=str(course.get("title") or ""),
+            course_description=str(course.get("description") or ""),
+            audience="student",
+            language=language,
+            workspace_type=_workspace_type(course),
+            session_text=session_text,
+        )
+
+    return student_prompt
+
+
+class WindowPromptPreviewRequest(BaseModel):
+    block_id: Optional[int] = None
+    instructions: List[str] = Field(default_factory=list, max_length=MAX_INSTANCE_ROLES)
+    ui_language: Literal["da", "en"] = "da"
+
+
+@app.post("/instances/prompt/preview")
+def preview_window_prompts(req: WindowPromptPreviewRequest, username: str = Depends(require_auth)) -> dict[str, object]:
+    """The full system prompt each of a window's bots will have, for the
+    teacher to read before publishing."""
+    settings = load_settings()
+    language = _normalize_language(req.ui_language)
+    course = _active_course_for_request(username)
+    with get_connection(settings) as conn:
+        student_prompt = _student_prompt_for_window(conn, course, language, req.block_id)
+        return {"prompts": [student_prompt(text.strip()) for text in req.instructions]}
 
 
 @app.post("/instances")
@@ -763,14 +1194,22 @@ def publish_instance(req: InstanceCreateRequest, username: str = Depends(require
                 teacher_editable, language=language, workspace_type=_workspace_type(course)
             )
         )
-        effective_prompt = compose_system_prompt(
-            student_editable,
-            course_title=str(course.get("title") or ""),
-            course_description=str(course.get("description") or ""),
-            audience="student",
-            language=language,
-            workspace_type=_workspace_type(course),
-        )
+        student_prompt = _student_prompt_for_window(conn, course, language, req.block_id)
+
+        roles = [
+            {
+                "name": r.name.strip(),
+                "description": r.description.strip(),
+                "instructions": r.instructions.strip(),
+                "effective_prompt": student_prompt(r.instructions.strip()),
+            }
+            for r in req.roles
+        ]
+        if roles:
+            # The window's own prompt is its first bot's, so anything that
+            # reads the window rather than a role still gets a real one.
+            student_editable = roles[0]["instructions"]
+        effective_prompt = roles[0]["effective_prompt"] if roles else student_prompt(student_editable)
         chosen_code = code
         created = None
         for _ in range(5):
@@ -796,17 +1235,25 @@ def publish_instance(req: InstanceCreateRequest, username: str = Depends(require
                 chosen_code = None
         if not created:
             raise HTTPException(status_code=500, detail="Could not generate unique instance code.")
+        created["roles"] = create_instance_roles(conn, int(created["id"]), roles) if roles else []
         if req.block_id:
             chunk_count = copy_block_chunks_to_instance(conn, course_id, int(created["id"]), int(req.block_id))
         else:
             chunk_count = copy_course_chunks_to_instance(conn, course_id, int(created["id"]))
-        if req.library_course_id:
-            if not library_exists(conn, int(req.library_course_id)):
+        library_course_id = req.library_course_id
+        if library_course_id is None and _workspace_type(course) == "supervision":
+            # A supervision project is PPL by definition, so the library is not
+            # something the supervisor has to remember to attach. Teaching
+            # workspaces stay opt-in: their students are following a syllabus,
+            # not running a project.
+            library_course_id = get_shared_library_id(conn)
+        if library_course_id:
+            if not library_exists(conn, int(library_course_id)):
                 raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unknown library.")
             # Referenced, not copied: the library stays a single source of truth
             # and is not duplicated into every published window.
-            set_instance_library(conn, int(created["id"]), int(req.library_course_id))
-            created["library_course_id"] = int(req.library_course_id)
+            set_instance_library(conn, int(created["id"]), int(library_course_id))
+            created["library_course_id"] = int(library_course_id)
         conn.commit()
     created["chunk_count"] = chunk_count
     return {"instance": created}
@@ -817,6 +1264,11 @@ def list_instances(username: str = Depends(require_auth)) -> dict[str, object]:
     settings = load_settings()
     with get_connection(settings) as conn:
         items = list_bot_instances_for_owner(conn, username)
+        stored = opening_hours_for_owner(conn, username)
+        role_names = role_names_for_owner(conn, username)
+    for item in items:
+        item.update(hours.status(_safe_slots(stored.get(int(item["id"])))))
+        item["role_names"] = role_names.get(int(item["id"]), [])
     return {"instances": items}
 
 
@@ -828,6 +1280,502 @@ def get_instance(instance_id: int, username: str = Depends(require_auth)) -> dic
     if not item:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Instance not found.")
     return {"instance": item}
+
+
+@app.put("/instances/{instance_id}/opening-hours")
+def update_instance_opening_hours(
+    instance_id: int,
+    req: OpeningHoursRequest,
+    username: str = Depends(require_auth),
+) -> dict[str, object]:
+    """Set when a student window answers; an empty list makes it always open."""
+    try:
+        slots = hours.parse_slots(req.slots)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+    settings = load_settings()
+    with get_connection(settings) as conn:
+        if not set_instance_opening_hours(conn, instance_id, username, hours.to_json(slots)):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Instance not found.")
+        conn.commit()
+    return {"instance_id": instance_id, **hours.status(slots)}
+
+
+# ---- Mit bibliotek ----------------------------------------------------------
+
+def _library(conn, username: str) -> list[dict]:
+    """The teacher's texts, with the content fingerprint filled in for any
+    uploaded before the library existed."""
+    docs = library_documents(conn, username)
+    changed = False
+    for doc in docs:
+        if not doc.get("file_sha256"):
+            sha = lib.file_sha256(str(doc.get("path") or ""))
+            if sha:
+                set_document_sha(conn, int(doc["id"]), sha)
+                doc["file_sha256"] = sha
+                changed = True
+    if changed:
+        conn.commit()
+    return docs
+
+
+def _library_room(conn, username: str, settings) -> dict:
+    """How full the teacher's library is: different texts, each counted once
+    however many courses use it, plus those still being read in."""
+    keys = {t["key"] for t in lib.group_documents(_library(conn, username), None)}
+    used = len(keys) + count_pending_ingest_jobs(conn, username)
+    limit = int(settings.library_max_texts)
+    return {"max": limit, "used": used, "room": max(0, limit - used), "keys": keys}
+
+
+def _library_full_error(room: dict) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail=(
+            f"Your library has room for {room['room']} more texts ({room['max']} at most). "
+            "Remove texts you no longer use from My library, or choose fewer."
+        ),
+    )
+
+
+def _active_course_id_or_none(username: str) -> Optional[int]:
+    try:
+        return int(_active_course_for_request(username)["id"])
+    except HTTPException:
+        return None
+
+
+@app.get("/library")
+def read_library(username: str = Depends(require_auth)) -> dict[str, object]:
+    settings = load_settings()
+    active = _active_course_id_or_none(username)
+    with get_connection(settings) as conn:
+        texts = lib.group_documents(_library(conn, username), active)
+        room = _library_room(conn, username, settings)
+    for text in texts:
+        text["reference"] = lib.reference_line(text)
+    return {"texts": texts, "active_course_id": active, "limit": {k: room[k] for k in ("max", "used", "room")}}
+
+
+class LibraryMatchRequest(BaseModel):
+    hashes: List[str] = Field(default_factory=list, max_length=100)
+
+
+@app.post("/library/match")
+def match_library(req: LibraryMatchRequest, username: str = Depends(require_auth)) -> dict[str, object]:
+    """Files about to be uploaded that are already in the library, by content."""
+    settings = load_settings()
+    active = _active_course_id_or_none(username)
+    wanted = {h.strip().lower() for h in req.hashes if h.strip()}
+    with get_connection(settings) as conn:
+        texts = lib.group_documents(_library(conn, username), active)
+    return {"matches": {t["key"]: t for t in texts if t["key"] in wanted}}
+
+
+class LibraryUseRequest(BaseModel):
+    document_id: int
+
+
+@app.post("/library/use")
+def use_library_text(req: LibraryUseRequest, username: str = Depends(require_auth)) -> dict[str, object]:
+    """Puts a text from the library into the open course without reading it
+    in again: the passages and their embeddings are copied as they are."""
+    settings = load_settings()
+    course = _active_course_for_request(username)
+    course_id = int(course["id"])
+    with get_connection(settings) as conn:
+        docs = _library(conn, username)
+        source = next((d for d in docs if int(d["id"]) == int(req.document_id)), None)
+        if source is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Text not found.")
+        key = lib.group_key(source)
+        already = next((d for d in docs if lib.group_key(d) == key and int(d["course_id"]) == course_id), None)
+        if already is not None:
+            return {"document_id": int(already["id"]), "already": True}
+        new_path = lib.copy_file_for_course(str(source.get("path") or ""), course_id, settings.upload_root)
+        new_id = copy_document_to_course(conn, int(source["id"]), course_id, str(new_path))
+        conn.commit()
+    place_in_plan(settings, course_id, new_id)
+    return {"document_id": new_id, "already": False}
+
+
+@app.delete("/library/{document_id}")
+def remove_library_text(document_id: int, username: str = Depends(require_auth)) -> dict[str, object]:
+    """Takes a text out of the library. Only one no course uses: in a course,
+    it is deleted there, so a course never loses a text from here."""
+    settings = load_settings()
+    with get_connection(settings) as conn:
+        group = _library_group(conn, username, document_id)
+        if any(d.get("course_kind") != "library" for d in group):
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="The text is used in a course.")
+        for d in group:
+            delete_document(conn, int(d["id"]))
+        conn.commit()
+    for d in group:
+        try:
+            Path(str(d.get("path") or "")).unlink(missing_ok=True)
+        except OSError:
+            pass
+    return {"deleted": [int(d["id"]) for d in group]}
+
+
+class LibraryReferenceRequest(BaseModel):
+    title: str = Field(default="", max_length=300)
+    authors: str = Field(default="", max_length=300)
+    year: str = Field(default="", max_length=20)
+
+
+def _library_group(conn, username: str, document_id: int) -> list[dict]:
+    docs = _library(conn, username)
+    source = next((d for d in docs if int(d["id"]) == int(document_id)), None)
+    if source is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Text not found.")
+    key = lib.group_key(source)
+    return [d for d in docs if lib.group_key(d) == key]
+
+
+@app.put("/library/{document_id}/reference")
+def edit_library_reference(
+    document_id: int, req: LibraryReferenceRequest, username: str = Depends(require_auth)
+) -> dict[str, object]:
+    """The teacher's own author, year and title -- on every copy of the text."""
+    settings = load_settings()
+    with get_connection(settings) as conn:
+        group = _library_group(conn, username, document_id)
+        set_document_reference(
+            conn, [int(d["id"]) for d in group], req.title.strip(), req.authors.strip(), req.year.strip(), "teacher"
+        )
+        conn.commit()
+    return {"title": req.title.strip(), "authors": req.authors.strip(), "year": req.year.strip(), "ref_source": "teacher"}
+
+
+@app.post("/library/{document_id}/reference/suggest")
+def suggest_library_reference(
+    document_id: int, ui_language: Optional[str] = Query(None), username: str = Depends(require_auth)
+) -> dict[str, object]:
+    """RUCAI's guess at author, year and title from the text's first pages.
+    Saved marked as a guess, and never over what the teacher wrote."""
+    settings = load_settings()
+    language = _normalize_language(ui_language)
+    with get_connection(settings) as conn:
+        group = _library_group(conn, username, document_id)
+        if any(d.get("ref_source") == "teacher" for d in group):
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="The teacher has written this reference.")
+        passages = first_passages(conn, int(group[0]["id"]))
+    if not passages:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="The text has no readable passages.")
+    try:
+        answer = generate_answer(lib.reference_prompt(passages, language, lib.display_name(group[0])), settings)
+    except httpx.HTTPError as exc:
+        raise _llm_http_error(exc, language) from exc
+    ref = lib.parse_reference(answer)
+    with get_connection(settings) as conn:
+        set_document_reference(conn, [int(d["id"]) for d in group], ref["title"], ref["authors"], ref["year"], "ai")
+        conn.commit()
+    return {**ref, "ref_source": "ai"}
+
+
+# ---- Zotero -----------------------------------------------------------------
+
+class ZoteroKeyRequest(BaseModel):
+    api_key: str = Field(min_length=1, max_length=200)
+
+
+class ZoteroImportRequest(BaseModel):
+    library: str = Field(max_length=40)
+    collection: str = Field(max_length=8)
+    item_keys: List[str] = Field(default_factory=list, max_length=zotero.MAX_IMPORT)
+
+
+def _zotero_http_error(exc: zotero.ZoteroError) -> HTTPException:
+    return HTTPException(status_code=exc.status_code, detail=str(exc))
+
+
+def _zotero_credentials(conn, username: str) -> tuple[dict, str]:
+    account = get_zotero_account(conn, username)
+    if not account:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Forbind din Zotero-konto først.")
+    try:
+        return account, decrypt_secret(str(account["api_key_encrypted"]))
+    except SecretsError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Zotero-nøglen kunne ikke læses. Forbind Zotero igen."
+        ) from exc
+
+
+def _zotero_library_param(account: dict, library: str) -> str:
+    # The key decides which groups are readable; the own library is only the
+    # teacher's own.
+    if not zotero.valid_library(library) or (
+        library.startswith("users/") and library != f"users/{account['user_id']}"
+    ):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unknown Zotero library.")
+    return library
+
+
+def _zotero_doc_key(library: str, item_key: str) -> str:
+    # Item keys are unique within a library, not across them.
+    return f"{library}/{item_key}"
+
+
+@app.get("/zotero/account")
+def read_zotero_account(username: str = Depends(require_auth)) -> dict[str, object]:
+    settings = load_settings()
+    with get_connection(settings) as conn:
+        account = get_zotero_account(conn, username)
+    if not account:
+        return {"connected": False}
+    return {"connected": True, "username": account["username"], "hint": account["api_key_hint"]}
+
+
+@app.put("/zotero/account")
+def connect_zotero(req: ZoteroKeyRequest, username: str = Depends(require_auth)) -> dict[str, object]:
+    """Checks the key with Zotero before keeping it, encrypted."""
+    api_key = zotero.sanitize_key(req.api_key)
+    try:
+        info = zotero.verify_key(api_key)
+    except zotero.ZoteroError as exc:
+        raise _zotero_http_error(exc) from exc
+    settings = load_settings()
+    with get_connection(settings) as conn:
+        save_zotero_account(conn, username, info["user_id"], info["username"], encrypt_secret(api_key), mask_secret(api_key))
+        conn.commit()
+    return {"connected": True, "username": info["username"], "hint": mask_secret(api_key), "files": info["files"]}
+
+
+@app.delete("/zotero/account")
+def disconnect_zotero(username: str = Depends(require_auth)) -> dict[str, object]:
+    settings = load_settings()
+    with get_connection(settings) as conn:
+        delete_zotero_account(conn, username)
+        conn.commit()
+    return {"connected": False}
+
+
+@app.get("/zotero/libraries")
+def read_zotero_libraries(username: str = Depends(require_auth)) -> dict[str, object]:
+    settings = load_settings()
+    with get_connection(settings) as conn:
+        account, api_key = _zotero_credentials(conn, username)
+    try:
+        return {"libraries": zotero.list_libraries(api_key, account["user_id"], account["username"])}
+    except zotero.ZoteroError as exc:
+        raise _zotero_http_error(exc) from exc
+
+
+@app.get("/zotero/collections")
+def read_zotero_collections(library: str = Query(...), username: str = Depends(require_auth)) -> dict[str, object]:
+    settings = load_settings()
+    with get_connection(settings) as conn:
+        account, api_key = _zotero_credentials(conn, username)
+    library = _zotero_library_param(account, library)
+    try:
+        return {"collections": zotero.list_collections(api_key, library)}
+    except zotero.ZoteroError as exc:
+        raise _zotero_http_error(exc) from exc
+
+
+def _zotero_items_with_status(conn, username: str, api_key: str, library: str, collection: str) -> list[dict]:
+    """The collection's texts, each marked if the open course or the library
+    already has it."""
+    if not zotero.valid_key(collection):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unknown Zotero collection.")
+    try:
+        collections = zotero.list_collections(api_key, library)
+        node = next((c for c in collections if c["key"] == collection), None)
+        if node is None:
+            raise zotero.ZoteroError("Zotero kender ikke den samling.", 404)
+        subcollections = [c for c in collections if c["key"] in node["subcollections"]]
+        items = zotero.collection_items(api_key, library, collection, subcollections)
+    except zotero.ZoteroError as exc:
+        raise _zotero_http_error(exc) from exc
+    docs = [d for d in _library(conn, username) if int(d.get("chunk_count") or 0) > 0]
+    keys = {d.get("zotero_key") for d in docs}
+    for item in items:
+        item["in_library"] = _zotero_doc_key(library, item["key"]) in keys
+        item["has_pdf"] = bool(item.get("pdf"))
+    return items
+
+
+@app.get("/zotero/items")
+def read_zotero_items(
+    library: str = Query(...), collection: str = Query(...), username: str = Depends(require_auth)
+) -> dict[str, object]:
+    settings = load_settings()
+    with get_connection(settings) as conn:
+        account, api_key = _zotero_credentials(conn, username)
+        library = _zotero_library_param(account, library)
+        items = _zotero_items_with_status(conn, username, api_key, library, collection)
+        room = _library_room(conn, username, settings)
+    return {"items": items, "limit": {k: room[k] for k in ("max", "used", "room")}}
+
+
+# Imports run one text at a time, and one import at a time: reading in shares
+# the GPU with the students' chat, and twenty PDFs at once would stall it.
+_zotero_import_lock = Lock()
+
+
+def _zotero_import_one(settings, username: str, library_course_id: int, api_key: str, library: str, task: dict) -> None:
+    job_id = int(task["job_id"])
+    item = task["item"]
+    path = Path(task["path"])
+    doc_key = _zotero_doc_key(library, item["key"])
+    try:
+        with get_connection(settings) as conn:
+            update_ingest_job(conn, job_id, status="running", progress=0, error=None)
+            conn.commit()
+            docs = [d for d in _library(conn, username) if int(d.get("chunk_count") or 0) > 0]
+        # Fetched before, while this import waited for the last one.
+        same = [d for d in docs if d.get("zotero_key") == doc_key]
+        if not same:
+            zotero.download_pdf(api_key, library, item["pdf"]["key"], path)
+            sha = lib.file_sha256(str(path))
+            # The same PDF, uploaded by hand to a course: already in the
+            # library, so it gets Zotero's reference instead of a second copy.
+            same = [d for d in docs if sha and d.get("file_sha256") == sha]
+            if same:
+                path.unlink(missing_ok=True)
+        if same:
+            doc_ids = [int(d["id"]) for d in same]
+            teacher_wrote = any(d.get("ref_source") == "teacher" for d in same)
+        else:
+            scan_mode, _ = detect_scan_mode(path)
+
+            def progress(page: int, total: int) -> None:
+                with get_connection(settings) as conn:
+                    update_ingest_job(conn, job_id, status="running", progress=min(99, int(page / max(total, 1) * 100)))
+                    conn.commit()
+
+            doc_id, _ = ingest_document(
+                input_path=path, settings=settings, course_id=library_course_id, scan_mode=scan_mode, progress_cb=progress
+            )
+            doc_ids = [doc_id]
+            teacher_wrote = False
+        with get_connection(settings) as conn:
+            # What the teacher wrote on a text stands; Zotero's beats a guess.
+            if not teacher_wrote:
+                set_document_reference(conn, doc_ids, item["title"], item["authors"], item["year"], "zotero")
+            for doc_id in doc_ids:
+                set_document_zotero_key(conn, doc_id, doc_key)
+            update_ingest_job(conn, job_id, status="done", progress=100, error=None, document_id=doc_ids[0])
+            conn.commit()
+    except Exception as exc:
+        logger.exception("Zotero import job %s failed", job_id)
+        with get_connection(settings) as conn:
+            update_ingest_job(conn, job_id, status="failed", progress=100, error=str(exc))
+            conn.commit()
+
+
+def _run_zotero_import(settings, username: str, library_course_id: int, api_key: str, library: str, tasks: list) -> None:
+    with _zotero_import_lock:
+        for task in tasks:
+            _zotero_import_one(settings, username, library_course_id, api_key, library, task)
+
+
+def _start_zotero_import(*args) -> None:
+    Thread(target=_run_zotero_import, args=args, daemon=True).start()
+
+
+@app.post("/zotero/import")
+def import_from_zotero(req: ZoteroImportRequest, username: str = Depends(require_auth)) -> dict[str, object]:
+    """Puts a Zotero collection's texts into the teacher's library, with
+    Zotero's reference on each -- not into a course: from the library, »Brug i
+    dette kursus« puts a text in any course without reading it again. The PDFs
+    are fetched and read in one after the other in the background; each has an
+    ordinary ingest job to follow."""
+    settings = load_settings()
+    with get_connection(settings) as conn:
+        account, api_key = _zotero_credentials(conn, username)
+        library = _zotero_library_param(account, req.library)
+        items = _zotero_items_with_status(conn, username, api_key, library, req.collection)
+        wanted = set(req.item_keys)
+        if wanted:
+            items = [i for i in items if i["key"] in wanted]
+        todo = [i for i in items if i["has_pdf"] and not i["in_library"]][: zotero.MAX_IMPORT]
+        # Counted before fetching: a PDF that turns out to be in the library
+        # already takes no place, but that is only known once it is here.
+        room = _library_room(conn, username, settings)
+        if len(todo) > room["room"]:
+            raise _library_full_error(room)
+        course_id = personal_library_id(conn, username)
+        conn.commit()
+    skipped = [
+        {"key": i["key"], "title": i["title"], "reason": "in_library" if i["in_library"] else "no_pdf"}
+        for i in items
+        if i["in_library"] or not i["has_pdf"]
+    ]
+    target_dir = settings.upload_root / f"course-{course_id}"
+    target_dir.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.utcnow().strftime("%Y%m%d-%H%M%S")
+    tasks = []
+    queued = []
+    with get_connection(settings) as conn:
+        for n, item in enumerate(todo):
+            path = target_dir / f"{stamp}-{zotero.safe_filename(item)}"
+            if path.exists() or any(Path(t["path"]) == path for t in tasks):
+                path = target_dir / f"{stamp}-{n + 1}-{zotero.safe_filename(item)}"
+            job_id = create_ingest_job(conn, course_id, str(path), scan_mode="auto")
+            tasks.append({"job_id": job_id, "item": item, "path": str(path)})
+            queued.append(
+                {"job_id": job_id, "key": item["key"], "title": item["title"], "filename": path.name, "scan_mode": "auto"}
+            )
+        conn.commit()
+    if tasks:
+        _start_zotero_import(settings, username, course_id, api_key, library, tasks)
+    return {"queued": queued, "skipped": skipped}
+
+
+class WindowDocumentsRequest(BaseModel):
+    document_ids: List[int] = Field(default_factory=list, max_length=1000)
+
+
+def _window_texts(conn, item: dict) -> dict[str, object]:
+    held = window_document_ids(conn, int(item["id"]))
+    texts = [
+        {
+            "id": int(d["id"]),
+            "name": str(d.get("display_name") or d.get("filename") or ""),
+            "in_window": int(d["id"]) in held,
+        }
+        for d in list_documents_for_course(conn, int(item["source_course_id"]))
+        # A group's own draft is never something its window answers from.
+        if d.get("kind") != "draft" and int(d.get("chunk_count") or 0) > 0
+    ]
+    return {"instance_id": int(item["id"]), "texts": texts}
+
+
+@app.get("/instances/{instance_id}/documents")
+def read_window_texts(instance_id: int, username: str = Depends(require_auth)) -> dict[str, object]:
+    """The texts of the window's own course, and which of them it holds."""
+    settings = load_settings()
+    with get_connection(settings) as conn:
+        item = get_bot_instance_for_owner(conn, instance_id, username)
+        if not item:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Instance not found.")
+        return _window_texts(conn, item)
+
+
+@app.put("/instances/{instance_id}/documents")
+def set_window_texts(
+    instance_id: int, req: WindowDocumentsRequest, username: str = Depends(require_auth)
+) -> dict[str, object]:
+    """Gives a published window the course texts ticked, and takes away the
+    ones unticked. Its instructions, password, link and the students'
+    conversations stay as they are; the next question uses the new texts."""
+    settings = load_settings()
+    wanted = {int(i) for i in req.document_ids}
+    with get_connection(settings) as conn:
+        item = get_bot_instance_for_owner(conn, instance_id, username)
+        if not item:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Instance not found.")
+        held = set(window_document_ids(conn, instance_id))
+        added = add_documents_to_instance(conn, instance_id, int(item["source_course_id"]), sorted(wanted - held))
+        removed = remove_documents_from_instance(conn, instance_id, sorted(held - wanted))
+        conn.commit()
+        result = _window_texts(conn, item)
+    result.update(added_chunks=added, removed_chunks=removed)
+    return result
 
 
 @app.put("/instances/{instance_id}/status")
@@ -857,7 +1805,12 @@ def remove_instance(instance_id: int, username: str = Depends(require_auth)) -> 
 
 
 @app.post("/instances/{instance_id}/preview")
-def preview_instance_session(instance_id: int, username: str = Depends(require_auth)) -> dict[str, object]:
+def preview_instance_session(
+    instance_id: int,
+    request: Request,
+    response: Response,
+    username: str = Depends(require_auth),
+) -> dict[str, object]:
     settings = load_settings()
     with get_connection(settings) as conn:
         item = get_bot_instance_for_owner(conn, instance_id, username)
@@ -868,7 +1821,8 @@ def preview_instance_session(instance_id: int, username: str = Depends(require_a
             status_code=status.HTTP_409_CONFLICT,
             detail="Instance is inactive. Activate it before previewing the student view.",
         )
-    token = create_student_session(int(item["id"]), settings)
+    token = create_student_session(int(item["id"]), settings, preview=True)
+    _set_session_cookie(response, request, STUDENT_COOKIE, token)
     return {
         "token": token,
         "token_type": "bearer",
@@ -881,22 +1835,23 @@ def preview_instance_session(instance_id: int, username: str = Depends(require_a
 
 
 @app.post("/student/login")
-def student_login(req: StudentLoginRequest) -> dict[str, object]:
+def student_login(req: StudentLoginRequest, request: Request, response: Response) -> dict[str, object]:
     settings = load_settings()
     code = req.instance_code.strip().upper()
-    rate_key = f"student:{code}"
-    if is_login_rate_limited(rate_key):
+    rate_keys = login_keys("student", code, _client_ip(request))
+    if any_login_rate_limited(rate_keys):
         raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many login attempts. Try again later.")
     with get_connection(settings) as conn:
         item = get_bot_instance_by_code(conn, code)
     if not item or not item.get("is_active"):
-        record_login_failure(rate_key)
+        record_login_failures(rate_keys)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid instance code or password.")
     if not verify_password(req.password, str(item["password_hash"])):
-        record_login_failure(rate_key)
+        record_login_failures(rate_keys)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid instance code or password.")
-    clear_login_failures(rate_key)
+    clear_login_failures_for(rate_keys)
     token = create_student_session(int(item["id"]), settings)
+    _set_session_cookie(response, request, STUDENT_COOKIE, token)
     return {
         "token": token,
         "token_type": "bearer",
@@ -909,15 +1864,20 @@ def student_login(req: StudentLoginRequest) -> dict[str, object]:
 
 
 @app.get("/student/instance")
-def student_instance(instance_id: int = Depends(require_student_auth)) -> dict[str, object]:
+def student_instance(
+    instance_id: int = Depends(require_student_auth),
+    authorization: Optional[str] = Header(default=None),
+) -> dict[str, object]:
     settings = load_settings()
     with get_connection(settings) as conn:
         item = get_bot_instance_by_id(conn, instance_id)
+        slots = _window_slots(conn, instance_id) if item else []
+        roles = list_instance_roles(conn, instance_id) if item else []
     if not item or not item.get("is_active"):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Student session expired or invalid.")
     # Students should be able to see which model answered them -- and it is
     # this one, not whatever the teacher picked globally.
-    config = _student_llm_config(settings)
+    config = _student_llm_config(settings, str(item.get("owner_username") or ""))
     return {
         "instance": {
             "id": item["id"],
@@ -927,6 +1887,10 @@ def student_instance(instance_id: int = Depends(require_student_auth)) -> dict[s
             "source_course_id": item.get("source_course_id"),
             "model": config.model,
             "model_is_local": config.provider != "openrouter",
+            **hours.status(slots),
+            "preview": is_preview_token(_bearer_token(authorization)),
+            # Names and lines only; the prompts stay on the server.
+            "roles": roles,
         }
     }
 
@@ -968,10 +1932,20 @@ def student_highlight(
                 passage = get_chunk_content(conn, document_id, chunk_index)
         if passage is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Passage not found in this chat window.")
+        from_window = get_instance_chunk_content(conn, instance_id, document_id, chunk_index) is not None
         doc = get_document(conn, document_id)
     if not doc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Source file is no longer available.")
-    return _render_highlight_response(str(doc["path"]), page, passage)
+
+    def neighbour(index: int) -> Optional[str]:
+        # From the same copy as the passage itself, so a window never shows
+        # text it was not published with.
+        with get_connection(settings) as conn:
+            if from_window:
+                return get_instance_chunk_content(conn, instance_id, document_id, index)
+            return get_chunk_content(conn, document_id, index)
+
+    return _render_highlight_response(str(doc["path"]), page, passage, neighbour, chunk_index)
 
 
 @app.get("/usage/session")
@@ -1022,22 +1996,58 @@ def read_live_usage(username: str = Depends(require_auth)) -> dict[str, object]:
     return {"active": active is not None, **(active or {})}
 
 
+@app.get("/runtime/health")
+def read_runtime_health(username: str = Depends(require_auth)) -> dict[str, object]:
+    """Whether answers are being written on the graphics card.
+
+    The page asks while it waits for an answer, so a CPU fallback shows up as
+    a notice within seconds instead of as five minutes of silence.
+    """
+    return gpu_health.check(load_settings().ollama_base_url)
+
+
 @app.delete("/usage/session")
 def reset_session_usage(username: str = Depends(require_auth)) -> dict[str, object]:
     usage_meter.reset(username)
     return usage_meter.get(username).as_dict()
 
 
-def _student_llm_config(settings) -> LlmConfig:
-    """Students always get the model running on our own hardware.
+def _safe_slots(raw: object) -> list:
+    """Stored opening hours, or always-open if what is stored no longer parses.
 
-    Not the teacher's global choice: a class asks at the same time and needs a
-    predictable wait. Measured against the same question, the local model took
-    13s consistently while the hosted one ranged from 19s to over ten minutes.
-    Set STUDENT_CHAT_MODEL to use a different local model.
+    Failing open on a corrupt row is deliberate: a window silently closed by
+    bad data would look to a class like RUCAI being down.
     """
-    model = os.getenv("STUDENT_CHAT_MODEL", "").strip() or settings.chat_model
-    return LlmConfig(provider="ollama", model=model)
+    try:
+        return hours.parse_slots(raw)
+    except ValueError:
+        logger.warning("Ignoring unreadable opening hours: %r", raw)
+        return []
+
+
+def _window_slots(conn, instance_id: int) -> list:
+    return _safe_slots(get_instance_opening_hours(conn, instance_id))
+
+
+def _student_llm_config(settings, owner: Optional[str] = None) -> LlmConfig:
+    """Students always get a model running on our own hardware.
+
+    Which one follows the teacher's choice, so picking a local model in
+    settings is a real choice for the class too. What does not carry over is a
+    hosted provider: a class asks at the same time and needs a predictable
+    wait. Measured against the same question, the local model took 13s
+    consistently while the hosted one ranged from 19s to over ten minutes.
+    STUDENT_CHAT_MODEL overrides both and pins one model for students.
+    """
+    pinned = os.getenv("STUDENT_CHAT_MODEL", "").strip()
+    if pinned:
+        return LlmConfig(provider="ollama", model=pinned)
+    # The window's own teacher decides, not whoever is asking: a student has
+    # no model choice of their own.
+    active = resolve_llm_config(settings, username=owner or "")
+    if active.provider == "ollama" and active.model:
+        return LlmConfig(provider="ollama", model=active.model)
+    return LlmConfig(provider="ollama", model=settings.chat_model)
 
 
 def _student_library_id(settings, instance_id: int) -> Optional[int]:
@@ -1105,11 +2115,41 @@ def read_student_usage(instance_id: int = Depends(require_student_auth)) -> dict
     return usage_meter.get(key).as_dict()
 
 
+@app.get("/student/queue")
+def read_student_queue(instance_id: int = Depends(require_student_auth)) -> dict[str, object]:
+    """Where this student's question is in line for the model."""
+    return usage_meter.queue_position(usage_meter.current_user.get() or "")
+
+
+@app.get("/student/runtime/health")
+def read_student_runtime_health(instance_id: int = Depends(require_student_auth)) -> dict[str, object]:
+    """The same check for a student window; students wait on the same card."""
+    return gpu_health.check(load_settings().ollama_base_url)
+
+
 @app.get("/student/library")
 def student_library_available(instance_id: int = Depends(require_student_auth)) -> dict[str, object]:
-    """Whether the switch should be offered at all."""
+    """Whether the switch should be offered at all, and which texts the
+    collection holds -- a window that answers from the PPL library alone
+    shows these as its materials."""
     settings = load_settings()
-    return {"available": _student_library_id(settings, instance_id) is not None}
+    library_id = _student_library_id(settings, instance_id)
+    documents: list[dict[str, object]] = []
+    if library_id is not None:
+        try:
+            with get_connection(settings) as conn:
+                documents = [
+                    {"filename": d.get("display_name") or d.get("filename"), "chunk_count": d.get("chunk_count")}
+                    for d in list_documents_for_course(conn, library_id)
+                    if d.get("kind") != "draft"
+                ]
+        except Exception:
+            logger.warning("Could not list the library's texts", exc_info=True)
+    return {"available": library_id is not None, "documents": documents}
+
+
+# Passages from a text the student names -- the same number as the teacher's chat.
+_NAMED_PASSAGES = 10
 
 
 @app.get("/student/chat/history")
@@ -1138,8 +2178,17 @@ def clear_student_chat_history(instance_id: int = Depends(require_student_auth))
     return {"instance_id": instance_id, "deleted_count": deleted}
 
 
+def _bearer_token(authorization: Optional[str]) -> str:
+    header = authorization or ""
+    return header[7:].strip() if header[:7].lower() == "bearer " else ""
+
+
 @app.post("/student/chat")
-def student_chat(req: StudentChatRequest, instance_id: int = Depends(require_student_auth)) -> dict[str, object]:
+def student_chat(
+    req: StudentChatRequest,
+    instance_id: int = Depends(require_student_auth),
+    authorization: Optional[str] = Header(default=None),
+) -> dict[str, object]:
     settings = load_settings()
     language = _effective_language(req.ui_language, req.answer_language)
     # In auto mode, prefer the language detected from the student's message.
@@ -1151,9 +2200,44 @@ def student_chat(req: StudentChatRequest, instance_id: int = Depends(require_stu
         instance = get_bot_instance_by_id(conn, instance_id)
         if not instance or not instance.get("is_active"):
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Student session expired or invalid.")
+        # Checked here, on the server clock, because this is the only path to
+        # a new answer. 403 and not 401: the student is signed in and should
+        # stay signed in -- they can still read their earlier conversations.
+        slots = _window_slots(conn, instance_id)
+        if not hours.is_open(slots) and not is_preview_token(_bearer_token(authorization)):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=hours.closed_message(slots, language=language),
+            )
 
-        history = list_student_chat_messages_for_instance(conn, instance_id, limit=20)
-        system_prompt = str(instance["effective_system_prompt_snapshot"])
+        # The conversation's own last 20 messages. This used to be the first
+        # 20 messages of the whole window, across every conversation and
+        # student in it -- and, once a window passed twenty, never the
+        # conversation being had.
+        existing = (
+            get_student_conversation(conn, instance_id, req.conversation_id)
+            if req.conversation_id is not None
+            else None
+        )
+        # Trimmed to what fits by recent_turns when the messages are built.
+        history = existing or []
+        role = None
+        role_id = (
+            get_student_conversation_role(conn, instance_id, req.conversation_id)
+            if existing is not None
+            else req.role_id
+        )
+        if role_id is not None:
+            role = get_instance_role(conn, instance_id, int(role_id))
+        if role is None and existing is None:
+            # A new conversation in a window with bots, sent without a choice
+            # (an older page): the first bot, as the window's own prompt is.
+            offered = list_instance_roles(conn, instance_id)
+            if offered:
+                role = get_instance_role(conn, instance_id, int(offered[0]["id"]))
+        system_prompt = str(
+            role["effective_system_prompt_snapshot"] if role else instance["effective_system_prompt_snapshot"]
+        )
         intent_info = detect_query_intent(req.message)
         intent = str(intent_info["intent"])
         auto_source_count = is_auto_source_count(req.k)
@@ -1164,45 +2248,73 @@ def student_chat(req: StudentChatRequest, instance_id: int = Depends(require_stu
             sources = []
             reference_mentions = []
             answer = _student_scope_redirect_answer(language, policy=student_policy)
-            prompt = _build_student_prompt(req.message, sources, system_prompt, history, language=language)
+            messages = _build_student_messages(req.message, sources, system_prompt, history, language=language, study_mode=req.study_mode)
         else:
             mode = req.sources if req.sources != "course" or not req.use_library else "both"
             library_id = _student_library_id(settings, instance_id) if mode in ("both", "ppl") else None
             library_only = mode == "ppl" and library_id is not None
-            raw_contexts = search_instance_chunks(
-                req.message,
-                settings,
-                max(requested_sources * 4, 12),
-                instance_id,
-                include_reference_chunks=False,
-                library_id=library_id,
-                library_only=library_only,
+            # A text named in the question is answered from the window's own
+            # copy of that text, and a question about it as a whole from
+            # across it -- see _named_document_contexts in app/chat.py.
+            named_ids = (
+                named_documents(req.message, instance_documents(settings, instance_id))
+                if has_explicit_document_hint(req.message)
+                else []
             )
-            coverage_contexts = []
-            if auto_source_count and intent == "synthesis":
-                coverage_contexts = list_instance_representative_chunks(settings, instance_id, limit_sources=20)
-                coverage_contexts = filter_reference_noise(coverage_contexts)
-                if coverage_contexts:
-                    requested_sources = max(
-                        requested_sources,
-                        len(build_grouped_sources(coverage_contexts, max_snippets_per_source=1)),
+            named_contexts: list = []
+            if named_ids:
+                if is_overview_question(req.message):
+                    named_contexts = spread_instance_chunks(
+                        settings, instance_id, named_ids, total=_NAMED_PASSAGES
                     )
-                    raw_contexts = raw_contexts + coverage_contexts
-            explicit_doc_tokens = sorted(query_document_tokens(req.message))
-            explicit_doc_hint = has_explicit_document_hint(req.message)
-            if explicit_doc_hint and explicit_doc_tokens and not contexts_match_query_document_hint(req.message, raw_contexts):
-                targeted_raw = search_instance_chunks(
+                else:
+                    named_contexts = search_instance_chunks(
+                        req.message, settings, _NAMED_PASSAGES, instance_id, document_ids=named_ids
+                    )
+            if named_contexts:
+                contexts = named_contexts
+            else:
+                raw_contexts = search_instance_chunks(
                     req.message,
                     settings,
-                    max(requested_sources * 5, 14),
+                    max(requested_sources * 4, 12),
                     instance_id,
                     include_reference_chunks=False,
-                    filename_tokens=explicit_doc_tokens,
                     library_id=library_id,
                     library_only=library_only,
                 )
-                if targeted_raw:
-                    raw_contexts = targeted_raw
+                coverage_contexts = []
+                if auto_source_count and intent == "synthesis":
+                    coverage_contexts = list_instance_representative_chunks(settings, instance_id, limit_sources=20)
+                    coverage_contexts = filter_reference_noise(coverage_contexts)
+                    if coverage_contexts:
+                        requested_sources = max(
+                            requested_sources,
+                            len(build_grouped_sources(coverage_contexts, max_snippets_per_source=1)),
+                        )
+                        raw_contexts = raw_contexts + coverage_contexts
+                explicit_doc_tokens = sorted(query_document_tokens(req.message))
+                explicit_doc_hint = has_explicit_document_hint(req.message)
+                if explicit_doc_hint and explicit_doc_tokens and not contexts_match_query_document_hint(req.message, raw_contexts):
+                    targeted_raw = search_instance_chunks(
+                        req.message,
+                        settings,
+                        max(requested_sources * 5, 14),
+                        instance_id,
+                        include_reference_chunks=False,
+                        filename_tokens=explicit_doc_tokens,
+                        library_id=library_id,
+                        library_only=library_only,
+                    )
+                    if targeted_raw:
+                        raw_contexts = targeted_raw
+                contexts = select_source_first_contexts(
+                    raw_contexts,
+                    target_sources=requested_sources,
+                    max_chunks_per_source=3,
+                )
+                contexts = filter_reference_noise(contexts)
+                contexts = filter_contexts_for_explicit_doc_mention(req.message, contexts)
             raw_reference_contexts = search_instance_chunks(
                 req.message,
                 settings,
@@ -1212,15 +2324,10 @@ def student_chat(req: StudentChatRequest, instance_id: int = Depends(require_stu
                 library_id=library_id,
                 library_only=library_only,
             )
-            contexts = select_source_first_contexts(
-                raw_contexts,
-                target_sources=requested_sources,
-                max_chunks_per_source=3,
-            )
-            contexts = filter_reference_noise(contexts)
-            contexts = filter_contexts_for_explicit_doc_mention(req.message, contexts)
             reference_mentions = _student_reference_mentions(raw_reference_contexts, limit=8)
-            sources = build_grouped_sources(contexts, max_snippets_per_source=3)
+            sources = build_grouped_sources(
+                contexts, max_snippets_per_source=_NAMED_PASSAGES if named_contexts else 3
+            )
             if not contexts:
                 answer = (
                     "I cannot answer confidently from the published material. Please rephrase the question."
@@ -1228,18 +2335,22 @@ def student_chat(req: StudentChatRequest, instance_id: int = Depends(require_stu
                     else "Jeg kan ikke svare fagligt sikkert ud fra det publicerede materiale. "
                     "Prøv at omformulere spørgsmålet."
                 )
-                prompt = _build_student_prompt(req.message, sources, system_prompt, history, language=language)
+                messages = _build_student_messages(req.message, sources, system_prompt, history, language=language, study_mode=req.study_mode)
             else:
-                prompt = _build_student_prompt(req.message, sources, system_prompt, history, language=language)
+                messages = _build_student_messages(req.message, sources, system_prompt, history, language=language, study_mode=req.study_mode)
                 try:
-                    answer = generate_with_config(prompt, settings, _student_llm_config(settings))
+                    answer = chat_with_config(
+                        messages, settings, _student_llm_config(settings, str(instance.get("owner_username") or ""))
+                    )
                 except httpx.HTTPError as exc:
                     raise _llm_http_error(exc, language) from exc
         conversation_id = req.conversation_id
         if conversation_id is None or get_student_conversation(conn, instance_id, conversation_id) is None:
             # A missing or foreign conversation opens a new thread rather than
             # discarding the answer the student just waited for.
-            conversation_id = create_student_conversation(conn, instance_id, req.message)
+            conversation_id = create_student_conversation(
+                conn, instance_id, req.message, role_id=int(role["id"]) if role else None
+            )
         insert_student_chat_message(conn, instance_id, "user", req.message, conversation_id)
         insert_student_chat_message(conn, instance_id, "assistant", str(answer), conversation_id)
         conn.commit()
@@ -1269,7 +2380,9 @@ def student_chat(req: StudentChatRequest, instance_id: int = Depends(require_stu
         "source_count": len(sources),
         "chunk_count": len(contexts),
         "reference_mentions": reference_mentions,
-        "prompt": prompt,
+        "prompt": _render_messages(messages),
+        "conversation_id": conversation_id,
+        "role_id": int(role["id"]) if role else None,
     }
 
 
@@ -1309,7 +2422,6 @@ def update_active_course_info(
     """
     settings = load_settings()
     course = _active_course_for_request(username)
-    _reject_if_course_locked(course)
     with get_connection(settings) as conn:
         updated = update_course_info(
             conn, username, int(course["id"]), req.title, req.description
@@ -1331,10 +2443,13 @@ def update_course_meta_endpoint(
             status_code=400,
             detail="Angiv både årstal og semester, eller ingen af delene.",
         )
+    title = req.title.strip() if req.title is not None else None
+    if title == "":
+        raise HTTPException(status_code=400, detail="Titlen må ikke være tom.")
     settings = load_settings()
     with get_connection(settings) as conn:
         course = update_course_meta(
-            conn, username, course_id, req.term_year, req.term_season, req.workspace_type
+            conn, username, course_id, req.term_year, req.term_season, req.workspace_type, title=title
         )
         if course is None:
             raise HTTPException(status_code=404, detail="Kurset blev ikke fundet.")
@@ -1360,9 +2475,13 @@ def generate_exercise_draft(
     course = _active_course_for_request(username)
     exercise_type = req.exercise_type if req.exercise_type in EXERCISE_TYPES else "group_exercise"
     # Optional enrichment: a failure to read it must not block drafting.
+    exercise_session_text = ""
     try:
         with get_connection(settings) as conn:
             course_knowledge = get_course_prompt(conn, int(course["id"])) or ""
+            if req.block_id:
+                block = get_block(conn, int(req.block_id), int(course["id"]))
+                exercise_session_text = str((block or {}).get("description") or "")
     except Exception:
         course_knowledge = ""
     try:
@@ -1373,6 +2492,7 @@ def generate_exercise_draft(
             course_knowledge=course_knowledge,
             exercise_type=exercise_type,
             topic=req.topic,
+            session_text=exercise_session_text,
             filenames=[f for f in req.filenames if f.strip()][:20],
             work_format=req.work_format,
             duration_minutes=req.duration_minutes,
@@ -1380,6 +2500,17 @@ def generate_exercise_draft(
             extra_wishes=req.extra_wishes,
             language=req.ui_language,
         )
+    except NoExerciseMaterial as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=(
+                "There is no course text to build on. Upload texts under 'Gather the readings', "
+                "or choose other texts."
+                if req.ui_language == "en"
+                else "Der er ingen tekster at bygge på. Læg tekster op under »Saml læsestoffet«, "
+                "eller vælg andre tekster."
+            ),
+        ) from exc
     except LlmError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
     except httpx.HTTPError as exc:
@@ -1400,6 +2531,53 @@ def generate_exercise_draft(
         "provider": provider,
         "model": model,
     }
+
+
+@app.post("/exercises/revise")
+def revise_exercise_draft(
+    req: ExerciseReviseRequest, username: str = Depends(require_auth)
+) -> dict[str, object]:
+    """One round of "chat with the exercise": the whole exercise back, revised.
+    With `exercise_id` the saved exercise is updated to the new version."""
+    if any(len(r) > 2000 for r in req.earlier_requests):
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Request too long.")
+    settings = load_settings()
+    course = _active_course_for_request(username)
+    course_id = int(course["id"])
+    exercise_type = req.exercise_type if req.exercise_type in EXERCISE_TYPES else "group_exercise"
+    try:
+        with get_connection(settings) as conn:
+            course_knowledge = get_course_prompt(conn, course_id) or ""
+    except Exception:
+        course_knowledge = ""
+    try:
+        result = revise_exercise(
+            settings,
+            course_id=course_id,
+            course_title=str(course.get("title") or ""),
+            exercise_type=exercise_type,
+            draft=req.draft,
+            earlier_requests=req.earlier_requests,
+            message=req.message,
+            topic=req.topic,
+            filenames=[f for f in req.filenames if f.strip()][:20],
+            language=req.ui_language,
+            course_knowledge=course_knowledge,
+        )
+    except LlmError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+    except httpx.HTTPError as exc:
+        raise _llm_http_error(exc, req.ui_language) from exc
+    saved = False
+    if req.exercise_id is not None and result["content"].strip():
+        try:
+            with get_connection(settings) as conn:
+                saved = update_exercise_content(conn, course_id, int(req.exercise_id), result["content"])
+                conn.commit()
+        except Exception:
+            # The teacher still gets the new version on screen.
+            logger.warning("Could not save the revised exercise", exc_info=True)
+    return {"exercise_type": exercise_type, "content": result["content"], "saved": saved}
 
 
 @app.post("/exercises")
@@ -1427,6 +2605,72 @@ def read_exercises(username: str = Depends(require_auth)) -> dict[str, object]:
     with get_connection(settings) as conn:
         items = list_exercises_for_course(conn, int(course["id"]))
     return {"course_id": int(course["id"]), "exercises": items}
+
+
+def _read_deck(deck: UploadFile) -> bytes:
+    if not (deck.filename or "").lower().endswith(".pptx"):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Vælg en PowerPoint-fil (.pptx).")
+    data = deck.file.read(slides.MAX_DECK_BYTES + 1)
+    if len(data) > slides.MAX_DECK_BYTES:
+        raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Filen er for stor.")
+    return data
+
+
+@app.post("/slides/outline")
+def read_slide_outline(
+    deck: UploadFile = File(...), username: str = Depends(require_auth)
+) -> dict[str, object]:
+    """Slide numbers and titles, so the teacher can choose where the exercise goes."""
+    data = _read_deck(deck)
+    try:
+        return {"slides": slides.outline(data)}
+    except slides.SlideDeckError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+
+@app.post("/exercises/{exercise_id}/slides")
+def insert_exercise_into_deck(
+    exercise_id: int,
+    deck: UploadFile = File(...),
+    after_slide: Optional[int] = Form(default=None),
+    ui_language: Optional[str] = Form(default=None),
+    username: str = Depends(require_auth),
+) -> Response:
+    """The teacher's own deck back, with the exercise as one bullet slide.
+
+    Nothing is stored: the deck is read, changed in memory and returned.
+    """
+    data = _read_deck(deck)
+    settings = load_settings()
+    course = _active_course_for_request(username)
+    with get_connection(settings) as conn:
+        exercise = next(
+            (e for e in list_exercises_for_course(conn, int(course["id"])) if int(e["id"]) == exercise_id),
+            None,
+        )
+    if exercise is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Exercise not found.")
+    language = _effective_language(ui_language, None)
+    content = str(exercise.get("content") or "")
+    kind = str(exercise.get("exercise_type") or "group_exercise")
+    title = str(exercise.get("title") or "")
+    prompt = slides.plan_prompt(kind, title, content, language)
+    try:
+        answer = generate_answer(prompt, settings)
+    except httpx.HTTPError as exc:
+        raise _llm_http_error(exc, language) from exc
+    plan = slides.build_plan(kind, title, content, answer)
+    try:
+        result, _added = slides.build_slides(data, plan, after=after_slide)
+    except slides.SlideDeckError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    stem = Path(deck.filename or "slides.pptx").stem
+    filename = f"{stem}_rucai.pptx"
+    return Response(
+        content=result,
+        media_type="application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"},
+    )
 
 
 class ExerciseRenameRequest(BaseModel):
@@ -1492,16 +2736,344 @@ def remove_course(course_id: int, username: str = Depends(require_auth)) -> dict
     return {"ok": True, "course_id": course_id}
 
 
-@app.put("/course/lock")
-def lock_active_course(req: CourseLockRequest, username: str = Depends(require_auth)) -> dict[str, object]:
+class SupervisionFeedbackRequest(BaseModel):
+    document_id: int
+    block_id: Optional[int] = None
+    note: str = Field(default="", max_length=2000)
+    ui_language: Optional[str] = None
+
+
+# How much of the last feedback goes back in as "what you said last time". The
+# point is to see what has moved, not to repeat it.
+PREVIOUS_FEEDBACK_CHARS = 1800
+
+
+@app.post("/supervision/feedback")
+def supervision_feedback(
+    req: SupervisionFeedbackRequest, username: str = Depends(require_auth)
+) -> dict[str, object]:
+    """PPL-grounded feedback on a group's draft, for the supervisor.
+
+    Deliberately not available to students: the supervisor decides what to do
+    with it, and a draft-improvement service handed straight to a group is the
+    thing this tool is written to avoid being. Overall, process-oriented advice
+    comes first; the last feedback on the project goes in so the next one can
+    say what has moved.
+    """
+    settings = load_settings()
+    course = _active_course_for_request(username)
+    if _workspace_type(course) != "supervision":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Feedback på udkast findes kun i vejledningsforløb.",
+        )
+    course_id = int(course["id"])
+    language = _effective_language(req.ui_language, None)
+
+    meeting = ""
+    with get_connection(settings) as conn:
+        if not document_belongs_to_course(conn, req.document_id, course_id):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
+        document = get_document(conn, req.document_id)
+        draft = read_document_text(conn, req.document_id)
+        library_id = get_shared_library_id(conn)
+        if req.block_id is not None:
+            block = get_block(conn, req.block_id, course_id)
+            if not block:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Block not found.")
+            meeting = "\n".join(
+                x for x in (str(block.get("name") or ""), str(block.get("description") or "")) if x.strip()
+            )
+        earlier = list_supervision_notes(conn, course_id, "feedback")
+
+    if not draft:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Dokumentet er endnu ikke indekseret. Vent til indlæsningen er færdig.",
+        )
+    if library_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="PPL-biblioteket er ikke tilgængeligt på denne installation.",
+        )
+
+    # The opening carries the problem formulation, which is what the PPL
+    # literature has to be retrieved against; the supervisor's note steers it
+    # when they already know what they want looked at.
+    query = ((req.note.strip() + "\n") if req.note.strip() else "") + draft[:1500]
+    ppl = search_chunks(
+        query, settings, 12, library_id, diversify_by_document=True, max_per_document=2
+    )
+    contexts = [
+        {**ctx, "origin": "library"}
+        for ctx in select_source_first_contexts(ppl, target_sources=5, max_chunks_per_source=2)
+    ]
+    # The project's own literature, for the subject feedback. Drafts are
+    # stored with the role 'draft', which the search leaves out, so the
+    # group's text cannot come back to them as a source.
+    own = search_chunks(query, settings, 8, course_id, diversify_by_document=True, max_per_document=2)
+    contexts.extend(select_source_first_contexts(own, target_sources=3, max_chunks_per_source=2))
+    sources = build_grouped_sources(contexts, max_snippets_per_source=2)
+    if not sources:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Fandt ingen relevante PPL-passager til dette udkast.",
+        )
+
+    previous = ""
+    if earlier:
+        last = earlier[0]
+        previous = f"({str(last.get('created_at') or '')[:10]}, {last.get('input_text') or ''})\n" + str(
+            last.get("content") or ""
+        )[:PREVIOUS_FEEDBACK_CHARS]
+
+    document_name = str(document.get("display_name") or document.get("filename") or "")
+    prompt = compose_supervision_feedback_prompt(
+        document_title=document_name,
+        document_text=draft,
+        sources=sources,
+        language=language,
+        supervisor_note=req.note,
+        project_title=str(course.get("title") or ""),
+        project_description=str(course.get("description") or ""),
+        meeting=meeting,
+        previous_feedback=previous,
+    )
+    try:
+        answer = generate_with_config(prompt, settings, resolve_llm_config(settings))
+    except httpx.HTTPError as exc:
+        raise _llm_http_error(exc, language) from exc
+    with get_connection(settings) as conn:
+        saved = create_supervision_note(
+            conn, course_id, "feedback", answer,
+            sources=_public_sources(sources), input_text=document_name, note=req.note.strip(),
+            block_id=req.block_id, document_id=req.document_id,
+        )
+        conn.commit()
+    return {
+        "feedback": answer,
+        "sources": sources,
+        "note": saved,
+        "document": {
+            "id": req.document_id,
+            "name": document.get("display_name") or document.get("filename"),
+        },
+    }
+
+
+class DocumentKindRequest(BaseModel):
+    kind: Literal["material", "draft"]
+
+
+@app.put("/documents/{document_id}/kind")
+def change_document_kind(
+    document_id: int, req: DocumentKindRequest, username: str = Depends(require_auth)
+) -> dict[str, object]:
+    """Move a text between the literature and the group's drafts.
+
+    Supervision projects created before drafts had their own place hold the
+    group's drafts among the literature, where the chat could cite them back
+    to the group. This moves them without a new upload.
+    """
+    settings = load_settings()
+    course = _active_course_for_request(username)
+    _require_supervision(course)
+    with get_connection(settings) as conn:
+        if not document_belongs_to_course(conn, document_id, int(course["id"])):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
+        set_document_kind(conn, document_id, req.kind)
+        conn.commit()
+    return {"ok": True, "document_id": document_id, "kind": req.kind}
+
+
+def _require_supervision(course: dict[str, object]) -> None:
+    if _workspace_type(course) != "supervision":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Findes kun i vejledningsforløb.",
+        )
+
+
+class SupervisionKickoffRequest(BaseModel):
+    starting_point: str = Field(default="", max_length=6000)
+    document_id: Optional[int] = None
+    note: str = Field(default="", max_length=2000)
+    ui_language: Optional[str] = None
+
+
+# How much of the group's own text the starter package reads. A starting point
+# is a topic or a page of notes; a whole draft belongs in the feedback tool.
+KICKOFF_TEXT_CHARS = 6000
+
+
+@app.post("/supervision/kickoff")
+def supervision_kickoff(
+    req: SupervisionKickoffRequest, username: str = Depends(require_auth)
+) -> dict[str, object]:
+    """A starter package for the first supervision meeting.
+
+    Before that meeting a group rarely has more than a topic or a tentative
+    problem formulation. The supervisor gets a PPL reading of it, problem
+    angles worded as questions, a plan to the next meeting, first reading and
+    questions to ask -- grounded in the PPL library and the project's own
+    literature, and saved so the next meeting can build on it.
+    """
+    settings = load_settings()
+    course = _active_course_for_request(username)
+    _require_supervision(course)
+    course_id = int(course["id"])
+    language = _effective_language(req.ui_language, None)
+
+    starting = req.starting_point.strip()
+    with get_connection(settings) as conn:
+        if req.document_id is not None:
+            if not document_belongs_to_course(conn, req.document_id, course_id):
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
+            text = (read_document_text(conn, req.document_id) or "").strip()
+            if not text:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Teksten er endnu ikke indlæst. Vent til indlæsningen er færdig.",
+                )
+            starting = (starting + "\n\n" + text).strip() if starting else text
+        library_id = get_shared_library_id(conn)
+    description = str(course.get("description") or "").strip()
+    if not starting:
+        # The project information often already holds the tentative problem
+        # formulation; making the supervisor type it twice helps no one.
+        starting = description
+    if not starting:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=(
+                "Write the group's starting point – e.g. their topic or a tentative problem formulation."
+                if language == "en"
+                else "Skriv gruppens udgangspunkt – fx emnet eller en tentativ problemformulering."
+            ),
+        )
+    starting = starting[:KICKOFF_TEXT_CHARS]
+
+    query = ((req.note.strip() + "\n") if req.note.strip() else "") + starting[:1500]
+    contexts: list[dict[str, object]] = []
+    if library_id is not None:
+        ppl = search_chunks(query, settings, 10, library_id, diversify_by_document=True, max_per_document=2)
+        for ctx in select_source_first_contexts(ppl, target_sources=4, max_chunks_per_source=2):
+            contexts.append({**ctx, "origin": "library"})
+    own = search_chunks(query, settings, 8, course_id, diversify_by_document=True, max_per_document=2)
+    own = [c for c in own if c.get("document_id") != req.document_id]
+    contexts.extend(select_source_first_contexts(own, target_sources=3, max_chunks_per_source=2))
+    sources = build_grouped_sources(contexts, max_snippets_per_source=2)
+    if not sources:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Fandt ingen PPL-litteratur eller projektlitteratur at bygge udspillet på.",
+        )
+
+    prompt = compose_supervision_kickoff_prompt(
+        project_title=str(course.get("title") or ""),
+        project_description=description,
+        starting_point=starting,
+        sources=sources,
+        language=language,
+        supervisor_note=req.note,
+    )
+    try:
+        answer = generate_with_config(prompt, settings, resolve_llm_config(settings))
+    except httpx.HTTPError as exc:
+        raise _llm_http_error(exc, language) from exc
+    with get_connection(settings) as conn:
+        saved = create_supervision_note(
+            conn, course_id, "kickoff", answer,
+            sources=_public_sources(sources), input_text=starting, note=req.note.strip(),
+            document_id=req.document_id,
+        )
+        conn.commit()
+    return {"note": saved}
+
+
+def _public_sources(sources: list[dict[str, object]]) -> list[dict[str, object]]:
+    """What the page needs to show and open a source -- not the embedding
+    distances and file paths the retrieval carried along."""
+    out: list[dict[str, object]] = []
+    for source in sources:
+        snippets = [
+            {k: sn.get(k) for k in ("filename", "document_id", "origin", "page_start", "page_end", "chunk_index", "content")}
+            for sn in (source.get("snippets") or [])
+        ]
+        out.append({"ref": source.get("ref"), "filename": source.get("filename"), "snippets": snippets})
+    return out
+
+
+@app.get("/supervision/notes")
+def read_supervision_notes(
+    kind: Optional[Literal["kickoff", "feedback"]] = Query(None),
+    username: str = Depends(require_auth),
+) -> dict[str, object]:
+    settings = load_settings()
+    course = _active_course_for_request(username)
+    _require_supervision(course)
+    with get_connection(settings) as conn:
+        notes = list_supervision_notes(conn, int(course["id"]), kind)
+    return {"notes": notes}
+
+
+@app.delete("/supervision/notes/{note_id}")
+def remove_supervision_note(note_id: int, username: str = Depends(require_auth)) -> dict[str, object]:
     settings = load_settings()
     course = _active_course_for_request(username)
     with get_connection(settings) as conn:
-        updated = set_course_locked(conn, username, int(course["id"]), req.locked)
-        if not updated:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Course not found.")
+        if not delete_supervision_note(conn, int(course["id"]), note_id):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Note not found.")
         conn.commit()
-    return {"course": updated}
+    return {"ok": True}
+
+
+@app.get("/me/data")
+def read_my_data(username: str = Depends(require_auth)) -> dict[str, object]:
+    """What this account holds, so deletion is a choice and not a leap."""
+    settings = load_settings()
+    with get_connection(settings) as conn:
+        return {"username": username, "content": summarise_user_content(conn, username)}
+
+
+@app.delete("/me/data")
+def delete_my_data(
+    scope: Literal["conversations", "all"] = Query("conversations"),
+    username: str = Depends(require_auth),
+) -> dict[str, object]:
+    """Erase this account's own data.
+
+    Two scopes, because they answer different worries: "conversations" removes
+    what the teacher asked and was answered, leaving the course intact, while
+    "all" clears the account. Uploaded files are removed only after the
+    database transaction commits, so a failed delete can never leave rows
+    pointing at files that are already gone.
+    """
+    settings = load_settings()
+    with get_connection(settings) as conn:
+        if scope == "conversations":
+            removed = delete_user_conversations(conn, username)
+            conn.commit()
+            logger.info("Deleted own conversations for %s: %s", username, removed)
+            return {"ok": True, "scope": scope, "removed": removed}
+
+        result = delete_user_content(conn, username)
+        conn.commit()
+    course_ids = result.pop("course_ids", [])
+    removed_dirs = 0
+    for course_id in course_ids:
+        folder = Path(settings.upload_root) / f"course-{course_id}"
+        try:
+            if folder.is_dir():
+                shutil.rmtree(folder)
+                removed_dirs += 1
+        except OSError:
+            # The rows are already gone; a file left behind is a tidiness
+            # problem, not a data-protection one, and must not fail the call.
+            logger.warning("Could not remove %s", folder, exc_info=True)
+    result["upload_folders"] = removed_dirs
+    logger.info("Deleted all content for %s: %s", username, result)
+    return {"ok": True, "scope": scope, "removed": result}
 
 
 @app.get("/course/active")
@@ -1553,6 +3125,9 @@ def read_course_prompt(
         "effective_prompt_preview": teacher_preview,
         "teacher_prompt_preview": teacher_preview,
         "student_prompt_preview": student_preview,
+        # The part a teacher edits for a window; the preview above is it
+        # wrapped in RUCAI's base role and rules, which publishing adds itself.
+        "student_editable_instructions": student_editable,
     }
 
 
@@ -1565,7 +3140,6 @@ def update_course_prompt(
     settings = load_settings()
     language = _normalize_language(ui_language)
     course = _active_course_for_request(username)
-    _reject_if_course_locked(course)
     course_id = int(course["id"])
     with get_connection(settings) as conn:
         upsert_course_prompt(conn, course_id, req.editable_instructions)
@@ -1595,6 +3169,9 @@ def update_course_prompt(
         "effective_prompt_preview": teacher_preview,
         "teacher_prompt_preview": teacher_preview,
         "student_prompt_preview": student_preview,
+        # The part a teacher edits for a window; the preview above is it
+        # wrapped in RUCAI's base role and rules, which publishing adds itself.
+        "student_editable_instructions": student_editable,
     }
 
 
@@ -1642,6 +3219,9 @@ def preview_course_prompt(
         "effective_prompt_preview": teacher_preview,
         "teacher_prompt_preview": teacher_preview,
         "student_prompt_preview": student_preview,
+        # The part a teacher edits for a window; the preview above is it
+        # wrapped in RUCAI's base role and rules, which publishing adds itself.
+        "student_editable_instructions": student_editable,
     }
 
 
@@ -1656,7 +3236,7 @@ def _active_course_or_404(username: str) -> dict[str, object]:
     if not course:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="No active course. Create one with POST /course before uploading or querying.",
+            detail="No active course. Create or choose a course first.",
         )
     return course
 
@@ -1672,27 +3252,35 @@ def _active_course_for_request(username: str) -> dict[str, object]:
 def _llm_http_error(exc: Exception, language: str) -> HTTPException:
     if isinstance(exc, httpx.TimeoutException):
         detail = (
-            "AI-modellen svarede ikke i tide. Prøv igen – første forsøg efter en pause kan tage længere tid, mens modellen indlæses."
+            "KI-modellen svarede ikke i tide. Prøv igen – første forsøg efter en pause kan tage længere tid, mens modellen indlæses."
             if language == "da"
             else "The AI model timed out. Try again — the first attempt after a pause can take longer while the model loads."
         )
         return HTTPException(status_code=status.HTTP_504_GATEWAY_TIMEOUT, detail=detail)
     detail = (
-        "Kunne ikke nå AI-modellen (Ollama). Tjek at modellen kører, og prøv igen."
+        "Kunne ikke nå KI-modellen (Ollama). Tjek at modellen kører, og prøv igen."
         if language == "da"
         else "Could not reach the AI model (Ollama). Check that it is running and try again."
     )
     return HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=detail)
 
 
-def _render_highlight_response(pdf_path: str, page: int, passage: Optional[str]) -> Response:
+def _render_highlight_response(
+    pdf_path: str,
+    page: int,
+    passage: Optional[str],
+    neighbour: Optional[Callable[[int], Optional[str]]] = None,
+    chunk_index: int = 0,
+) -> Response:
+    """The page with the passage marked -- or, for a Word document, which has
+    no pages to show, the passage in its place between the text before and
+    after it. "Vis i teksten" is then the one way to see a source."""
     if not passage:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Passage not found.")
     if not str(pdf_path).lower().endswith(".pdf"):
-        raise HTTPException(
-            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-            detail="Visning i teksten er kun tilgængelig for PDF-filer.",
-        )
+        before = neighbour(chunk_index - 1) if neighbour and chunk_index > 0 else None
+        after = neighbour(chunk_index + 1) if neighbour else None
+        return JSONResponse({"kind": "text", "before": before or "", "passage": passage, "after": after or ""})
     try:
         image = render_highlighted_page(pdf_path, page, passage)
     except HighlightError as exc:
@@ -1700,17 +3288,51 @@ def _render_highlight_response(pdf_path: str, page: int, passage: Optional[str])
     return Response(content=image, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
 
 
+def _cookie_secure(request: Request) -> bool:
+    """Whether the session cookie may only travel over HTTPS.
+
+    Follows the scheme the request arrived on, so a developer on
+    http://localhost can still sign in, while COOKIE_SECURE forces the issue
+    either way.
+    """
+    forced = os.getenv("COOKIE_SECURE", "").strip().lower()
+    if forced in {"1", "true", "on"}:
+        return True
+    if forced in {"0", "false", "off"}:
+        return False
+    return request.url.scheme == "https"
+
+
+def _set_session_cookie(response: Response, request: Request, name: str, token: str) -> None:
+    settings = load_settings()
+    response.set_cookie(
+        key=name,
+        value=token,
+        httponly=True,          # JavaScript cannot read it, so XSS cannot steal it
+        samesite="lax",         # not sent on cross-site POSTs, which blocks CSRF
+        secure=_cookie_secure(request),
+        path="/",
+        max_age=settings.auth_ttl_seconds,
+    )
+
+
+def _clear_session_cookie(response: Response, request: Request, name: str) -> None:
+    response.delete_cookie(key=name, path="/", samesite="lax", secure=_cookie_secure(request))
+
+
+def _client_ip(request: Request) -> str:
+    """The caller's address, for rate limiting.
+
+    uvicorn already resolves this through nginx's forwarded header, so it is
+    the real client both behind the proxy and on a direct connection.
+    """
+    client = getattr(request, "client", None)
+    return getattr(client, "host", "") or ""
+
+
 def _workspace_type(course: dict[str, object]) -> str:
     value = str(course.get("workspace_type") or "teaching")
     return "supervision" if value == "supervision" else "teaching"
-
-
-def _reject_if_course_locked(course: dict[str, object]) -> None:
-    if bool(course.get("is_locked")):
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Course is locked. Unlock it on the course page before editing materials or prompts.",
-        )
 
 
 def _save_upload(course_id: int, upload: UploadFile, settings_path: Path) -> Path:
@@ -1730,16 +3352,34 @@ def _save_upload(course_id: int, upload: UploadFile, settings_path: Path) -> Pat
     return target_path
 
 
+def _check_library_room(settings, username: str, uploads: List[UploadFile]) -> None:
+    """Refuses uploads that would take the library past its limit. A file
+    already in the library is not a new text, and takes no place."""
+    shas = set()
+    for upload in uploads:
+        digest = hashlib.sha256()
+        for block in iter(lambda: upload.file.read(1024 * 1024), b""):
+            digest.update(block)
+        upload.file.seek(0)
+        shas.add(digest.hexdigest())
+    with get_connection(settings) as conn:
+        room = _library_room(conn, username, settings)
+    if len(shas - room["keys"]) > room["room"]:
+        raise _library_full_error(room)
+
+
 def _start_ingest_thread(
     settings,
     job_id: int,
     course_id: int,
     path: Path,
     scan_mode: str,
+    kind: Optional[str] = None,
+    block_id: Optional[int] = None,
 ) -> None:
     thread = Thread(
         target=process_ingest_job,
-        args=(settings, job_id, course_id, path, scan_mode),
+        args=(settings, job_id, course_id, path, scan_mode, kind, block_id),
         daemon=True,
     )
     thread.start()
@@ -1747,11 +3387,11 @@ def _start_ingest_thread(
 
 def _validate_upload_extension(filename: str) -> None:
     lower_name = filename.lower()
-    if lower_name.endswith(".pdf") or lower_name.endswith(".docx"):
+    if lower_name.endswith((".pdf", ".docx", ".pptx")):
         return
     raise HTTPException(
         status_code=status.HTTP_400_BAD_REQUEST,
-        detail="Only PDF and DOCX files are supported.",
+        detail="Only PDF, DOCX and PPTX files are supported.",
     )
 
 
@@ -1789,25 +3429,22 @@ def _generate_instance_code(length: int = 8) -> str:
     return "".join(choice(INSTANCE_CODE_ALPHABET) for _ in range(length))
 
 
-def _format_student_history(history: List[dict[str, object]]) -> str:
-    if not history:
-        return "(ingen)"
-    lines: List[str] = []
-    for item in history:
-        role = str(item.get("role") or "unknown").upper()
-        content = str(item.get("content") or "").strip()
-        if content:
-            lines.append(f"{role}: {content}")
-    return "\n".join(lines) if lines else "(ingen)"
-
-
-def _build_student_prompt(
+def _build_student_messages(
     query: str,
     sources: List[dict[str, object]],
     system_prompt: str,
     history: List[dict[str, object]],
     language: Literal["da", "en"] = "da",
-) -> str:
+    study_mode: str = "",
+) -> List[dict[str, str]]:
+    """The student's conversation as chat models take one: the window's
+    instructions as the system message, the conversation's own earlier turns
+    as user and assistant messages, and the new question last -- with this
+    turn's sources attached to it, as retrieval chat does.
+
+    It used to be one flat text with the turns written in as "USER:" and
+    "ASSISTANT:" lines. A model cannot tell such lines from the student's own
+    words, and a student could write lines that looked like either."""
     blocks: List[str] = []
     allowed_sources: List[str] = []
     for source in sources:
@@ -1816,7 +3453,6 @@ def _build_student_prompt(
         for snippet in source.get("snippets") or []:
             blocks.append(f"[{ref}] {snippet.get('filename')} p{snippet.get('page_start')}\n{snippet.get('content')}")
     context_text = "\n\n".join(blocks)
-    history_text = _format_student_history(history)
     final_instruction = (
         "\n\nWrite the answer in English with clear source citations [1], [2]. "
         "If multiple excerpts come from the same document, use the same [n]. "
@@ -1828,17 +3464,42 @@ def _build_student_prompt(
         "Brug KUN de tilladte uploadede kilder under TILLADTE KILDER. "
         "Indfør ikke ekstern litteratur, forfatter-år referencer, DOI-citater eller en separat bibliografi."
     )
-    return (
-        system_prompt
-        + "\n\nSAMTALEHISTORIK:\n"
-        + history_text
-        + "\n\nTILLADTE KILDER:\n"
+    # The student's steer goes after the standing instruction, so a mode that
+    # contradicts the default shape of an answer -- "ask me instead of
+    # answering" -- is the last thing the model reads.
+    guidance = study_guidance(study_mode, language) if study_mode else ""
+    turn = (
+        "TILLADTE KILDER:\n"
         + ("\n".join(allowed_sources) if allowed_sources else "(ingen)")
         + "\n\nKILDER:\n"
         + context_text
         + "\n\nBRUGERSPØRGSMÅL:\n"
         + query
         + final_instruction
+        + (f"\n\n{guidance}" if guidance else "")
+    )
+    return (
+        [{"role": "system", "content": system_prompt}]
+        + recent_turns(history, max_messages=STUDENT_HISTORY_MESSAGES)
+        + [{"role": "user", "content": turn}]
+    )
+
+
+def _render_messages(messages: List[dict[str, str]]) -> str:
+    """The messages as one text: for the response's debug field and tests."""
+    return "\n\n".join(f"[{m['role'].upper()}]\n{m['content']}" for m in messages)
+
+
+def _build_student_prompt(
+    query: str,
+    sources: List[dict[str, object]],
+    system_prompt: str,
+    history: List[dict[str, object]],
+    language: Literal["da", "en"] = "da",
+    study_mode: str = "",
+) -> str:
+    return _render_messages(
+        _build_student_messages(query, sources, system_prompt, history, language=language, study_mode=study_mode)
     )
 
 
@@ -1855,6 +3516,8 @@ def _student_reference_mentions(contexts: List[dict[str, object]], limit: int = 
                     "filename": source.get("filename"),
                     "page_start": snippet.get("page_start"),
                     "content": snippet.get("content"),
+                    "document_id": snippet.get("document_id"),
+                    "chunk_index": snippet.get("chunk_index"),
                 }
             )
     return out
@@ -1955,6 +3618,8 @@ def upload_document(
     files: Optional[List[UploadFile]] = File(default=None),
     scan_mode: str = Form(default="digital"),
     scan_modes_json: Optional[str] = Form(default=None),
+    kind: str = Form(default="material"),
+    block_id: Optional[int] = Form(default=None),
     username: str = Depends(require_auth),
 ) -> dict[str, object]:
     upload_items: List[UploadFile] = []
@@ -1991,8 +3656,20 @@ def upload_document(
 
     settings = load_settings()
     course = _active_course_for_request(username)
-    _reject_if_course_locked(course)
     course_id = int(course["id"])
+    if kind not in ("material", "draft"):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="kind must be 'material' or 'draft'.")
+    if kind == "draft":
+        _require_supervision(course)
+    if kind == "material":
+        _check_library_room(settings, username, upload_items)
+    if block_id is not None:
+        # Dropped on a kursusgang: the text is put in it once it is read.
+        if kind != "material":
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Only literature goes in a kursusgang.")
+        with get_connection(settings) as conn:
+            if not get_block(conn, block_id, course_id):
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Block not found.")
 
     queued: List[dict[str, object]] = []
     for upload in upload_items:
@@ -2003,7 +3680,9 @@ def upload_document(
         detection_confidence: Optional[str] = None
         if selected_scan_mode == "auto":
             detected_mode, detection_confidence = detect_scan_mode(saved_path)
-            if detection_confidence != "high":
+            # A draft is the group's own recent writing, almost always a
+            # digital file; asking the supervisor to classify it is a detour.
+            if detection_confidence != "high" and kind != "draft":
                 # Uncertain: keep the file on disk but let the teacher decide
                 # before ingestion starts.
                 queued.append(
@@ -2015,6 +3694,7 @@ def upload_document(
                         "scan_mode": detected_mode,
                         "detected_scan_mode": detected_mode,
                         "detection_confidence": detection_confidence,
+                        "block_id": block_id,
                         "status": "needs_confirmation",
                     }
                 )
@@ -2027,9 +3707,10 @@ def upload_document(
                 course_id,
                 str(saved_path),
                 scan_mode=selected_scan_mode,
+                kind=kind,
             )
             conn.commit()
-        _start_ingest_thread(settings, job_id, course_id, saved_path, selected_scan_mode)
+        _start_ingest_thread(settings, job_id, course_id, saved_path, selected_scan_mode, kind, block_id)
         queued.append(
             {
                 "course_id": course_id,
@@ -2052,7 +3733,6 @@ def upload_document(
 def confirm_upload(req: UploadConfirmRequest, username: str = Depends(require_auth)) -> dict[str, object]:
     settings = load_settings()
     course = _active_course_for_request(username)
-    _reject_if_course_locked(course)
     course_id = int(course["id"])
     if req.scan_mode == "auto":
         raise HTTPException(
@@ -2068,9 +3748,11 @@ def confirm_upload(req: UploadConfirmRequest, username: str = Depends(require_au
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Uploaded file not found for this course.")
 
     with get_connection(settings) as conn:
+        if req.block_id is not None and not get_block(conn, req.block_id, course_id):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Block not found.")
         job_id = create_ingest_job(conn, course_id, str(candidate), scan_mode=scan_mode)
         conn.commit()
-    _start_ingest_thread(settings, job_id, course_id, candidate, scan_mode)
+    _start_ingest_thread(settings, job_id, course_id, candidate, scan_mode, block_id=req.block_id)
     return {
         "course_id": course_id,
         "filename": candidate.name,
@@ -2089,7 +3771,6 @@ def rename_document(
 ) -> dict[str, object]:
     settings = load_settings()
     course = _active_course_for_request(username)
-    _reject_if_course_locked(course)
     course_id = int(course["id"])
     with get_connection(settings) as conn:
         updated = update_document_display_name(conn, course_id, document_id, req.display_name.strip())
@@ -2169,9 +3850,12 @@ def read_blocks(username: str = Depends(require_auth)) -> dict[str, object]:
 def add_block(req: BlockRequest, username: str = Depends(require_auth)) -> dict[str, object]:
     settings = load_settings()
     course = _active_course_for_request(username)
-    _reject_if_course_locked(course)
     with get_connection(settings) as conn:
-        block = create_block(conn, int(course["id"]), req.name.strip(), (req.goal or "").strip() or None)
+        block = create_block(
+            conn, int(course["id"]), req.name.strip(),
+            (req.goal or "").strip() or None,
+            (req.description or "").strip() or None,
+        )
         conn.commit()
     return {"block": block}
 
@@ -2180,9 +3864,15 @@ def add_block(req: BlockRequest, username: str = Depends(require_auth)) -> dict[
 def edit_block(block_id: int, req: BlockRequest, username: str = Depends(require_auth)) -> dict[str, object]:
     settings = load_settings()
     course = _active_course_for_request(username)
-    _reject_if_course_locked(course)
     with get_connection(settings) as conn:
-        block = update_block(conn, block_id, int(course["id"]), req.name.strip(), (req.goal or "").strip() or None)
+        block = update_block(
+            conn, block_id, int(course["id"]), req.name.strip(),
+            (req.goal or "").strip() or None,
+            # None leaves the description as it is (a rename sends only the
+            # name); an empty string clears it. Folding "" into None meant a
+            # teacher who deleted the text saw it come back on reload.
+            req.description.strip() if req.description is not None else None,
+        )
         if not block:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Block not found.")
         conn.commit()
@@ -2193,7 +3883,6 @@ def edit_block(block_id: int, req: BlockRequest, username: str = Depends(require
 def remove_block(block_id: int, username: str = Depends(require_auth)) -> dict[str, object]:
     settings = load_settings()
     course = _active_course_for_request(username)
-    _reject_if_course_locked(course)
     with get_connection(settings) as conn:
         if not delete_block(conn, block_id, int(course["id"])):
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Block not found.")
@@ -2209,13 +3898,95 @@ def set_documents_for_block(
 ) -> dict[str, object]:
     settings = load_settings()
     course = _active_course_for_request(username)
-    _reject_if_course_locked(course)
     with get_connection(settings) as conn:
         attached = set_block_documents(conn, block_id, int(course["id"]), req.document_ids)
         if attached is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Block not found.")
         conn.commit()
     return {"block_id": block_id, "document_ids": attached}
+
+
+# ---- Indsæt fra Moodle ---------------------------------------------------------
+# The teacher pastes the Moodle course page; RUCAI shows what it read, and on
+# the teacher's word makes the kursusgange and their lists of texts. Parsing
+# and applying are two calls so nothing is created from a paste nobody saw.
+
+class CoursePlanParseRequest(BaseModel):
+    html: str = Field(default="", max_length=moodle_import.MAX_PASTE_CHARS)
+    text: str = Field(default="", max_length=moodle_import.MAX_PASTE_CHARS)
+
+
+# Loose on purpose: the preview came from our own parser, and anything long
+# is cut to the limits by moodle_import.fit_session rather than refused. The
+# hard ceilings only stop a request no paste could produce.
+class CoursePlanItem(BaseModel):
+    label: str = Field(default="", max_length=5000)
+    role: str = Field(default="andet", max_length=40)
+    kind: str = Field(default="no_link", max_length=40)
+    url: Optional[str] = Field(default=None, max_length=20000)
+    ext: Optional[str] = Field(default=None, max_length=40)
+    covers: List[str] = Field(default_factory=list, max_length=500)
+
+
+class CoursePlanSession(BaseModel):
+    name: str = Field(default="", max_length=5000)
+    teachers: List[str] = Field(default_factory=list, max_length=100)
+    description: str = Field(default="", max_length=500_000)
+    items: List[CoursePlanItem] = Field(default_factory=list, max_length=2000)
+
+
+class CoursePlanApplyRequest(BaseModel):
+    sessions: List[CoursePlanSession] = Field(min_length=1, max_length=500)
+
+
+def _require_teaching(course: dict[str, object]) -> None:
+    if _workspace_type(course) == "supervision":
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Findes kun i undervisningsforløb.")
+
+
+@app.post("/course-plan/parse")
+def parse_course_plan(req: CoursePlanParseRequest, username: str = Depends(require_auth)) -> dict[str, object]:
+    _require_teaching(_active_course_for_request(username))
+    sessions = moodle_import.parse_course_plan(html=req.html, text=req.text)
+    return {"sessions": sessions}
+
+
+@app.post("/course-plan/apply")
+def apply_course_plan(req: CoursePlanApplyRequest, username: str = Depends(require_auth)) -> dict[str, object]:
+    """Make or update a kursusgang per session. A kursusgang already named
+    like a session is updated, so pasting the plan again does not double it."""
+    settings = load_settings()
+    course = _active_course_for_request(username)
+    _require_teaching(course)
+    course_id = int(course["id"])
+    created = updated = 0
+    with get_connection(settings) as conn:
+        existing = {str(b["name"]).casefold(): b for b in list_blocks_for_course(conn, course_id)}
+        for raw in req.sessions[: moodle_import.MAX_SESSIONS]:
+            session = moodle_import.fit_session(raw.model_dump())
+            name = session["name"]
+            description = session["description"].strip()
+            block = existing.get(name.casefold())
+            if block:
+                block = update_block(conn, int(block["id"]), course_id, name, None, description)
+                updated += 1
+            else:
+                block = create_block(conn, course_id, name, None, description or None)
+                existing[name.casefold()] = block
+                created += 1
+            save_block_plan(conn, int(block["id"]), session["teachers"], session["items"])
+        found = moodle_import.match_plan(conn, course_id)
+        conn.commit()
+    return {"created": created, "updated": updated, "found": found}
+
+
+@app.get("/course-plan")
+def read_course_plan(username: str = Depends(require_auth)) -> dict[str, object]:
+    settings = load_settings()
+    course = _active_course_for_request(username)
+    with get_connection(settings) as conn:
+        plans = list_course_plan(conn, int(course["id"]))
+    return {"plans": {str(block_id): plan for block_id, plan in plans.items()}}
 
 
 @app.put("/documents/{document_id}/all-blocks")
@@ -2226,7 +3997,6 @@ def toggle_document_all_blocks(
 ) -> dict[str, object]:
     settings = load_settings()
     course = _active_course_for_request(username)
-    _reject_if_course_locked(course)
     with get_connection(settings) as conn:
         ok = set_document_applies_to_all(conn, document_id, int(course["id"]), req.applies_to_all_blocks)
         if not ok:
@@ -2253,7 +4023,12 @@ def document_highlight(
         passage = get_chunk_content(conn, document_id, chunk_index)
     if not doc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
-    return _render_highlight_response(str(doc["path"]), page, passage)
+
+    def neighbour(index: int) -> Optional[str]:
+        with get_connection(settings) as conn:
+            return get_chunk_content(conn, document_id, index)
+
+    return _render_highlight_response(str(doc["path"]), page, passage, neighbour, chunk_index)
 
 
 @app.get("/documents")
@@ -2270,7 +4045,6 @@ def list_documents(username: str = Depends(require_auth)) -> dict[str, object]:
 def remove_document(document_id: int, username: str = Depends(require_auth)) -> dict[str, object]:
     settings = load_settings()
     course = _active_course_for_request(username)
-    _reject_if_course_locked(course)
     course_id = int(course["id"])
     with get_connection(settings) as conn:
         if not document_belongs_to_course(conn, document_id, course_id):
@@ -2289,7 +4063,6 @@ def reingest_document(
     settings = load_settings()
     scan_mode = _validate_scan_mode(req.scan_mode)
     course = _active_course_for_request(username)
-    _reject_if_course_locked(course)
     course_id = int(course["id"])
     with get_connection(settings) as conn:
         if not document_belongs_to_course(conn, document_id, course_id):
@@ -2425,6 +4198,8 @@ def course_sparring(req: SparringRequest, username: str = Depends(require_auth))
             course_knowledge = get_course_prompt(conn, int(course["id"])) or ""
     except Exception:
         course_knowledge = ""
+    if not req.use_instructions:
+        course_knowledge = ""
     prompt = compose_sparring_prompt(
         course_title=str(course.get("title") or ""),
         course_description=str(course.get("description") or ""),
@@ -2432,6 +4207,7 @@ def course_sparring(req: SparringRequest, username: str = Depends(require_auth))
         history=[t.model_dump() for t in req.history],
         message=req.message,
         language=req.ui_language,
+        workspace_type=_workspace_type(course),
     )
     try:
         # Length is controlled by the prompt, not by a token cap: reasoning
@@ -2530,8 +4306,43 @@ def chat(req: ChatRequest, username: str = Depends(require_auth)) -> dict[str, o
     course = _active_course_for_request(username)
     course_id = int(course["id"])
     conversation_id = req.conversation_id
+    scope_ids: Optional[list[int]] = None
+    search_in: Union[int, list[int]] = course_id
     with get_connection(settings) as conn:
         editable = get_course_prompt(conn, course_id) or DEFAULT_EDITABLE_INSTRUCTIONS
+        library_id = get_shared_library_id(conn) if req.sources != "course" else None
+        if req.sources != "course" and library_id is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=(
+                    "The PPL literature is not available on this server."
+                    if language == "en"
+                    else "PPL-litteraturen findes ikke på denne server."
+                ),
+            )
+        if req.block_id is not None:
+            scope_ids = block_scope_document_ids(conn, course_id, int(req.block_id))
+            if scope_ids is None:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Block not found.")
+            if not scope_ids:
+                # A block with no texts would silently fall back to the whole
+                # syllabus; say so instead.
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=(
+                        "This session has no texts yet. Add texts to it under 'Plan the sessions'."
+                        if language == "en"
+                        else "Kursusgangen har ingen tekster endnu. Tilføj tekster til den under »Tilrettelæg forløbet«."
+                    ),
+                )
+        if req.sources == "ppl":
+            # The literature alone: the chosen session's texts do not apply.
+            search_in, scope_ids = int(library_id), None
+        elif req.sources == "both":
+            search_in = [course_id, int(library_id)]
+            if scope_ids:
+                # One session's texts, and the whole of the literature.
+                scope_ids = scope_ids + [int(d["id"]) for d in list_documents_for_course(conn, int(library_id))]
         try:
             if conversation_id is not None:
                 history = get_chat_conversation(conn, course_id, conversation_id) or []
@@ -2545,14 +4356,23 @@ def chat(req: ChatRequest, username: str = Depends(require_auth)) -> dict[str, o
                 req.message,
                 settings,
                 req.k,
-                course_id,
+                search_in,
                 editable_instructions=editable,
                 course_title=str(course.get("title") or ""),
                 course_description=str(course.get("description") or ""),
                 history=history,
                 language=language,
+                document_ids=scope_ids,
+                # Only sent when off, so a chat_response without the
+                # parameter (the fallback below) still works when it is on.
+                **({} if req.use_instructions else {"use_instructions": False}),
             )
         except TypeError:
+            # The fallback knows nothing of blocks; answering from the whole
+            # syllabus when one block was chosen would be a silent wrong answer.
+            # Nor of answering without instructions, or from the literature.
+            if scope_ids or not req.use_instructions or req.sources != "course":
+                raise
             response = chat_response(
                 req.message,
                 settings,
@@ -2564,6 +4384,8 @@ def chat(req: ChatRequest, username: str = Depends(require_auth)) -> dict[str, o
     except httpx.HTTPError as exc:
         raise _llm_http_error(exc, language) from exc
     response["course_id"] = course_id
+    response["block_id"] = req.block_id
+    response["sources_mode"] = req.sources
     with get_connection(settings) as conn:
         try:
             if conversation_id is None or get_chat_conversation(conn, course_id, conversation_id) is None:

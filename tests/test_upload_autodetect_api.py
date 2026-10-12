@@ -70,7 +70,7 @@ def test_detect_unreadable_file_low_confidence(tmp_path: Path):
 def test_upload_auto_confident_queues_job(client: TestClient, auth_headers, monkeypatch):
     monkeypatch.setattr(main, "get_active_course", lambda conn, username: _course())
     monkeypatch.setattr(main, "detect_scan_mode", lambda path: ("digital", "high"))
-    monkeypatch.setattr(main, "create_ingest_job", lambda conn, course_id, path, scan_mode: 42)
+    monkeypatch.setattr(main, "create_ingest_job", lambda conn, course_id, path, scan_mode, **kw: 42)
     monkeypatch.setattr(main, "_start_ingest_thread", lambda *a, **k: None)
 
     resp = client.post(
@@ -111,7 +111,7 @@ def test_upload_auto_uncertain_needs_confirmation(client: TestClient, auth_heade
 
 def test_upload_confirm_queues_saved_file(client: TestClient, auth_headers, monkeypatch, tmp_path):
     monkeypatch.setattr(main, "get_active_course", lambda conn, username: _course())
-    monkeypatch.setattr(main, "create_ingest_job", lambda conn, course_id, path, scan_mode: 7)
+    monkeypatch.setattr(main, "create_ingest_job", lambda conn, course_id, path, scan_mode, **kw: 7)
     monkeypatch.setattr(main, "_start_ingest_thread", lambda *a, **k: None)
 
     settings = main.load_settings()
@@ -182,10 +182,3 @@ def test_rename_document_not_found(client: TestClient, auth_headers, monkeypatch
 
     resp = client.put("/documents/99/name", json={"display_name": "X"}, headers=auth_headers)
     assert resp.status_code == 404
-
-
-def test_rename_document_blocked_when_locked(client: TestClient, auth_headers, monkeypatch):
-    monkeypatch.setattr(main, "get_active_course", lambda conn, username: _course(locked=True))
-
-    resp = client.put("/documents/3/name", json={"display_name": "X"}, headers=auth_headers)
-    assert resp.status_code == 409

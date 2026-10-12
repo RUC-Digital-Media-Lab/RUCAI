@@ -81,7 +81,9 @@ def test_sparring_survives_missing_course_knowledge(client: TestClient, auth_hea
 
 def test_sparring_rejects_oversized_history(client: TestClient, auth_headers, monkeypatch):
     _fake_course(monkeypatch)
-    history = [{"role": "user", "content": "x"}] * 17
+    from app.prompts import SPARRING_HISTORY_MESSAGES
+
+    history = [{"role": "user", "content": "x"}] * (SPARRING_HISTORY_MESSAGES + 1)
     resp = client.post(
         "/course/sparring", json={"message": "Hej", "history": history}, headers=auth_headers
     )

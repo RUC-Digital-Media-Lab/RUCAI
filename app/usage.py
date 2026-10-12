@@ -168,6 +168,9 @@ class Progress:
     started_at: float = 0.0
     output_tokens: int = 0
     streaming: bool = False
+    # The answer as far as it has been written, so the page can show it
+    # appearing instead of a spinner.
+    text: str = ""
 
 
 _progress: Dict[str, Progress] = {}
@@ -182,7 +185,7 @@ def begin(username: Optional[str] = None) -> Optional[str]:
     return who
 
 
-def tick(who: Optional[str], output_tokens: int) -> None:
+def tick(who: Optional[str], output_tokens: int, text: Optional[str] = None) -> None:
     if not who:
         return
     with _lock:
@@ -190,6 +193,8 @@ def tick(who: Optional[str], output_tokens: int) -> None:
         if item:
             item.output_tokens = max(item.output_tokens, int(output_tokens))
             item.streaming = True
+            if text is not None:
+                item.text = text[-40000:]
 
 
 def end(who: Optional[str]) -> None:
@@ -197,6 +202,57 @@ def end(who: Optional[str]) -> None:
         return
     with _lock:
         _progress.pop(who, None)
+
+
+# ---- The queue for the local model ------------------------------------------
+# The GPU answers a few questions at a time and the rest wait in Ollama's own
+# queue, in the order they arrived. A class asking at once can wait minutes,
+# and a student who sees only "Tænker ..." thinks RUCAI has stopped. Each local
+# generation takes a ticket here, so a student can be told how many are ahead.
+
+_queue: list = []
+_queue_counter = 0
+
+
+def _slots() -> int:
+    """How many questions Ollama answers at once (OLLAMA_NUM_PARALLEL on the
+    model server); those are being answered, not waiting."""
+    import os
+
+    try:
+        return max(1, int(os.getenv("RUCAI_OLLAMA_SLOTS", "1")))
+    except ValueError:
+        return 1
+
+
+def enqueue_local(who: Optional[str]) -> int:
+    global _queue_counter
+    with _lock:
+        _queue_counter += 1
+        ticket = _queue_counter
+        _queue.append((ticket, who or ""))
+    return ticket
+
+
+def dequeue_local(ticket: int) -> None:
+    with _lock:
+        for i, (t, _who) in enumerate(_queue):
+            if t == ticket:
+                del _queue[i]
+                break
+
+
+def queue_position(who: str) -> Dict[str, object]:
+    """How many local questions are ahead of this user's oldest one, and
+    whether its answer has started to arrive."""
+    with _lock:
+        mine = next((i for i, (_t, w) in enumerate(_queue) if w and w == who), None)
+        item = _progress.get(who)
+        answering = bool(item and item.streaming)
+        if mine is None:
+            return {"waiting": False, "ahead": 0, "answering": answering}
+        ahead = max(0, mine - (_slots() - 1))
+        return {"waiting": not answering, "ahead": 0 if answering else ahead, "answering": answering}
 
 
 def progress(username: str) -> Optional[Dict[str, object]]:
@@ -210,4 +266,5 @@ def progress(username: str) -> Optional[Dict[str, object]]:
             # False for providers that only report tokens at the end, so the
             # bar can show time without implying a count it does not have.
             "counting": item.streaming,
+            "text": item.text,
         }

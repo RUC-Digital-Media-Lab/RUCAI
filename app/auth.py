@@ -11,36 +11,142 @@ from secrets import token_urlsafe
 from threading import Lock
 from typing import Optional
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from .config import Settings
+from .config import Settings, load_settings
 
 
 _bearer = HTTPBearer(auto_error=False)
+
+# Sessions travel in httpOnly cookies, which JavaScript cannot read, so a
+# script that gets onto the page cannot walk off with someone's session. The
+# bearer header still works for scripts and tests.
+SESSION_COOKIE = "rucai_session"
+STUDENT_COOKIE = "rucai_student"
+
+
+def token_from_request(
+    request: Optional[Request],
+    credentials: Optional[HTTPAuthorizationCredentials],
+    cookie_name: str,
+) -> str:
+    """The session token: the cookie first, then an Authorization header."""
+    if request is not None:
+        cookie = request.cookies.get(cookie_name)
+        if cookie:
+            return cookie
+    if credentials is not None and credentials.scheme.lower() == "bearer":
+        return credentials.credentials or ""
+    return ""
+
+
+def end_session(token: str) -> None:
+    """Drop a session on logout, so the token is dead and not merely forgotten."""
+    if not token:
+        return
+    with _session_lock:
+        _sessions.pop(token, None)
+        _student_sessions.pop(token, None)
+        _session_deadline.pop(token, None)
+        _preview_tokens.discard(token)
 _session_lock = Lock()
 _sessions: dict[str, tuple[datetime, str]] = {}
 _student_sessions: dict[str, tuple[datetime, int]] = {}
+# Sessions a teacher opened to preview their own window. They behave like a
+# student's in every way but one: opening hours do not apply, because the
+# teacher preparing on a Sunday evening is exactly who must be able to test a
+# window that only opens on Monday morning.
+_preview_tokens: set[str] = set()
 _login_failures: dict[str, list[datetime]] = {}
+# The moment a session must end no matter how busy it has been. The tuples in
+# _sessions carry the *idle* deadline, which every request pushes forward;
+# this dict is the ceiling that pushing cannot pass. Kept separate so the
+# session tuples keep their shape.
+_session_deadline: dict[str, datetime] = {}
+
+
+def _renew(store: dict, token: str, value, settings: Settings, now: datetime) -> bool:
+    """Slide a session's idle deadline forward, unless its hard one has passed.
+
+    Returns False when the session is over; the caller has already checked
+    that it exists and has not idled out.
+    """
+    hard = _session_deadline.get(token)
+    if hard is not None and hard <= now:
+        store.pop(token, None)
+        _session_deadline.pop(token, None)
+        _preview_tokens.discard(token)
+        return False
+    idle_until = now + timedelta(seconds=settings.auth_idle_seconds)
+    store[token] = (min(idle_until, hard) if hard else idle_until, value)
+    return True
 
 _LOGIN_FAILURE_WINDOW_SECONDS = int(os.getenv("LOGIN_FAILURE_WINDOW_SECONDS", "300"))
 _LOGIN_FAILURE_LIMIT = int(os.getenv("LOGIN_FAILURE_LIMIT", "8"))
+# Counting only per account lets an attacker try one password against every
+# username without ever meeting a limit. These cap what one address may do.
+# The teacher ceiling is low -- there are a handful of accounts. The student
+# one is high on purpose: a whole class logs in from one room, behind one
+# address, in the same minute.
+_LOGIN_IP_LIMIT = int(os.getenv("LOGIN_IP_FAILURE_LIMIT", "20"))
+_LOGIN_IP_LIMIT_STUDENT = int(os.getenv("LOGIN_IP_FAILURE_LIMIT_STUDENT", "60"))
 
 
-def create_session(username: str, password: str, settings: Settings) -> Optional[str]:
-    key = f"teacher:{username}"
-    if is_login_rate_limited(key):
+def limit_for_key(key: str) -> int:
+    if key.startswith("ip-student:"):
+        return _LOGIN_IP_LIMIT_STUDENT
+    if key.startswith("ip:"):
+        return _LOGIN_IP_LIMIT
+    return _LOGIN_FAILURE_LIMIT
+
+
+def login_keys(kind: str, identity: str, client_ip: Optional[str]) -> list[str]:
+    """The buckets one login attempt counts against.
+
+    Both the account and the address, so neither a targeted attack on one
+    teacher nor a spray across many usernames goes unnoticed.
+    """
+    keys = [f"{kind}:{identity}"]
+    if client_ip:
+        keys.append(f"ip-student:{client_ip}" if kind == "student" else f"ip:{client_ip}")
+    return keys
+
+
+def any_login_rate_limited(keys: list[str]) -> bool:
+    return any(is_login_rate_limited(k) for k in keys)
+
+
+def record_login_failures(keys: list[str]) -> None:
+    for key in keys:
+        record_login_failure(key)
+
+
+def clear_login_failures_for(keys: list[str]) -> None:
+    for key in keys:
+        clear_login_failures(key)
+
+
+def create_session(
+    username: str, password: str, settings: Settings, client_ip: Optional[str] = None
+) -> Optional[str]:
+    keys = login_keys("teacher", username, client_ip)
+    if any_login_rate_limited(keys):
         return None
 
     if not _is_valid_credential(username=username, password=password, settings=settings):
-        record_login_failure(key)
+        record_login_failures(keys)
         return None
 
-    clear_login_failures(key)
+    clear_login_failures_for(keys)
     token = token_urlsafe(32)
-    expires = datetime.now(timezone.utc) + timedelta(seconds=settings.auth_ttl_seconds)
+    now = datetime.now(timezone.utc)
     with _session_lock:
-        _sessions[token] = (expires, username)
+        _session_deadline[token] = now + timedelta(seconds=settings.auth_ttl_seconds)
+        _sessions[token] = (
+            min(now + timedelta(seconds=settings.auth_idle_seconds), _session_deadline[token]),
+            username,
+        )
     return token
 
 
@@ -68,13 +174,20 @@ def _is_valid_credential(username: str, password: str, settings: Settings) -> bo
     return username == settings.auth_username and password == settings.auth_password
 
 
+def verify_credentials(username: str, password: str, settings: Settings) -> bool:
+    """A RUCAI user's own username and password, checked without opening a
+    teacher session -- for pages with a login of their own, like the
+    interview test."""
+    return _is_valid_credential(username=username, password=password, settings=settings)
+
+
 def is_login_rate_limited(key: str) -> bool:
     now = datetime.now(timezone.utc)
     cutoff = now - timedelta(seconds=_LOGIN_FAILURE_WINDOW_SECONDS)
     with _session_lock:
         failures = [ts for ts in _login_failures.get(key, []) if ts > cutoff]
         _login_failures[key] = failures
-        return len(failures) >= _LOGIN_FAILURE_LIMIT
+        return len(failures) >= limit_for_key(key)
 
 
 def record_login_failure(key: str) -> None:
@@ -92,15 +205,15 @@ def clear_login_failures(key: str) -> None:
 
 
 def require_auth(
+    request: Request = None,
     credentials: HTTPAuthorizationCredentials = Depends(_bearer),
 ) -> str:
-    if credentials is None or credentials.scheme.lower() != "bearer":
+    token = token_from_request(request, credentials, SESSION_COOKIE)
+    if not token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Missing or invalid authorization header.",
         )
-
-    token = credentials.credentials
     now = datetime.now(timezone.utc)
     with _session_lock:
         session = _sessions.get(token)
@@ -112,6 +225,13 @@ def require_auth(
         expires, username = session
         if expires <= now:
             _sessions.pop(token, None)
+            _session_deadline.pop(token, None)
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Session expired or invalid.",
+            )
+        # Every request is a sign of life, so the idle clock starts over.
+        if not _renew(_sessions, token, username, load_settings(), now):
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Session expired or invalid.",
@@ -177,24 +297,35 @@ def verify_password(password: str, stored_hash: str) -> bool:
         return False
 
 
-def create_student_session(instance_id: int, settings: Settings) -> str:
+def create_student_session(instance_id: int, settings: Settings, preview: bool = False) -> str:
     token = token_urlsafe(32)
-    expires = datetime.now(timezone.utc) + timedelta(seconds=settings.auth_ttl_seconds)
+    now = datetime.now(timezone.utc)
     with _session_lock:
-        _student_sessions[token] = (expires, instance_id)
+        _session_deadline[token] = now + timedelta(seconds=settings.auth_ttl_seconds)
+        _student_sessions[token] = (
+            min(now + timedelta(seconds=settings.auth_idle_seconds), _session_deadline[token]),
+            instance_id,
+        )
+        if preview:
+            _preview_tokens.add(token)
     return token
 
 
+def is_preview_token(token: str) -> bool:
+    with _session_lock:
+        return token in _preview_tokens and token in _student_sessions
+
+
 def require_student_auth(
+    request: Request = None,
     credentials: HTTPAuthorizationCredentials = Depends(_bearer),
 ) -> int:
-    if credentials is None or credentials.scheme.lower() != "bearer":
+    token = token_from_request(request, credentials, STUDENT_COOKIE)
+    if not token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Missing or invalid authorization header.",
         )
-
-    token = credentials.credentials
     now = datetime.now(timezone.utc)
     with _session_lock:
         session = _student_sessions.get(token)
@@ -206,6 +337,13 @@ def require_student_auth(
         expires, instance_id = session
         if expires <= now:
             _student_sessions.pop(token, None)
+            _session_deadline.pop(token, None)
+            _preview_tokens.discard(token)
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Student session expired or invalid.",
+            )
+        if not _renew(_student_sessions, token, instance_id, load_settings(), now):
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Student session expired or invalid.",
@@ -218,6 +356,23 @@ class PasswordError(Exception):
 
 
 MIN_PASSWORD_LENGTH = 8
+
+
+def password_problem(password: str) -> Optional[str]:
+    """Why this password is not good enough, or None if it is.
+
+    Deliberately modest: length plus both letter cases. Longer rule sets push
+    people towards "Password1!" and a sticky note, and the accounts that
+    prompted this -- RUCAI_123, Mark-test -- are caught by these two.
+    Returns Danish, because that is what the teacher reads.
+    """
+    if len(password or "") < MIN_PASSWORD_LENGTH:
+        return f"Adgangskoden skal være mindst {MIN_PASSWORD_LENGTH} tegn."
+    if not any(c.islower() for c in password):
+        return "Adgangskoden skal indeholde mindst ét lille bogstav."
+    if not any(c.isupper() for c in password):
+        return "Adgangskoden skal indeholde mindst ét stort bogstav."
+    return None
 
 
 def _write_users_atomically(users_file: Path, users: list[dict]) -> None:
@@ -241,10 +396,9 @@ def change_password(
     new_password: str,
     settings: Settings,
 ) -> None:
-    if len(new_password) < MIN_PASSWORD_LENGTH:
-        raise PasswordError(
-            f"Den nye adgangskode skal være mindst {MIN_PASSWORD_LENGTH} tegn."
-        )
+    problem = password_problem(new_password)
+    if problem:
+        raise PasswordError(problem)
     if new_password == current_password:
         raise PasswordError("Den nye adgangskode skal være forskellig fra den nuværende.")
     if not _is_valid_credential(username=username, password=current_password, settings=settings):

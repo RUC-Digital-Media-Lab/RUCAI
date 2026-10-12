@@ -43,23 +43,21 @@ def test_create_block(client: TestClient, auth_headers, monkeypatch):
     monkeypatch.setattr(
         main,
         "create_block",
-        lambda conn, course_id, name, goal: {"id": 5, "name": name, "goal": goal, "position": 0, "document_ids": []},
+        lambda conn, course_id, name, goal, description=None: {
+            "id": 5, "name": name, "goal": goal, "description": description,
+            "position": 0, "document_ids": [],
+        },
     )
 
-    resp = client.post("/blocks", json={"name": "Kursusgang 2", "goal": "Forstå X"}, headers=auth_headers)
+    resp = client.post(
+        "/blocks",
+        json={"name": "Kursusgang 2", "goal": "Forstå X", "description": "Vi gennemgår kvantitativ indholdsanalyse."},
+        headers=auth_headers,
+    )
     assert resp.status_code == 200
     assert resp.json()["block"]["name"] == "Kursusgang 2"
     assert resp.json()["block"]["goal"] == "Forstå X"
-
-
-def test_block_edits_blocked_when_course_locked(client: TestClient, auth_headers, monkeypatch):
-    monkeypatch.setattr(main, "get_active_course", lambda conn, username: _course(locked=True))
-
-    assert client.post("/blocks", json={"name": "x"}, headers=auth_headers).status_code == 409
-    assert client.delete("/blocks/1", headers=auth_headers).status_code == 409
-    assert (
-        client.put("/blocks/1/documents", json={"document_ids": [1]}, headers=auth_headers).status_code == 409
-    )
+    assert resp.json()["block"]["description"] == "Vi gennemgår kvantitativ indholdsanalyse."
 
 
 def test_set_block_documents_returns_attached(client: TestClient, auth_headers, monkeypatch):

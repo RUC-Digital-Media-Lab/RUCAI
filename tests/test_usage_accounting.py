@@ -195,3 +195,42 @@ def test_two_generations_add_their_seconds_together():
     usage.record("ollama", 10, 10, username="frede", seconds=3.0, persist=False)
     usage.record("openrouter", 10, 10, username="frede", seconds=1.5, persist=False)
     assert usage.get("frede").as_dict()["seconds"] == 4.5
+
+
+def test_a_student_page_counts_on_the_student_even_beside_a_teacher_login(client, auth_headers, monkeypatch):
+    """A teacher who opens a window as a student, or in the preview, has both
+    cookies in the browser. The student's questions and bar belong to the
+    student session, not to the teacher."""
+    import app.main as main
+    from app.auth import create_student_session, load_settings
+
+    teacher_cookie = client.post("/auth/login", json={"username": "frede", "password": "secret"}).cookies.get(main.SESSION_COOKIE)
+    student_token = create_student_session(88, load_settings())
+    usage.record("ollama", 500, 500, username="frede")
+
+    client.cookies.set(main.SESSION_COOKIE, teacher_cookie)
+    client.cookies.set(main.STUDENT_COOKIE, student_token)
+    monkeypatch.setattr(main, "get_bot_instance_by_id", lambda c, iid: {"id": iid, "is_active": True})
+
+    bar = client.get("/student/usage").json()
+    assert bar["total_tokens"] == 0, "the student's bar must not show the teacher's usage"
+    # And the teacher's own bar is still the teacher's.
+    assert client.get("/usage/session").json()["total_tokens"] == 1000
+
+
+def test_a_teacher_page_counts_on_the_teacher_beside_a_student_cookie(client, monkeypatch):
+    import app.main as main
+    from app.auth import create_student_session, load_settings
+
+    teacher_cookie = client.post("/auth/login", json={"username": "frede", "password": "secret"}).cookies.get(main.SESSION_COOKIE)
+    client.cookies.set(main.SESSION_COOKIE, teacher_cookie)
+    client.cookies.set(main.STUDENT_COOKIE, create_student_session(88, load_settings()))
+    monkeypatch.setattr(main, "_active_course_for_request", lambda u: {"id": 5, "title": "K", "description": ""})
+    monkeypatch.setattr(main, "get_course_prompt", lambda conn, cid: "")
+    monkeypatch.setattr(main, "generate_answer", lambda p, s, max_tokens=None: usage.record("ollama", 70, 30) or "svar")
+    monkeypatch.setattr(main, "create_sparring_conversation", lambda *a, **k: 1)
+    monkeypatch.setattr(main, "add_sparring_messages", lambda *a, **k: None)
+
+    before = usage.get("frede").local_tokens
+    assert client.post("/course/sparring", json={"message": "Hej"}).status_code == 200
+    assert usage.get("frede").local_tokens == before + 100

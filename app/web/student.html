@@ -4,6 +4,9 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>RUCAI Studerende</title>
+    <link rel="icon" type="image/png" sizes="32x32" href="/logo/favicon-32.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/logo/icon-192.png" />
+    <link rel="apple-touch-icon" href="/logo/apple-touch-icon.png" />
     <!-- UMAMI_BOOTSTRAP -->
     <style>
       * { box-sizing: border-box; }
@@ -22,6 +25,18 @@
       .gate-logo { display: block; margin: 0 auto 26px; height: 168px; width: auto; max-width: 100%; object-fit: contain; }
       @media (max-height: 640px) { .gate-logo { height: 120px; margin-bottom: 18px; } }
       .gate-fields { display: grid; gap: 10px; }
+      .offscreen { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
+      /* The eye in the password box: shows what was typed. */
+      .gate-pw { position: relative; }
+      .gate-fields .gate-pw input { padding-left: 46px; padding-right: 46px; }
+      .gate-fields .gate-eye {
+        position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+        width: 36px; height: 36px; padding: 8px; border: 0; border-radius: 8px;
+        background: transparent; color: #8a8b80; display: flex; align-items: center; justify-content: center;
+      }
+      .gate-fields .gate-eye:hover { background: rgba(24, 24, 20, 0.05); }
+      .gate-eye svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+      .gate-eye.on { color: #0a6f71; }
       .gate-fields input { width: 100%; padding: 13px 14px; border-radius: 12px; text-align: center; }
       .gate-fields button { width: 100%; padding: 13px 14px; border-radius: 12px; font-size: 15px; }
       #loginState:empty { display: none; }
@@ -63,11 +78,32 @@
       .source-snippet { background: #faf9f5; border: 1px solid #e2ddd3; border-radius: 8px; padding: 8px; margin-top: 6px; }
       .highlight-view { margin-top: 8px; }
       .highlight-view img { width: 100%; max-width: 700px; border: 1px solid #ddd8cf; border-radius: 8px; background: #fff; }
+      .highlight-tools { display: flex; gap: 6px; margin-bottom: 6px; }
+      .reference-help { color: #6b6c62; margin: 2px 0 6px; }
+      .text-context { max-width: 720px; margin-top: 6px; padding: 10px 14px; border: 1px solid rgba(24, 24, 20, 0.12);
+        border-radius: 10px; background: #fff; line-height: 1.55; font-size: 14px; }
+      .text-context p { margin: 6px 0; }
+      .text-context .ctx-dim { color: #6b6c62; }
+      .text-context mark { background: rgba(255, 214, 10, 0.45); color: inherit; padding: 0 1px; }
+      .rotate-page-btn { padding: 4px 10px; font-size: 12px; }
+      .gpu-notice {
+        position: sticky; top: 0; z-index: 60;
+        padding: 10px 16px; text-align: center; font-size: 14px; line-height: 1.4;
+        background: #fff4e5; color: #6b3d00; border-bottom: 1px solid #f0c27a;
+      }
       button.show-in-text-btn { padding: 5px 10px; font-size: 12px; margin-top: 6px; }
       .doc-item { border: 1px solid #ddd8cf; border-radius: 8px; padding: 8px; margin-bottom: 8px; background: #fff; }
       .doc-item .mono { color: #666; font-size: 12px; }
       .hidden { display: none !important; }
       .source-modes { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+      /* A disabled button looked identical to a live one, so a closed window
+         still seemed to invite a question. */
+      button:disabled:not(.busy), textarea:disabled { opacity: 0.5; cursor: not-allowed; }
+      .hours-banner {
+        margin: 0 0 8px; padding: 8px 12px; border-radius: 10px; font-size: 14px; line-height: 1.45;
+      }
+      .hours-banner.is-closed { background: #fbe9dc; color: #7a3d12; }
+      .hours-banner.is-open { background: rgba(15, 139, 141, 0.08); color: #0b5c5d; }
       .mode-chip {
         padding: 6px 14px; font-size: 13px; border-radius: 999px; border: 1px solid #ddd8cf;
         background: #fff; color: #555; font-weight: 600;
@@ -97,6 +133,22 @@
       }
       .usage-bar strong { color: #1f1f1d; }
       .model-note { font-size: 12px; color: #777; margin-top: 2px; }
+      .role-bar { margin: 10px 0 12px; }
+      .role-bar .role-current { font-size: 14px; }
+      .role-bar .role-choices { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+      .role-choice { text-align: left; border: 1px solid rgba(24,24,20,0.18); background: #fff; color: #1f1f1d; border-radius: 10px; padding: 7px 11px; cursor: pointer; max-width: 260px; font: inherit; font-weight: 400; }
+      .role-choice:hover { background: rgba(24,24,20,0.04); }
+      .role-choice.active { border: 2px solid #0f8b8d; padding: 6px 10px; background: rgba(15,139,141,0.06); }
+      .role-choice strong { display: block; font-size: 14px; }
+      .role-choice span { display: block; font-size: 12.5px; color: #666; line-height: 1.35; }
+      .role-hint { font-size: 12.5px; color: #666; margin-top: 4px; }
+      .side-item .conv-role { display: block; font-size: 11.5px; color: #777; }
+      .prompt-guide { margin-top: 12px; font-size: 14px; line-height: 1.55; }
+      .prompt-guide summary { cursor: pointer; color: #0a6f71; font-weight: 600; }
+      .prompt-guide pre { white-space: pre-wrap; background: rgba(15,139,141,0.06); border-radius: 8px; padding: 10px 12px; font-family: inherit; font-size: 13.5px; }
+      .prompt-guide h4 { margin: 12px 0 4px; font-size: 14px; }
+      .prompt-guide ol { padding-left: 20px; margin: 4px 0; }
+      .prompt-guide li { margin-bottom: 4px; }
       body.with-usage-bar .wrap { padding-bottom: 46px; }
       @media (max-width: 960px) { .student-split { grid-template-columns: 1fr; } .student-split-rail { border-left: 0; padding-left: 0; } }
       .student-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
@@ -121,16 +173,46 @@
       @media (min-width: 961px) {
         .student-compose .actions { justify-content: flex-end; }
         }
+
+      /* ---- phones --------------------------------------------------------
+         Students ask from their phones more than anyone. The chat comes first;
+         the list of texts moves below it; the header wraps instead of
+         squeezing the language switch and "Log ud" out of shape. */
+      @media (max-width: 700px) {
+        .wrap { width: auto; margin: 0; padding: calc(12px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom)); }
+        body.with-usage-bar .wrap { padding-bottom: calc(56px + env(safe-area-inset-bottom)); }
+        .student-layout { display: flex; flex-direction: column; }
+        .student-sidebar { order: 2; }
+        .student-head { flex-wrap: wrap; row-gap: 10px; }
+        .student-head h3 { flex: 1 1 100%; font-size: 19px; line-height: 1.3; }
+        #studentLogoutBtn { margin-left: auto; white-space: nowrap; }
+        #studentDocs, #studentSources, .history { overflow-wrap: anywhere; }
+        /* iPhone zooms into any field with text under 16px. */
+        input, textarea, select { font-size: 16px; }
+        button { min-height: 40px; }
+        .mode-chip { min-height: 36px; }
+        .student-compose .actions button { width: 100%; }
+        .usage-bar { padding: 6px 12px calc(6px + env(safe-area-inset-bottom)); font-size: 12px; }
+      }
     </style>
   </head>
   <body>
+    <div id="gpuNotice" class="gpu-notice hidden" role="status" aria-live="polite"></div>
     <div class="wrap">
       <section id="loginCard" class="card gate-card">
         <img class="gate-logo" src="/logo/RUCAI_logo_mark.png" alt="RUCAI" />
-        <div class="gate-fields">
-          <input id="instancePassword" type="password" autocomplete="current-password" placeholder="adgangskode" />
-          <button id="studentLoginBtn">Log ind</button>
-        </div>
+        <form id="studentLoginForm" class="gate-fields" action="/student/login" method="post" novalidate>
+          <input id="portalUsername" name="username" class="hidden" type="text" autocomplete="username" placeholder="brugernavn" />
+          <!-- A window's code as the username Chrome saves the password
+               under, so two windows' passwords are told apart. Out of
+               sight rather than hidden, which Chrome would ignore. -->
+          <input id="windowCodeField" name="window" class="offscreen" type="text" autocomplete="username" tabindex="-1" aria-hidden="true" />
+          <div class="gate-pw">
+            <input id="instancePassword" name="password" type="password" autocomplete="current-password" placeholder="adgangskode" />
+            <button type="button" class="gate-eye" id="studentPwEye" aria-label="Vis adgangskode" title="Vis adgangskode"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
+          </div>
+          <button id="studentLoginBtn" type="submit">Log ind</button>
+        </form>
         <div id="loginState" class="small"></div>
       </section>
 
@@ -154,8 +236,13 @@
             <div id="studentState" class="small"></div>
             <div id="studentAnswer" class="answer"></div>
             <div id="studentSources"></div>
-            <div class="small"><strong id="studentReferenceMentionsTitle">Nævnt i teksterne (ikke pensumkilder)</strong></div>
-            <div id="studentReferenceMentions"></div>
+            <div id="studentReferenceMentionsBlock" class="hidden">
+              <div class="small"><strong id="studentReferenceMentionsTitle">Litteratur, som teksterne henviser til</strong></div>
+              <div class="small reference-help" id="studentReferenceMentionsHelp"></div>
+              <div id="studentReferenceMentions"></div>
+            </div>
+            <!-- The window's bots: one is named, several are a choice. -->
+            <div id="studentRoleBar" class="role-bar hidden"></div>
             <div class="small"><strong id="studentHistoryTitle">Samtalehistorik</strong></div>
             <div class="student-split">
               <div class="student-split-main">
@@ -167,8 +254,9 @@
               </aside>
             </div>
             <div class="student-compose">
+              <div id="studentHoursBanner" class="hours-banner hidden" role="status"></div>
               <div class="row">
-                <textarea id="studentQuestion" placeholder="Stil et spørgsmål til materialet..."></textarea>
+                <textarea id="studentQuestion" maxlength="8000" placeholder="Stil et spørgsmål til materialet..."></textarea>
               </div>
               <div class="row actions">
                 <button id="studentAskBtn">Spørg</button>
@@ -181,6 +269,21 @@
                 </div>
                 <div id="studentSourcesHint" class="small">Vælg hvad svaret må bygge på. "Kun PPL" svarer alene ud fra litteraturen om problemorienteret projektlæring.</div>
               </div>
+              <!-- How the student wants to be taught, not what the answer may
+                   draw on. Unset by default: most questions want an answer. -->
+              <div id="studentStudyWrap">
+                <div class="source-modes" role="group" aria-label="Sådan skal du svare">
+                  <button type="button" class="mode-chip" data-study="hint" id="studyHint">Giv et hint</button>
+                  <button type="button" class="mode-chip" data-study="smaller" id="studySmaller">Mindre skridt</button>
+                  <button type="button" class="mode-chip" data-study="harder" id="studyHarder">Gør det sværere</button>
+                  <button type="button" class="mode-chip" data-study="ask" id="studyAsk">Spørg mig i stedet</button>
+                </div>
+                <div id="studentStudyHint" class="small">Valgfrit. Styrer hvordan du bliver hjulpet — ikke hvad svaret bygger på. Klik igen for at slå fra.</div>
+              </div>
+              <details id="studentPromptGuide" class="prompt-guide">
+                <summary id="studentPromptGuideSummary">Sådan får du bedre svar</summary>
+                <div id="studentPromptGuideBody"></div>
+              </details>
             </div>
           </section>
         </div>
@@ -194,9 +297,11 @@
     <script>
       const previewHashMatch = window.location.hash.match(/^#preview=(.+)$/);
       const previewMode = Boolean(previewHashMatch);
-      let token = previewMode
-        ? decodeURIComponent(previewHashMatch[1])
-        : (localStorage.getItem("rucai_student_token") || "");
+      // The session is an httpOnly cookie the browser sends by itself -- for
+      // the preview too, since the teacher's request set one. This is only a
+      // flag for "are we signed in"; nothing is kept here to be stolen.
+      let token = previewMode ? "signed-in" : "";
+      localStorage.removeItem("rucai_student_token");  // clear older versions' copy
       const studentBrowserLang = (navigator.language || "da").toLowerCase().startsWith("da") ? "da" : "en";
       let studentUiLang = localStorage.getItem("rucai_student_ui_lang") || studentBrowserLang;
       let studentAnswerLang = localStorage.getItem("rucai_student_answer_lang") || "auto";
@@ -212,6 +317,13 @@
       const studentDocsEl = document.getElementById("studentDocs");
       const studentUiLangDaBtn = document.getElementById("studentUiLangDaBtn");
       const studentUiLangEnBtn = document.getElementById("studentUiLangEnBtn");
+      // A named portal (rucai.dk/povlprebenlarsen) is one fixed window with a
+      // username and password of its own, answering from the PPL library.
+      const PORTAL = window.RUCAI_PORTAL || null;
+      if (PORTAL) {
+        document.getElementById("portalUsername").classList.remove("hidden");
+        document.title = `${PORTAL.name} – RUCAI`;
+      }
       const pathMatch = window.location.pathname.match(/^\/student\/i\/([^/]+)$/);
       const defaultInstanceCode = pathMatch ? decodeURIComponent(pathMatch[1] || "").toUpperCase() : "";
       const STUDENT_I18N = {
@@ -219,13 +331,24 @@
           title: "RUCAI Studerende",
           login: "Log ind",
           passwordPlaceholder: "adgangskode",
+          showPassword: "Vis adgangskode",
+          fillBoth: "Skriv både brugernavn og adgangskode.",
+          usernamePlaceholder: "brugernavn",
+          portalAskPlaceholder: "Spørg om PPL eller om jeres projekt …",
+          portalMaterialsSub: "PPL-litteraturen, som svarene bygger på.",
           invalidInvite: "Åbn via invitationslink fra underviser.",
           materials: "Materialer",
           materialsSub: "Tekster i dette chatvindue.",
           chatWindow: "Chatvindue",
+          roleTalkingTo: "Du taler med",
+          roleChoose: "Vælg, hvem du vil tale med:",
+          roleSwitchHint: "Hver samtale holder sig til den bot, den blev startet med. Vælger du en anden, starter du en ny samtale.",
+          promptGuideSummary: "Sådan får du bedre svar",
+          promptGuideBody: "<p>Du får bedre svar, når du fortæller KI'en lidt om din situation, siger præcist, hvad du vil have, og sætter krav til svaret. Det er det samme greb, underviserne bruger, når de skriver instruktionerne til chatvinduet.</p><h4>Opbygningen</h4><pre>Kontekst: Hvad arbejder du med, og hvor langt er du? Fx »Vi skriver problemformulering til vores projekt om sociale medier.«\nInstruktion: Hvad skal KI'en gøre? Fx »Forklar forskellen på reliabilitet og validitet med et eksempel fra teksten.«\nKriterier: Hvordan skal svaret se ud? Fx »Højst 100 ord og med henvisning til teksten.«</pre><h4>Fem greb</h4><ol><li><strong>Fortæl, hvor du står.</strong> Skriv, hvilken opgave du arbejder med, eller hvad du allerede har forstået. Så rammer svaret dit niveau.</li><li><strong>Skriv det, du vil have – ikke det, du vil undgå.</strong> Sprogmodeller er dårlige til »ikke« og »undgå«. Skriv »forklar det med hverdagsord« frem for »undgå fagudtryk«.</li><li><strong>Sæt krav, der kan tjekkes.</strong> »Højst 100 ord«, »tre punkter« og »ét eksempel fra teksten« er lettere at følge end »kort« eller »godt«.</li><li><strong>Nævn teksten.</strong> Spørger du om en bestemt tekst, så skriv forfatteren eller titlen. Så leder chatvinduet i den.</li><li><strong>Byg videre på svaret.</strong> Chatvinduet husker de seneste 20 beskeder i samtalen. Spørg ind, bed om et eksempel, eller sig, hvad du ikke forstod. Start en ny samtale, når du skifter emne.</li></ol><p><strong>Tjek altid kilderne.</strong> Svarene bygger på teksterne i chatvinduet, men KI'en kan tage fejl. Klik på kildehenvisningerne, og læs selv efter.</p>",
           logout: "Log ud",
           history: "Samtalehistorik",
-          referenceMentions: "Nævnt i teksterne (ikke pensumkilder)",
+          referenceMentions: "Litteratur, som teksterne henviser til",
+          referenceMentionsHelp: "Uddrag fra teksternes egne litteraturlister, der passer til dit spørgsmål. Værkerne ligger ikke i chatvinduet, så KI'en har ikke læst dem og bruger dem ikke i svaret – men de kan være værd at slå op.",
           noReferenceMentions: "Ingen nævnte eksterne kilder fundet.",
           askPlaceholder: "Stil et spørgsmål til materialet...",
           noConversations: "Ingen tidligere samtaler.",
@@ -236,15 +359,26 @@
           ofAPhoneCharge: "af en mobilopladning",
           phoneCharges: "mobilopladninger",
           sourcesCourse: "Pensum",
+          idleLoggedOut: "Du blev logget ud, fordi der ikke var aktivitet i 30 minutter. Log ind igen for at fortsætte.",
+          hoursPreviewClosed: "Forhåndsvisning: vinduet er lukket for de studerende lige nu og åbner {moment}. Du kan stadig afprøve det.",
+          hoursPreviewClosedNoNext: "Forhåndsvisning: vinduet er lukket for de studerende lige nu. Du kan stadig afprøve det.",
+          hoursClosedUntil: "Chatvinduet er lukket lige nu. Det åbner igen {moment}. Du kan stadig læse dine tidligere samtaler.",
+          hoursClosed: "Chatvinduet er lukket lige nu. Du kan stadig læse dine tidligere samtaler.",
+          hoursOpenUntil: "Chatvinduet er åbent til kl. {time}.",
           sourcesBoth: "Pensum + PPL",
           sourcesPpl: "Kun PPL",
           sourcesHint: "Vælg hvad svaret må bygge på. \"Kun PPL\" svarer alene ud fra litteraturen om problemorienteret projektlæring.",
+          studyHint: "Giv et hint",
+          studySmaller: "Mindre skridt",
+          studyHarder: "Gør det sværere",
+          studyAsk: "Spørg mig i stedet",
+          studyHintText: "Valgfrit. Styrer hvordan du bliver hjulpet — ikke hvad svaret bygger på. Klik igen for at slå fra.",
           answeredBy: "Svar genereres af",
           modelLocal: "kører på Digital Media Labs server",
           modelHosted: "kører via OpenRouter",
           ask: "Spørg",
           noMessages: "Ingen beskeder endnu.",
-          noDocs: "Ingen dokumenter fundet i denne instance.",
+          noDocs: "Ingen tekster i dette chatvindue.",
           noCode: "Invitationslink mangler kode.",
           fillPassword: "Udfyld password.",
           loggedIn: "Logget ind.",
@@ -254,23 +388,37 @@
           fromLibrary: "opslagsbibliotek",
           showInText: "📄 Vis i teksten",
           hideInText: "Skjul teksten",
+          rotatePage: "↻ Drej siden",
+          gpuSlowNotice: "⚠ RUCAI kører lige nu uden grafikkortet og svarer derfor meget langsomt – et svar kan tage flere minutter. Det er en fejl på serveren, ikke noget du har gjort. Giv gerne din underviser besked.",
           chunkLabel: "tekstuddrag",
           working: "Arbejder",
           thinking: "Tænker",
+          queuePosition: "Du er nr. {n} i køen. Mange spørger lige nu, og dit spørgsmål bliver besvaret, så snart det er din tur",
           writeQuestion: "Skriv et spørgsmål.",
           autoAnswerLang: "Auto (UI-sprog)",
         },
         en: {
+          roleTalkingTo: "You are talking to",
+          roleChoose: "Choose who you want to talk to:",
+          roleSwitchHint: "Each conversation stays with the bot it was started with. Choosing another starts a new conversation.",
+          promptGuideSummary: "How to get better answers",
+          promptGuideBody: "<p>You get better answers when you tell the AI a little about your situation, say exactly what you want, and set requirements for the answer. It is the same approach the teachers use when they write the chat window's instructions.</p><h4>The structure</h4><pre>Context: What are you working on, and how far along are you? E.g. 'We are writing the problem formulation for our project on social media.'\nInstruction: What should the AI do? E.g. 'Explain the difference between reliability and validity with an example from the text.'\nCriteria: What should the answer look like? E.g. 'At most 100 words, with a reference to the text.'</pre><h4>Five moves</h4><ol><li><strong>Say where you are.</strong> Write which assignment you are working on, or what you already understand. Then the answer matches your level.</li><li><strong>Write what you want – not what to avoid.</strong> Language models handle 'not' and 'avoid' poorly. Write 'explain it in everyday words' rather than 'avoid jargon'.</li><li><strong>Set requirements you can check.</strong> 'At most 100 words', 'three points' and 'one example from the text' are easier to follow than 'short' or 'good'.</li><li><strong>Name the text.</strong> If you ask about a particular text, write the author or the title. Then the chat window looks in it.</li><li><strong>Build on the answer.</strong> The chat window remembers the last 20 messages in the conversation. Ask follow-up questions, ask for an example, or say what you did not understand. Start a new conversation when you change topic.</li></ol><p><strong>Always check the sources.</strong> The answers build on the texts in the chat window, but the AI can be wrong. Click the citations and read for yourself.</p>",
           title: "RUCAI Student",
           login: "Log in",
           passwordPlaceholder: "password",
+          showPassword: "Show password",
+          fillBoth: "Enter both username and password.",
+          usernamePlaceholder: "username",
+          portalAskPlaceholder: "Ask about PPL or about your project …",
+          portalMaterialsSub: "The PPL literature the answers are built on.",
           invalidInvite: "Open via the invitation link from your teacher.",
           materials: "Materials",
           materialsSub: "Texts in this chat window.",
           chatWindow: "Chat window",
           logout: "Log out",
           history: "Chat history",
-          referenceMentions: "Mentioned in texts (not curriculum sources)",
+          referenceMentions: "Literature the texts refer to",
+          referenceMentionsHelp: "Excerpts from the texts' own reference lists that match your question. These works are not in the chat window, so the AI has not read them and does not use them in its answer – but they may be worth looking up.",
           noReferenceMentions: "No external references mentioned in retrieved text.",
           askPlaceholder: "Ask a question about the material...",
           noConversations: "No earlier conversations.",
@@ -281,15 +429,26 @@
           ofAPhoneCharge: "of a phone charge",
           phoneCharges: "phone charges",
           sourcesCourse: "Syllabus",
+          idleLoggedOut: "You were signed out after 30 minutes without activity. Sign in again to continue.",
+          hoursPreviewClosed: "Preview: this window is closed to students right now and opens {moment}. You can still try it.",
+          hoursPreviewClosedNoNext: "Preview: this window is closed to students right now. You can still try it.",
+          hoursClosedUntil: "This chat window is closed right now. It opens again {moment}. You can still read your earlier conversations.",
+          hoursClosed: "This chat window is closed right now. You can still read your earlier conversations.",
+          hoursOpenUntil: "This chat window is open until {time}.",
           sourcesBoth: "Syllabus + PPL",
           sourcesPpl: "PPL only",
           sourcesHint: "Choose what the answer may draw on. \"PPL only\" answers from the problem-oriented project learning literature alone.",
+          studyHint: "Give me a hint",
+          studySmaller: "Smaller steps",
+          studyHarder: "Make it harder",
+          studyAsk: "Ask me instead",
+          studyHintText: "Optional. Steers how you are helped — not what the answer draws on. Click again to turn it off.",
           answeredBy: "Answers are generated by",
           modelLocal: "running on the Digital Media Lab server",
           modelHosted: "running via OpenRouter",
           ask: "Ask",
           noMessages: "No messages yet.",
-          noDocs: "No documents found in this instance.",
+          noDocs: "No texts in this chat window.",
           noCode: "Invitation link is missing code.",
           fillPassword: "Enter password.",
           loggedIn: "Logged in.",
@@ -299,9 +458,12 @@
           fromLibrary: "reference library",
           showInText: "📄 Show in the text",
           hideInText: "Hide the text",
+          rotatePage: "↻ Rotate page",
+          gpuSlowNotice: "⚠ RUCAI is running without its graphics card right now, so answers are very slow – one can take several minutes. This is a fault on the server, not something you did. Please let your teacher know.",
           chunkLabel: "text excerpts",
           working: "Working",
           thinking: "Thinking",
+          queuePosition: "You are number {n} in the queue. Many are asking right now, and your question is answered as soon as it is your turn",
           writeQuestion: "Enter a question.",
           autoAnswerLang: "Auto (UI language)",
         },
@@ -314,6 +476,11 @@
 
       function applyStudentI18n() {
         document.documentElement.lang = studentUiLang;
+        const gpuNote = document.getElementById("gpuNotice");
+        if (gpuNote && !gpuNote.classList.contains("hidden")) gpuNote.textContent = st("gpuSlowNotice");
+        // Re-word the opening-hours banner in the new language from what the
+        // server last said, rather than asking it again.
+        if (lastOpenState && typeof applyOpenState === "function") applyOpenState(lastOpenState);
         studentUiLangDaBtn.classList.toggle("active", studentUiLang === "da");
         studentUiLangEnBtn.classList.toggle("active", studentUiLang === "en");
         studentUiLangDaBtn.setAttribute("aria-pressed", studentUiLang === "da" ? "true" : "false");
@@ -325,28 +492,42 @@
         t("studentLoginTitle", "title");
         t("studentLoginBtn", "login");
         t("studentLogoutBtn", "logout");
-        t("instanceTitle", "chatWindow");
+        if (PORTAL) instanceTitle.textContent = PORTAL.name;
+        else t("instanceTitle", "chatWindow");
         const ip = document.getElementById("instancePassword");
         if (ip) ip.placeholder = st("passwordPlaceholder");
+        const eye = document.getElementById("studentPwEye");
+        if (eye) {
+          eye.setAttribute("aria-label", st("showPassword"));
+          eye.title = st("showPassword");
+        }
+        const pu = document.getElementById("portalUsername");
+        if (pu) pu.placeholder = st("usernamePlaceholder");
         const sq = document.getElementById("studentQuestion");
-        if (sq) sq.placeholder = st("askPlaceholder");
+        if (sq) sq.placeholder = st(PORTAL ? "portalAskPlaceholder" : "askPlaceholder");
         const histStrong = document.getElementById("studentHistoryTitle");
         if (histStrong) histStrong.textContent = st("history");
         const refStrong = document.getElementById("studentReferenceMentionsTitle");
         if (refStrong) refStrong.textContent = st("referenceMentions");
+        const refHelp = document.getElementById("studentReferenceMentionsHelp");
+        if (refHelp) refHelp.textContent = st("referenceMentionsHelp");
         const materialsH3 = document.querySelector(".student-sidebar h3");
         if (materialsH3) materialsH3.textContent = st("materials");
         const materialsSub = document.querySelector(".student-sidebar .small");
-        if (materialsSub) materialsSub.textContent = st("materialsSub");
+        if (materialsSub) materialsSub.textContent = st(PORTAL ? "portalMaterialsSub" : "materialsSub");
         // The login card carries no explanatory text any more, but a student who
         // arrives without an invitation code still needs to be told why the
         // password box cannot work for them.
-        if (!defaultInstanceCode && loginState && !token) {
+        if (!defaultInstanceCode && !PORTAL && loginState && !token) {
           loginState.innerHTML = `<span class="err">${escapeHtml(st("invalidInvite"))}</span>`;
         }
         const askBtn = document.getElementById("studentAskBtn");
         if (askBtn) askBtn.textContent = st("ask");
-        for (const [id, key] of [["studentSourcesCourse","sourcesCourse"],["studentSourcesBoth","sourcesBoth"],["studentSourcesPpl","sourcesPpl"],["studentSourcesHint","sourcesHint"]]) {
+        t("studentPromptGuideSummary", "promptGuideSummary");
+        const guideBody = document.getElementById("studentPromptGuideBody");
+        if (guideBody) guideBody.innerHTML = st("promptGuideBody");
+        if (typeof renderStudentRoles === "function") renderStudentRoles();
+        for (const [id, key] of [["studentSourcesCourse","sourcesCourse"],["studentSourcesBoth","sourcesBoth"],["studentSourcesPpl","sourcesPpl"],["studentSourcesHint","sourcesHint"],["studyHint","studyHint"],["studySmaller","studySmaller"],["studyHarder","studyHarder"],["studyAsk","studyAsk"],["studentStudyHint","studyHintText"]]) {
           const el = document.getElementById(id);
           if (el) el.textContent = st(key);
         }
@@ -432,7 +613,6 @@
               <div class="source-snippet">
                 <div class="small">${escapeHtml(studentUiLang === "en" ? "Retrieved passage" : "Fremfundet tekstuddrag")} · ${escapeHtml(studentUiLang === "en" ? "page" : "side")} ${page}</div>
                 <div>${escapeHtml(short)}</div>
-                <details><summary>${escapeHtml(studentUiLang === "en" ? "Show full excerpt" : "Vis hele uddraget")}</summary>${escapeHtml(full)}</details>
                 ${showBtn}
                 <div class="highlight-view"></div>
               </div>
@@ -452,6 +632,111 @@
       // Backward compatibility for stale cached calls with misspelled name.
       const enderGroupedSources = renderGroupedSources;
 
+      // Scanned books are often filed sideways or upside down. Turning the
+      // picture here needs no new upload, and the angle is kept per document:
+      // a book scanned sideways is sideways on every page.
+      const pageRotation = new Map();
+
+      function drawRotated(img, degrees) {
+        const original = img.dataset.original || img.src;
+        img.dataset.original = original;
+        img.dataset.rotation = String(degrees);
+        if (img.dataset.rotatedUrl) {
+          URL.revokeObjectURL(img.dataset.rotatedUrl);
+          delete img.dataset.rotatedUrl;
+        }
+        if (!degrees) { img.src = original; return; }
+        const base = new Image();
+        base.onload = () => {
+          const sideways = degrees % 180 !== 0;
+          const canvas = document.createElement("canvas");
+          canvas.width = sideways ? base.naturalHeight : base.naturalWidth;
+          canvas.height = sideways ? base.naturalWidth : base.naturalHeight;
+          const ctx = canvas.getContext("2d");
+          ctx.translate(canvas.width / 2, canvas.height / 2);
+          ctx.rotate((degrees * Math.PI) / 180);
+          ctx.drawImage(base, -base.naturalWidth / 2, -base.naturalHeight / 2);
+          canvas.toBlob((blob) => {
+            // A quick second click may have finished first.
+            if (!blob || img.dataset.rotation !== String(degrees)) return;
+            const url = URL.createObjectURL(blob);
+            img.dataset.rotatedUrl = url;
+            img.src = url;
+          });
+        };
+        base.src = original;
+      }
+
+      function addRotateControl(holder, img, docKey, label) {
+        const bar = document.createElement("div");
+        bar.className = "highlight-tools";
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "rotate-page-btn";
+        btn.textContent = label;
+        btn.addEventListener("click", () => {
+          const next = ((pageRotation.get(docKey) || 0) + 90) % 360;
+          pageRotation.set(docKey, next);
+          drawRotated(img, next);
+        });
+        bar.appendChild(btn);
+        holder.appendChild(bar);
+        holder.appendChild(img);
+        const remembered = pageRotation.get(docKey) || 0;
+        if (remembered) drawRotated(img, remembered);
+      }
+
+      // ---- is the model on the graphics card? -----------------------------
+      // After a driver fault the model once ran on the CPU for days, and an
+      // answer took five minutes with nothing on screen to say why. See
+      // app/gpu_health.py. Asked on arrival, now and then, and while an answer
+      // is being written, when a fallback shows within seconds.
+      let gpuHealthTimer = null;
+      let gpuHealthBusyTimer = null;
+
+      async function refreshGpuHealth() {
+        const el = document.getElementById("gpuNotice");
+        if (!el || !token) return;
+        try {
+          const h = await api("/student/runtime/health");
+          el.textContent = h.degraded ? st("gpuSlowNotice") : "";
+          el.classList.toggle("hidden", !h.degraded);
+        } catch (err) {
+          /* keep the last state; a failed check is not news */
+        }
+      }
+
+      function startGpuHealth() {
+        if (gpuHealthTimer) return;
+        refreshGpuHealth();
+        gpuHealthTimer = setInterval(refreshGpuHealth, 180000);
+      }
+
+      function watchGpuWhileWaiting(on) {
+        if (on && !gpuHealthBusyTimer) {
+          gpuHealthBusyTimer = setInterval(refreshGpuHealth, 10000);
+        } else if (!on && gpuHealthBusyTimer) {
+          clearInterval(gpuHealthBusyTimer);
+          gpuHealthBusyTimer = null;
+          // The answer that just finished carries its own speed.
+          refreshGpuHealth();
+        }
+      }
+
+      // A Word document has no pages to show: the passage is shown in its
+      // place, between the text before and after it (see
+      // _render_highlight_response in app/main.py).
+      function renderTextContext(data) {
+        const box = document.createElement("div");
+        box.className = "text-context";
+        const tail = (s, n) => (s.length > n ? "…" + s.slice(-n) : s);
+        const head = (s, n) => (s.length > n ? s.slice(0, n) + "…" : s);
+        box.innerHTML = (data.before ? `<p class="ctx-dim">${escapeHtml(tail(String(data.before), 500))}</p>` : "")
+          + `<p><mark>${escapeHtml(String(data.passage || ""))}</mark></p>`
+          + (data.after ? `<p class="ctx-dim">${escapeHtml(head(String(data.after), 500))}</p>` : "");
+        return box;
+      }
+
       async function loadStudentHighlight(btn) {
         const holder = btn.parentElement.querySelector(".highlight-view");
         if (!holder) return;
@@ -465,17 +750,21 @@
           + `&page=${encodeURIComponent(btn.dataset.page)}&chunk_index=${encodeURIComponent(btn.dataset.chunk)}`;
         const timer = startBusyButton(btn, st("working"));
         try {
-          const resp = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+          const resp = await fetch(url, { credentials: "same-origin" });
           if (!resp.ok) {
-            let msg = `HTTP ${resp.status}`;
-            try { msg = (await resp.json()).detail || msg; } catch (e) {}
-            throw new Error(msg);
+            let detail = "";
+            try { detail = (await resp.json()).detail || ""; } catch (e) {}
+            throw new Error(localizeError(detail, resp.status, studentUiLang));
           }
-          const blob = await resp.blob();
-          const img = document.createElement("img");
-          img.src = URL.createObjectURL(blob);
-          img.alt = st("showInText");
-          holder.appendChild(img);
+          if ((resp.headers.get("content-type") || "").includes("application/json")) {
+            holder.appendChild(renderTextContext(await resp.json()));
+          } else {
+            const blob = await resp.blob();
+            const img = document.createElement("img");
+            img.src = URL.createObjectURL(blob);
+            img.alt = st("showInText");
+            addRotateControl(holder, img, String(btn.dataset.doc || ""), st("rotatePage"));
+          }
           holder.dataset.loaded = "1";
           btn.textContent = st("hideInText");
         } catch (err) {
@@ -485,18 +774,19 @@
         }
       }
 
-      document.getElementById("studentSources").addEventListener("click", (ev) => {
-        const btn = ev.target.closest("[data-action='show-in-text']");
-        if (btn) loadStudentHighlight(btn);
-      });
+      for (const id of ["studentSources", "studentReferenceMentions"]) {
+        document.getElementById(id).addEventListener("click", (ev) => {
+          const btn = ev.target.closest("[data-action='show-in-text']");
+          if (btn) loadStudentHighlight(btn);
+        });
+      }
 
       function renderStudentReferenceMentions(container, data) {
         container.innerHTML = "";
         const mentions = Array.isArray(data?.reference_mentions) ? data.reference_mentions : [];
-        if (!mentions.length) {
-          container.innerHTML = `<div class="small">${escapeHtml(st("noReferenceMentions"))}</div>`;
-          return;
-        }
+        const block = document.getElementById("studentReferenceMentionsBlock");
+        if (block) block.classList.toggle("hidden", !mentions.length);
+        if (!mentions.length) return;
         mentions.forEach((m) => {
           const div = document.createElement("div");
           div.className = "source";
@@ -504,10 +794,15 @@
           const page = escapeHtml(String(m.page_start ?? "?"));
           const full = String(m.content || "");
           const short = full.length > 260 ? `${full.slice(0, 260)}...` : full;
+          const canShow = m.document_id != null && m.page_start != null && m.chunk_index != null;
+          const showBtn = canShow
+            ? `<button class="show-in-text-btn" data-action="show-in-text" data-doc="${escapeHtml(String(m.document_id))}" data-page="${escapeHtml(String(m.page_start))}" data-chunk="${escapeHtml(String(m.chunk_index))}">${escapeHtml(st("showInText"))}</button>`
+            : "";
           div.innerHTML = `
-            <div class="small">${filename} · p${page}</div>
+            <div class="small">${filename} · ${escapeHtml(studentUiLang === "en" ? "page" : "side")} ${page}</div>
             <div>${escapeHtml(short)}</div>
-            <details><summary>${escapeHtml(studentUiLang === "en" ? "Show full excerpt" : "Vis hele uddraget")}</summary>${escapeHtml(full)}</details>
+            ${showBtn}
+            <div class="highlight-view"></div>
           `;
           container.appendChild(div);
         });
@@ -526,6 +821,33 @@
           clearInterval(timer);
           thinkingIntervals.delete(el);
         }
+      }
+
+      // ---- Place in the queue ---------------------------------------------------
+      // A class asking at once waits in line for the model. "Tænker ..." for
+      // two minutes looks like RUCAI has stopped; a number does not.
+      let queueTimer = null;
+      let queueShown = 0;
+
+      async function pollQueue() {
+        try {
+          const q = await api("/student/queue");
+          // The answer may have arrived while this was on its way.
+          if (!queueTimer) return;
+          const n = q.waiting && q.ahead > 0 ? q.ahead + 1 : 0;
+          if (n === queueShown) return;
+          queueShown = n;
+          startThinking(studentState, n ? st("queuePosition").replace("{n}", n) : st("thinking"));
+        } catch (err) {
+          // Only a courtesy; the answer arrives either way.
+        }
+      }
+
+      function watchQueueWhileWaiting(on) {
+        clearInterval(queueTimer);
+        queueTimer = null;
+        queueShown = 0;
+        if (on) queueTimer = setInterval(pollQueue, 1500);
       }
 
       function startBusyButton(btn, label = st("working")) {
@@ -555,25 +877,176 @@
         return null;
       }
 
+      // ---- Server errors in the reader's language ----------------------------
+      // The API answers in English (and tests pin those strings). Teachers and
+      // students read Danish, so known messages are translated here; anything
+      // unknown is shown as sent rather than hidden.
+      const ERRORS_DA = {
+        "Block not found.": "Kursusgangen findes ikke længere. Genindlæs siden.",
+        "Choose 'digital' or 'hand_scanned' when confirming.": "Vælg, om teksten er en digital PDF eller en scanning.",
+        "Could not generate unique instance code.": "Kunne ikke lave en unik kode til chatvinduet. Prøv igen.",
+        "Course is locked. Unlock it on the course page before editing materials or prompts.": "Kurset er låst, så tekster og instruktioner ikke kan ændres.",
+        "Course not found.": "Kurset findes ikke længere. Genindlæs siden.",
+        "Document file is missing on disk.": "Filen til teksten mangler på serveren. Upload den igen.",
+        "Document not found.": "Teksten findes ikke længere. Genindlæs siden.",
+        "Exercise not found.": "Øvelsen findes ikke længere. Genindlæs siden.",
+        "Ingest job not found.": "Indlæsningen kunne ikke findes. Genindlæs siden.",
+        "Instance is inactive. Activate it before previewing the student view.": "Chatvinduet er slået fra. Slå det til, før du åbner forhåndsvisningen.",
+        "Instance not found.": "Chatvinduet findes ikke længere. Genindlæs siden.",
+        "Invalid instance code or password.": "Forkert kode eller adgangskode.",
+        "Invalid username or password.": "Forkert brugernavn eller adgangskode.",
+        "No active course.": "Vælg eller opret et kursus først.",
+        "No active course. Create or choose a course first.": "Vælg eller opret et kursus først.",
+        "No file provided.": "Vælg en fil først.",
+        "Only PDF, DOCX and PPTX files are supported.": "RUCAI kan kun læse PDF-, DOCX- og PPTX-filer.",
+        "Passage not found in this chat window.": "Uddraget findes ikke i dette chatvindue.",
+        "Passage not found.": "Uddraget findes ikke længere.",
+        "Session expired or invalid.": "Du er blevet logget ud. Log ind igen.",
+        "Source file is no longer available.": "Den oprindelige fil er ikke længere tilgængelig.",
+        "Student session expired or invalid.": "Din session er udløbet. Log ind igen med koden.",
+        "Too many login attempts. Try again later.": "For mange loginforsøg. Vent et par minutter, og prøv igen.",
+        "Unknown library.": "Samlingen findes ikke.",
+        "Uploaded file not found for this course.": "Filen blev ikke fundet i kurset. Upload den igen.",
+        "instance_code must be between 6 and 24 characters.": "Koden skal være 6-24 tegn lang.",
+        "instance_code must use uppercase A-Z and digits 2-9 (without 0/1).": "Koden må kun have store bogstaver A-Z og tallene 2-9 (ikke 0 og 1).",
+        "OpenRouter rejected the API key (401). Check the key under AI-model settings.": "OpenRouter afviste API-nøglen. Tjek nøglen under Indstillinger → KI-model.",
+        "OpenRouter reports insufficient credit (402). Top up the account balance.": "OpenRouter-kontoen mangler kredit. Fyld kontoen op hos OpenRouter.",
+        "OpenRouter rate limit reached (429). Wait a moment and try again.": "OpenRouter har for travlt lige nu. Vent et øjeblik, og prøv igen.",
+        "OpenRouter is selected but no API key is stored. Add a key under AI-model settings.": "OpenRouter er valgt, men der er ingen API-nøgle. Tilføj en under Indstillinger → KI-model.",
+        "Missing OpenRouter API key.": "Der mangler en OpenRouter API-nøgle.",
+        "OpenRouter returned no choices.": "KI-modellen sendte et ufuldstændigt svar. Prøv igen.",
+        "Ollama response missing response.": "KI-modellen sendte et ufuldstændigt svar. Prøv igen.",
+      };
+      const ERROR_PATTERNS_DA = [
+        [/^Course has (\d+) active student window/, (m) => `Kurset har ${m[1]} aktive chatvinduer. Slå dem fra eller slet dem, før du sletter kurset.`],
+        [/^OpenRouter error (\d+): ?(.*)$/, (m) => `OpenRouter svarede med en fejl (${m[1]})${m[2] ? ": " + m[2] : "."}`],
+        [/^(Invalid scan_modes_json|scan_modes?_|scan_mode must)/, () => "Uploaden kunne ikke gennemføres. Genindlæs siden, og prøv igen."],
+        [/^HTTP (\d+)$/, (m) => `Der skete en fejl på serveren (${m[1]}). Prøv igen.`],
+      ];
+
+      function localizeError(detail, status, lang) {
+        const da = lang !== "en";
+        // FastAPI's own validation errors arrive as a list of objects.
+        if (Array.isArray(detail) || (detail && typeof detail === "object")) {
+          return da ? "Et af felterne er ikke udfyldt rigtigt. Tjek formularen, og prøv igen."
+                    : "One of the fields is not filled in correctly. Check the form and try again.";
+        }
+        const text = String(detail || `HTTP ${status}`);
+        if (!da) return text;
+        if (ERRORS_DA[text]) return ERRORS_DA[text];
+        for (const [re, make] of ERROR_PATTERNS_DA) {
+          const m = text.match(re);
+          if (m) return make(m);
+        }
+        return text;
+      }
+
+      function networkErrorText(lang) {
+        return lang === "en"
+          ? "Could not reach RUCAI. Check your internet connection and try again."
+          : "Kunne ikke få forbindelse til RUCAI. Tjek din internetforbindelse, og prøv igen.";
+      }
+
       async function api(path, options = {}) {
         const headers = options.headers || {};
-        if (token) headers["Authorization"] = `Bearer ${token}`;
-        const resp = await fetch(path, { ...options, headers });
+        options.credentials = "same-origin";  // send the session cookie
+        let resp;
+        try {
+          resp = await fetch(path, { ...options, headers });
+        } catch (err) {
+          throw new Error(networkErrorText(studentUiLang));
+        }
         const isJson = (resp.headers.get("content-type") || "").includes("application/json");
         const data = isJson ? await resp.json() : await resp.text();
         if (!resp.ok) {
-          let detail = typeof data === "object" && data ? (data.detail ?? data) : data;
-          if (Array.isArray(detail)) detail = detail.map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join("; ");
-          if (typeof detail === "object" && detail !== null) detail = JSON.stringify(detail);
-          throw new Error(String(detail || `HTTP ${resp.status}`));
+          const detail = typeof data === "object" && data ? (data.detail ?? data) : (isJson ? data : "");
+          const err = new Error(localizeError(detail, resp.status, studentUiLang));
+          err.status = resp.status;
+          throw err;
         }
+        // Waiting for a long answer is not idling.
+        noteActivity();
         return data;
+      }
+
+      // Opening hours. The server decides; this only mirrors its answer so a
+      // student is told the window is closed before typing, not after.
+      let windowClosed = false;
+      let openStateTimer = null;
+      let lastOpenState = null;
+      const HOURS_DAYS = {
+        da: ["mandag", "tirsdag", "onsdag", "torsdag", "fredag", "lørdag", "søndag"],
+        en: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
+      };
+
+      function cphParts(iso) {
+        const parts = new Intl.DateTimeFormat("en-GB", {
+          timeZone: "Europe/Copenhagen", weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+        }).formatToParts(new Date(iso));
+        const get = (type) => (parts.find((x) => x.type === type) || {}).value || "";
+        const day = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].indexOf(get("weekday"));
+        return { day, clock: `${get("hour")}:${get("minute")}` };
+      }
+
+      function hoursMoment(iso) {
+        const { day, clock } = cphParts(iso);
+        const lang = studentUiLang === "en" ? "en" : "da";
+        const name = HOURS_DAYS[lang][day] || "";
+        return lang === "en" ? `${name} at ${clock}` : `${name} kl. ${clock}`;
+      }
+
+      function applyOpenState(inst) {
+        lastOpenState = inst;
+        const banner = document.getElementById("studentHoursBanner");
+        const question = document.getElementById("studentQuestion");
+        const askBtn = document.getElementById("studentAskBtn");
+        const slots = inst.opening_hours || [];
+        // A teacher's preview sees the real state but is not held to it: the
+        // server lets it ask, so the controls stay live.
+        const closedForStudents = inst.open_now === false;
+        windowClosed = closedForStudents && !inst.preview;
+        if (question) question.disabled = windowClosed;
+        if (askBtn && !askBtn.classList.contains("busy")) askBtn.disabled = windowClosed;
+        if (!banner) return;
+        if (closedForStudents && inst.preview) {
+          banner.className = "hours-banner is-open";
+          banner.textContent = inst.next_open
+            ? st("hoursPreviewClosed").replace("{moment}", hoursMoment(inst.next_open))
+            : st("hoursPreviewClosedNoNext");
+        } else if (windowClosed) {
+          banner.className = "hours-banner is-closed";
+          banner.textContent = inst.next_open
+            ? st("hoursClosedUntil").replace("{moment}", hoursMoment(inst.next_open))
+            : st("hoursClosed");
+        } else if (slots.length && inst.closes_at) {
+          banner.className = "hours-banner is-open";
+          banner.textContent = st("hoursOpenUntil").replace("{time}", cphParts(inst.closes_at).clock);
+        } else {
+          banner.className = "hours-banner hidden";
+          banner.textContent = "";
+        }
+      }
+
+      async function refreshOpenState() {
+        if (!token) return;
+        try {
+          const data = await api("/student/instance");
+          applyOpenState(data.instance);
+        } catch (err) {
+          // Deliberately quiet. refreshStudentMeta signs the student out on
+          // any error; a missed poll every minute must never do that.
+        }
       }
 
       async function refreshStudentMeta() {
         try {
           const data = await api("/student/instance");
-          instanceTitle.textContent = data.instance.name || st("chatWindow");
+          instanceTitle.textContent = PORTAL ? PORTAL.name : (data.instance.name || st("chatWindow"));
+          studentRoles = data.instance.roles || [];
+          if (!studentRoles.some((r) => r.id === studentRoleId)) studentRoleId = studentRoles.length ? studentRoles[0].id : null;
+          applyOpenState(data.instance);
+          if (!openStateTimer) openStateTimer = setInterval(refreshOpenState, 60000);
+          startGpuHealth();
           const note = document.getElementById("studentModelNote");
           if (note && data.instance.model) {
             const where = data.instance.model_is_local ? st("modelLocal") : st("modelHosted");
@@ -586,10 +1059,10 @@
           refreshStudentUsage();
           loginCard.classList.add("hidden");
           studentCard.classList.remove("hidden");
+          noteActivity();
           applyStudentI18n();
         } catch (err) {
           token = "";
-          if (!previewMode) localStorage.removeItem("rucai_student_token");
           loginCard.classList.remove("hidden");
           studentCard.classList.add("hidden");
           loginState.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
@@ -597,6 +1070,47 @@
       }
 
       let studentConversationId = null;
+      // The window's bots, and the one a new conversation will be with.
+      let studentRoles = [];
+      let studentRoleId = null;
+      let conversationRoles = {};
+
+      function renderStudentRoles() {
+        const bar = document.getElementById("studentRoleBar");
+        if (!bar) return;
+        if (!studentRoles.length) {
+          bar.classList.add("hidden");
+          bar.innerHTML = "";
+          return;
+        }
+        const current = studentRoles.find((r) => r.id === studentRoleId) || studentRoles[0];
+        const line = `<div class="role-current">${escapeHtml(st("roleTalkingTo"))} <strong>${escapeHtml(current.name)}</strong>`
+          + `${current.description ? ` – ${escapeHtml(current.description)}` : ""}</div>`;
+        bar.innerHTML = studentRoles.length === 1
+          ? line
+          : `<div class="role-current">${escapeHtml(st("roleChoose"))}</div><div class="role-choices" role="group">`
+            + studentRoles.map((r) => `<button type="button" class="role-choice${r.id === current.id ? " active" : ""}" data-role-id="${r.id}" aria-pressed="${r.id === current.id}">`
+              + `<strong>${escapeHtml(r.name)}</strong>${r.description ? `<span>${escapeHtml(r.description)}</span>` : ""}</button>`).join("")
+            + `</div><div class="role-hint">${escapeHtml(st("roleSwitchHint"))}</div>`;
+        bar.classList.remove("hidden");
+      }
+
+      function roleName(roleId) {
+        const r = studentRoles.find((x) => x.id === roleId);
+        return r ? r.name : "";
+      }
+
+      document.getElementById("studentRoleBar").addEventListener("click", (ev) => {
+        const btn = ev.target.closest("[data-role-id]");
+        if (!btn) return;
+        const id = Number(btn.getAttribute("data-role-id"));
+        if (id === studentRoleId) return;
+        studentRoleId = id;
+        // A conversation stays with its bot; another bot is a new one.
+        if (studentConversationId) startNewStudentConversation();
+        renderStudentRoles();
+        refreshStudentConversations();
+      });
 
       async function refreshStudentConversations() {
         const list = document.getElementById("studentConversations");
@@ -608,10 +1122,13 @@
             list.innerHTML = `<div class="small" style="padding:4px 2px;">${escapeHtml(st("noConversations"))}</div>`;
             return;
           }
+          conversationRoles = Object.fromEntries(items.map((c) => [String(c.id), c.role_id ?? null]));
           list.innerHTML = items.map((c) => {
             const title = (c.title || "").trim() || st("untitled");
             const active = String(c.id) === String(studentConversationId) ? " active" : "";
-            return `<div class="side-item"><button type="button" class="open${active}" data-open="${c.id}" title="${escapeHtml(title)}">${escapeHtml(title)}</button>`
+            // With several bots, which one a conversation was with.
+            const who = studentRoles.length > 1 && c.role_id ? `<span class="conv-role">${escapeHtml(roleName(c.role_id))}</span>` : "";
+            return `<div class="side-item"><button type="button" class="open${active}" data-open="${c.id}" title="${escapeHtml(title)}">${escapeHtml(title)}${who}</button>`
               + `<button type="button" class="remove" data-remove="${c.id}" aria-label="${escapeHtml(st("deleteConversation"))}">×</button></div>`;
           }).join("");
         } catch (err) {
@@ -622,6 +1139,11 @@
       async function openStudentConversation(id) {
         try {
           studentConversationId = Number(id);
+          const convRole = conversationRoles[String(id)];
+          if (convRole && studentRoles.some((r) => r.id === convRole)) {
+            studentRoleId = convRole;
+            renderStudentRoles();
+          }
           answerEl.textContent = "";
           sourcesEl.innerHTML = "";
           studentReferenceMentionsEl.innerHTML = "";
@@ -687,6 +1209,13 @@
         // than absent ones.
         const wrap = document.getElementById("studentSourcesWrap");
         if (!wrap) return;
+        if (PORTAL) {
+          // The portal's sources are fixed; a choice that changes nothing
+          // would only raise the question of what it does.
+          wrap.classList.add("hidden");
+          studentSources = PORTAL.sources || "ppl";
+          return;
+        }
         try {
           const data = await api("/student/library");
           wrap.classList.toggle("hidden", !data.available);
@@ -696,6 +1225,26 @@
           studentSources = "course";
         }
       }
+
+      // A study mode applies to one question, then clears: it is a request for
+      // this explanation, not a setting the student has to remember to undo.
+      let studentStudyMode = "";
+
+      function clearStudyMode() {
+        studentStudyMode = "";
+        document.querySelectorAll("#studentStudyWrap .mode-chip")
+          .forEach((b) => b.classList.remove("active"));
+      }
+
+      document.getElementById("studentStudyWrap").addEventListener("click", (ev) => {
+        const chip = ev.target.closest("[data-study]");
+        if (!chip) return;
+        const picked = chip.getAttribute("data-study");
+        studentStudyMode = studentStudyMode === picked ? "" : picked;
+        document.querySelectorAll("#studentStudyWrap .mode-chip").forEach((b) => {
+          b.classList.toggle("active", b.getAttribute("data-study") === studentStudyMode);
+        });
+      });
 
       document.getElementById("studentSourcesWrap").addEventListener("click", (ev) => {
         const chip = ev.target.closest("[data-sources]");
@@ -708,7 +1257,7 @@
 
       async function refreshStudentDocuments() {
         try {
-          const data = await api("/student/documents");
+          const data = await api(PORTAL ? "/student/library" : "/student/documents");
           const docs = data.documents || [];
           if (!docs.length) {
             studentDocsEl.innerHTML = `<div class="small">${escapeHtml(st("noDocs"))}</div>`;
@@ -750,8 +1299,55 @@
         }
       }
 
-      document.getElementById("studentLoginBtn").addEventListener("click", async () => {
+      document.getElementById("studentPwEye").addEventListener("click", () => {
+        const input = document.getElementById("instancePassword");
+        const btn = document.getElementById("studentPwEye");
+        const show = input.type === "password";
+        input.type = show ? "text" : "password";
+        btn.classList.toggle("on", show);
+        btn.setAttribute("aria-pressed", String(show));
+      });
+
+
+      // Ask the browser to offer "Save password". A login sent by script is
+      // easy for Chrome to miss; this tells it plainly that one succeeded.
+      function rememberLogin(id, password) {
         try {
+          if (window.PasswordCredential && navigator.credentials && id && password) {
+            navigator.credentials.store(new PasswordCredential({ id, password, name: id })).catch(() => {});
+          }
+        } catch (err) { /* a convenience only */ }
+      }
+
+      // The window's code is the username a saved password belongs to; a
+      // portal has a real username field of its own.
+      (() => {
+        const codeField = document.getElementById("windowCodeField");
+        if (PORTAL) codeField.remove();
+        else codeField.value = defaultInstanceCode;
+      })();
+
+      document.getElementById("studentLoginForm").addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        try {
+          if (PORTAL) {
+            const username = document.getElementById("portalUsername").value.trim();
+            const pw = document.getElementById("instancePassword").value.trim();
+            if (!username || !pw) {
+              loginState.innerHTML = `<span class="err">${escapeHtml(st("fillBoth"))}</span>`;
+              return;
+            }
+            await api(PORTAL.login, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ username, password: pw }),
+            });
+            rememberLogin(username, pw);
+            token = "signed-in";
+            loginState.innerHTML = `<span class="ok">${escapeHtml(st("loggedIn"))}</span>`;
+            await refreshStudentMeta();
+            return;
+          }
           const instance_code = defaultInstanceCode;
           const password = document.getElementById("instancePassword").value.trim();
           if (!instance_code) {
@@ -767,8 +1363,8 @@
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ instance_code, password }),
           });
-          token = data.token;
-          localStorage.setItem("rucai_student_token", token);
+          rememberLogin(instance_code, password);
+          token = "signed-in";
           loginState.innerHTML = `<span class="ok">${escapeHtml(st("loggedIn"))}</span>`;
           await refreshStudentMeta();
         } catch (err) {
@@ -790,9 +1386,41 @@
       studentUiLangEnBtn.addEventListener("click", async () => { await setStudentUiLang("en"); });
 
 
-      document.getElementById("studentLogoutBtn").addEventListener("click", () => {
+      // Same idle rule as the teacher side, and for the same reason: a window
+      // left open on a shared machine should not stay signed in.
+      const IDLE_MS = Math.max(60, Number(window.RUCAI_IDLE_SECONDS) || 1800) * 1000;
+      let idleTimer = null;
+
+      async function endSessionForIdling() {
+        try {
+          await fetch("/student/logout", { method: "POST", credentials: "same-origin" });
+        } catch (err) {
+          // The browser should stop showing the chat regardless.
+        }
         token = "";
-        localStorage.removeItem("rucai_student_token");
+        loginCard.classList.remove("hidden");
+        studentCard.classList.add("hidden");
+        studentChatHistoryEl.innerHTML = "";
+        loginState.innerHTML = `<span class="err">${escapeHtml(st("idleLoggedOut"))}</span>`;
+      }
+
+      function noteActivity() {
+        if (!token) return;
+        if (idleTimer) clearTimeout(idleTimer);
+        idleTimer = setTimeout(endSessionForIdling, IDLE_MS);
+      }
+
+      for (const ev of ["mousedown", "keydown", "scroll", "touchstart"]) {
+        document.addEventListener(ev, noteActivity, { passive: true });
+      }
+
+      document.getElementById("studentLogoutBtn").addEventListener("click", async () => {
+        try {
+          await fetch("/student/logout", { method: "POST", credentials: "same-origin" });
+        } catch (err) {
+          // Showing the login card matters more than the call succeeding.
+        }
+        token = "";
         loginCard.classList.remove("hidden");
         studentCard.classList.add("hidden");
         loginState.innerHTML = "";
@@ -801,6 +1429,10 @@
 
       document.getElementById("studentAskBtn").addEventListener("click", async () => {
         const studentAskBtn = document.getElementById("studentAskBtn");
+        if (windowClosed) {
+          await refreshOpenState();
+          return;
+        }
         const busyTimer = startBusyButton(studentAskBtn, st("working"));
         try {
           const message = document.getElementById("studentQuestion").value.trim();
@@ -812,6 +1444,8 @@
             return;
           }
           startThinking(studentState, st("thinking"));
+          watchGpuWhileWaiting(true);
+          watchQueueWhileWaiting(true);
           answerEl.textContent = "";
           sourcesEl.innerHTML = "";
           studentReferenceMentionsEl.innerHTML = "";
@@ -825,15 +1459,22 @@
               ui_language: studentUiLang,
               answer_language: answerLanguage,
               sources: studentSources,
+              study_mode: studentStudyMode,
               conversation_id: studentConversationId,
+              role_id: studentRoleId,
             }),
           });
           stopThinking(studentState);
+          clearStudyMode();
           studentState.innerHTML = `<span class="ok">${escapeHtml(st("done"))}</span> <span class="mono">${escapeHtml(st("sourceLabel"))}=${data.source_count ?? 0} | ${escapeHtml(st("chunkLabel"))}=${data.chunk_count ?? 0}</span>`;
           renderGroupedSources(sourcesEl, data);
           answerEl.innerHTML = markdownToHtml(data.answer || "", citationRefsFromData(data), "student-source-ref");
           renderStudentReferenceMentions(studentReferenceMentionsEl, data);
           if (data.conversation_id) studentConversationId = Number(data.conversation_id);
+          if (data.role_id && data.role_id !== studentRoleId) {
+            studentRoleId = data.role_id;
+            renderStudentRoles();
+          }
           await refreshStudentConversations();
           refreshStudentUsage();
           document.getElementById("studentQuestion").value = "";
@@ -842,7 +1483,12 @@
           stopThinking(studentState);
           studentState.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
         } finally {
+          watchQueueWhileWaiting(false);
+          watchGpuWhileWaiting(false);
           stopBusyButton(studentAskBtn, busyTimer);
+          // stopBusyButton re-enables the button unconditionally; a window
+          // that closed mid-session has to switch it back off.
+          refreshOpenState();
         }
       });
 
@@ -860,7 +1506,17 @@
 
       (async () => {
         applyStudentI18n();
-        if (!token) return;
+        if (!token) {
+          // The session cookie is invisible to this script, so the only way
+          // to know whether one is still valid is to ask the server.
+          try {
+            const probe = await fetch("/student/instance", { credentials: "same-origin" });
+            if (!probe.ok) return;
+            token = "signed-in";
+          } catch (err) {
+            return;
+          }
+        }
         await refreshStudentMeta();
       })();
     </script>

@@ -42,7 +42,7 @@ def test_auto_synthesis_adds_representative_chunks_for_course_coverage(monkeypat
             }
         ]
 
-    def fake_representative_chunks(_settings, _course_id, *, limit_sources=20):
+    def fake_representative_chunks(_settings, _course_id, *, limit_sources=20, document_ids=None):
         return [
             {
                 "filename": f"doc-{idx}.pdf",

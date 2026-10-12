@@ -5,6 +5,11 @@ from app import exercises as exercises_module
 from app.exercises import build_exercise_prompt
 
 
+# Drafting with no text at all is refused now, so tests about other things
+# need something to build on.
+_ONE_EXCERPT = [{"filename": "a.pdf", "page_start": 1, "content": "Uddrag om framing."}]
+
+
 def _course():
     return {
         "id": 7,
@@ -98,7 +103,7 @@ def test_generate_exercise_draft(client: TestClient, auth_headers, monkeypatch):
 def test_generate_unknown_type_falls_back(client: TestClient, auth_headers, monkeypatch):
     monkeypatch.setattr(main, "get_active_course", lambda conn, username: _course())
     monkeypatch.setattr(
-        exercises_module, "gather_exercise_context", lambda settings, course_id, filenames, topic: []
+        exercises_module, "gather_exercise_context", lambda settings, course_id, filenames, topic: _ONE_EXCERPT
     )
     monkeypatch.setattr(exercises_module, "generate_answer", lambda prompt, settings: "x")
 
@@ -159,7 +164,7 @@ def test_generate_maps_llm_timeout_to_504(client: TestClient, auth_headers, monk
 
     monkeypatch.setattr(main, "get_active_course", lambda conn, username: _course())
     monkeypatch.setattr(
-        exercises_module, "gather_exercise_context", lambda settings, course_id, filenames, topic: []
+        exercises_module, "gather_exercise_context", lambda settings, course_id, filenames, topic: _ONE_EXCERPT
     )
 
     def timeout_generate(prompt, settings):
@@ -181,7 +186,7 @@ def test_generate_maps_llm_connect_error_to_502(client: TestClient, auth_headers
 
     monkeypatch.setattr(main, "get_active_course", lambda conn, username: _course())
     monkeypatch.setattr(
-        exercises_module, "gather_exercise_context", lambda settings, course_id, filenames, topic: []
+        exercises_module, "gather_exercise_context", lambda settings, course_id, filenames, topic: _ONE_EXCERPT
     )
 
     def broken_generate(prompt, settings):

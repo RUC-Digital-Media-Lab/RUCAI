@@ -3,8 +3,11 @@ from __future__ import annotations
 import io
 import re
 import statistics
+import threading
+import unicodedata
+from collections import OrderedDict
 from pathlib import Path
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 import pypdfium2 as pdfium
 from PIL import Image, ImageDraw
@@ -112,6 +115,101 @@ def _drop_isolated_lines(
     return rects[start:end] if start < end else rects
 
 
+# ---- pages without a text layer ---------------------------------------------
+# A scanned page has no text to search, so the highlight used to be missing
+# and "Vis i teksten" showed the page bare. The page is read by OCR when the
+# passage is asked for, and the lines whose words are the passage's words are
+# marked. OCR takes a few seconds, so a page's reading is kept for the next
+# click.
+
+_OCR_CACHE: "OrderedDict[tuple, List[Tuple[Tuple[float, float, float, float], str]]]" = OrderedDict()
+_OCR_CACHE_MAX = 48
+_OCR_LOCK = threading.Lock()
+# A line is part of the passage when this share of its word pairs is.
+_LINE_MATCH_SHARE = 0.5
+
+
+def _fold_words(text: str) -> List[str]:
+    """Words for matching OCR against stored text: the OCR model that marks
+    the page may read å as a and ø as o, so both sides are folded."""
+    folded = str(text or "").lower().replace("æ", "ae").replace("ø", "o")
+    folded = unicodedata.normalize("NFKD", folded)
+    folded = "".join(ch for ch in folded if not unicodedata.combining(ch))
+    return [w for w in re.findall(r"[a-z0-9]+", folded) if len(w) >= 4]
+
+
+def _ocr_lines(cache_key: tuple, image) -> List[Tuple[Tuple[float, float, float, float], str]]:
+    with _OCR_LOCK:
+        if cache_key in _OCR_CACHE:
+            _OCR_CACHE.move_to_end(cache_key)
+            return _OCR_CACHE[cache_key]
+        import numpy as np
+
+        from .orientation import _ocr
+
+        out = _ocr()(np.array(image.convert("RGB")))
+        lines = []
+        for box, text in zip(out.boxes if out.boxes is not None else [], out.txts or []):
+            xs = [float(p[0]) for p in box]
+            ys = [float(p[1]) for p in box]
+            lines.append(((min(xs), min(ys), max(xs), max(ys)), str(text)))
+        _OCR_CACHE[cache_key] = lines
+        while len(_OCR_CACHE) > _OCR_CACHE_MAX:
+            _OCR_CACHE.popitem(last=False)
+        return lines
+
+
+def ocr_passage_rects(
+    lines: List[Tuple[Tuple[float, float, float, float], str]], passage: str
+) -> List[Tuple[float, float, float, float]]:
+    """Pixel boxes of the OCR lines that belong to the passage."""
+    # Word pairs in order, not single words: a running head such as
+    # "KAPITEL 9 ANALYSE AF MEDIEINDHOLD" shares words with the passage, but
+    # not their order.
+    passage_words = _fold_words(passage)
+    wanted = set(zip(passage_words, passage_words[1:]))
+    marked = []
+    for i, (_, text) in enumerate(lines):
+        words = _fold_words(text)
+        pairs = list(zip(words, words[1:]))
+        if pairs and sum(p in wanted for p in pairs) / len(pairs) >= _LINE_MATCH_SHARE:
+            marked.append(i)
+    # A lone line elsewhere on the page that happens to share words (a
+    # running head, a caption) is not part of the passage.
+    if len(marked) > 2:
+        keep = set(marked)
+        marked = [i for i in marked if (i - 1 in keep or i + 1 in keep or i - 2 in keep or i + 2 in keep)]
+    return [lines[i][0] for i in _fill_gaps(lines, marked)]
+
+
+def _fill_gaps(lines, marked: List[int]) -> List[int]:
+    """Mark a line that sits in the same column between two marked lines.
+
+    OCR reads a line here and there slightly differently from the stored
+    text, which left unmarked stripes inside the passage. Column is judged by
+    position, not by order: OCR orders the lines of a two-page spread across
+    both pages, so neighbours in the list may be on the other page.
+    """
+    chosen = set(marked)
+
+    def overlaps(a, b) -> bool:
+        width = max(1.0, min(a[2] - a[0], b[2] - b[0]))
+        return min(a[2], b[2]) - max(a[0], b[0]) > 0.5 * width
+
+    for i, (box, _) in enumerate(lines):
+        if i in chosen:
+            continue
+        height = max(1.0, box[3] - box[1])
+        above = [lines[j][0] for j in marked if lines[j][0][3] <= box[1] + 2 and overlaps(lines[j][0], box)]
+        below = [lines[j][0] for j in marked if lines[j][0][1] >= box[3] - 2 and overlaps(lines[j][0], box)]
+        if not above or not below:
+            continue
+        gap = min(b[1] for b in below) - max(a[3] for a in above)
+        if gap <= 5 * height:
+            chosen.add(i)
+    return sorted(chosen)
+
+
 def render_highlighted_page(
     pdf_path: str | Path,
     page_number: int,
@@ -144,6 +242,21 @@ def render_highlighted_page(
         rects = _line_rects(textpage, first_char, last_char)
 
     image = page.render(scale=scale).to_pil().convert("RGBA")
+    pixel_rects: List[Tuple[float, float, float, float]] = []
+    if not rects:
+        # No text layer to search, or one the passage is not in (a scanner's
+        # own OCR, often gibberish): read the page as it looks.
+        try:
+            cache_key = (str(path), path.stat().st_mtime, index, scale)
+            pixel_rects = ocr_passage_rects(_ocr_lines(cache_key, image), passage)
+        except Exception:
+            pixel_rects = []
+    if pixel_rects:
+        overlay = Image.new("RGBA", image.size, (0, 0, 0, 0))
+        draw = ImageDraw.Draw(overlay)
+        for left, top, right, bottom in pixel_rects:
+            draw.rectangle([left - 2, top - 1, right + 2, bottom + 1], fill=HIGHLIGHT_RGBA)
+        image = Image.alpha_composite(image, overlay)
     if rects:
         overlay = Image.new("RGBA", image.size, (0, 0, 0, 0))
         draw = ImageDraw.Draw(overlay)

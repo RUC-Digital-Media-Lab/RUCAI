@@ -147,6 +147,42 @@ def ensure_schema(settings: Settings) -> None:
             )
             if not cur.fetchone()[0]:
                 cur.execute("ALTER TABLE documents ADD COLUMN display_name TEXT;")
+            # What reading the file amounted to: pages read, pages turned
+            # upright, pages skipped as front matter or unreadable. Shown to
+            # the teacher beside the document.
+            cur.execute("ALTER TABLE documents ADD COLUMN IF NOT EXISTS ingest_report TEXT;")
+            # "Mit bibliotek": the same file in several courses is recognised by
+            # its content, and a text keeps its reference -- author, year,
+            # title -- wherever it is used. ref_source says whether RUCAI
+            # guessed it ('ai') or the teacher wrote or approved it ('teacher').
+            for column in ("file_sha256", "ref_title", "ref_authors", "ref_year", "ref_source"):
+                cur.execute(f"ALTER TABLE documents ADD COLUMN IF NOT EXISTS {column} TEXT;")
+            cur.execute("CREATE INDEX IF NOT EXISTS idx_documents_sha ON documents(file_sha256);")
+            # The Zotero item a text was fetched from: fetching the same
+            # collection again finds it, and the reference came from Zotero.
+            cur.execute("ALTER TABLE documents ADD COLUMN IF NOT EXISTS zotero_key TEXT;")
+            # A teacher's Zotero connection: their key, encrypted like the
+            # OpenRouter key, and whose library it opens.
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS zotero_accounts (
+                    username TEXT PRIMARY KEY,
+                    zotero_user_id TEXT NOT NULL,
+                    zotero_username TEXT,
+                    api_key_encrypted TEXT NOT NULL,
+                    api_key_hint TEXT,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                );
+                """
+            )
+            # 'material' is literature to answer from; 'draft' is a group's own
+            # text, uploaded for supervision feedback. A draft's passages are
+            # stored with the role 'draft', which every search leaves out, so
+            # it can never come back to the group as a source.
+            cur.execute(
+                "ALTER TABLE documents ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'material';"
+            )
+            cur.execute("ALTER TABLE ingest_jobs ADD COLUMN IF NOT EXISTS kind TEXT;")
 
             cur.execute(
                 """
@@ -191,33 +227,21 @@ def ensure_schema(settings: Settings) -> None:
                 ON chunks(document_id, chunk_role);
                 """
             )
-            # Backfill likely bibliography/reference chunks on existing data.
+            # Word search beside the meaning search (see keyword_query in
+            # app/search.py). The expression must match the queries exactly
+            # for the index to be used.
             cur.execute(
-                """
-                UPDATE chunks
-                SET chunk_role = 'reference'
-                WHERE chunk_role <> 'reference'
-                  AND (
-                    content ~* '(references|bibliography|acknowledgements|declaration of conflicting interests|litteratur|referencer|kildeliste|works cited)'
-                    OR content ~* '\\mdoi[:[:space:]]'
-                    OR content ~* '\\([12][0-9]{3}\\).+\\([12][0-9]{3}\\)'
-                  );
-                """
+                "ALTER TABLE chunks ADD COLUMN IF NOT EXISTS content_tsv tsvector "
+                "GENERATED ALWAYS AS (to_tsvector('simple', coalesce(content, ''))) STORED;"
             )
-            # Revert over-classification from older heuristics.
             cur.execute(
-                """
-                UPDATE chunks
-                SET chunk_role = 'content'
-                WHERE chunk_role = 'reference'
-                  AND NOT (
-                    content ~* '(references|bibliography|acknowledgements|declaration of conflicting interests|litteratur|referencer|kildeliste|works cited)'
-                    OR content ~* '\\mdoi[:[:space:]]'
-                    OR content ~* '\\([12][0-9]{3}\\).+\\([12][0-9]{3}\\)'
-                    OR content ~ ';.*;.*;'
-                  );
-                """
+                "CREATE INDEX IF NOT EXISTS idx_chunks_content_fts_col ON chunks USING GIN (content_tsv);"
             )
+            # Roles are no longer rewritten here. This used to re-mark every chunk
+            # containing the word "litteratur" as a reference list on each start,
+            # which hid most of some set texts from the model and would undo any
+            # reclassification. Roles are set at ingestion (app/content_roles.py)
+            # and existing data is reclassified with tools/reclassify_chunks.py.
 
             cur.execute(
                 """
@@ -365,6 +389,51 @@ def ensure_schema(settings: Settings) -> None:
                 ON sparring_messages(conversation_id);
                 """
             )
+            # What RUCAI prepared for a supervisor: a starter package before
+            # the first meeting ('kickoff') or feedback on a draft ('feedback').
+            # Kept, so the next meeting can build on the last one instead of
+            # starting from nothing.
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS supervision_notes (
+                    id BIGSERIAL PRIMARY KEY,
+                    course_id BIGINT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+                    kind TEXT NOT NULL,
+                    block_id BIGINT,
+                    document_id BIGINT,
+                    input_text TEXT NOT NULL DEFAULT '',
+                    note TEXT NOT NULL DEFAULT '',
+                    content TEXT NOT NULL,
+                    sources JSONB NOT NULL DEFAULT '[]'::jsonb,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                );
+                """
+            )
+            # A teacher's own chat-window roles, kept across courses.
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS instruction_templates (
+                    id BIGSERIAL PRIMARY KEY,
+                    owner_username TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    instructions TEXT NOT NULL,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                );
+                """
+            )
+            cur.execute(
+                "CREATE INDEX IF NOT EXISTS idx_instruction_templates_owner ON instruction_templates(owner_username);"
+            )
+            # A line the teacher writes to tell their roles apart in the gallery.
+            cur.execute(
+                "ALTER TABLE instruction_templates ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT '';"
+            )
+            cur.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_supervision_notes_course
+                ON supervision_notes(course_id, kind, created_at DESC);
+                """
+            )
             cur.execute(
                 """
                 CREATE TABLE IF NOT EXISTS exercises (
@@ -477,6 +546,60 @@ def ensure_schema(settings: Settings) -> None:
             )
             if not cur.fetchone()[0]:
                 cur.execute("ALTER TABLE bot_instances ADD COLUMN source_block_id BIGINT;")
+            # Opening hours for the window. NULL means always open -- the
+            # default, so every existing window keeps behaving as before.
+            cur.execute(
+                """
+                SELECT EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_name = 'bot_instances' AND column_name = 'opening_hours'
+                );
+                """
+            )
+            if not cur.fetchone()[0]:
+                cur.execute("ALTER TABLE bot_instances ADD COLUMN opening_hours JSONB;")
+            # The teacher's own description of the session -- typically pasted
+            # from Moodle, and typically true of that one session only.
+            cur.execute(
+                """
+                SELECT EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_name = 'course_blocks' AND column_name = 'description'
+                );
+                """
+            )
+            if not cur.fetchone()[0]:
+                cur.execute("ALTER TABLE course_blocks ADD COLUMN description TEXT;")
+            # A kursusgang's plan as pasted from Moodle: who teaches it, and
+            # the texts it asks for, each found among the uploads or not yet.
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS block_plans (
+                    block_id BIGINT PRIMARY KEY REFERENCES course_blocks(id) ON DELETE CASCADE,
+                    teachers JSONB NOT NULL DEFAULT '[]'::jsonb,
+                    imported_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                );
+                """
+            )
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS block_plan_items (
+                    id BIGSERIAL PRIMARY KEY,
+                    block_id BIGINT NOT NULL REFERENCES course_blocks(id) ON DELETE CASCADE,
+                    position INTEGER NOT NULL DEFAULT 0,
+                    label TEXT NOT NULL,
+                    role TEXT NOT NULL,
+                    kind TEXT NOT NULL,
+                    url TEXT,
+                    ext TEXT,
+                    covers JSONB NOT NULL DEFAULT '[]'::jsonb,
+                    document_id BIGINT REFERENCES documents(id) ON DELETE SET NULL
+                );
+                """
+            )
+            cur.execute(
+                "CREATE INDEX IF NOT EXISTS idx_block_plan_items_block ON block_plan_items(block_id, position);"
+            )
             cur.execute(
                 """
                 CREATE TABLE IF NOT EXISTS llm_settings (
@@ -489,6 +612,29 @@ def ensure_schema(settings: Settings) -> None:
                     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                     CONSTRAINT llm_settings_single_row CHECK (id = 1)
                 );
+                """
+            )
+            # Each teacher's own model. The single row above used to hold the
+            # choice for the whole platform, so one teacher switching to a
+            # hosted model switched everyone; it now keeps only the shared
+            # OpenRouter key.
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS user_llm_settings (
+                    username TEXT PRIMARY KEY,
+                    provider TEXT NOT NULL DEFAULT 'ollama',
+                    chat_model TEXT,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                );
+                """
+            )
+            # Whoever made the last platform-wide choice keeps it as their own.
+            cur.execute(
+                """
+                INSERT INTO user_llm_settings (username, provider, chat_model)
+                SELECT updated_by, provider, chat_model FROM llm_settings
+                WHERE id = 1 AND updated_by IS NOT NULL
+                ON CONFLICT (username) DO NOTHING;
                 """
             )
             cur.execute(
@@ -609,6 +755,33 @@ def ensure_schema(settings: Settings) -> None:
                 ON student_chat_messages(conversation_id);
                 """
             )
+            # The bots a window offers its students. A window published with
+            # one role shows its name; with several, the students choose. A
+            # window without rows is the plain course chat it always was.
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS instance_roles (
+                    id BIGSERIAL PRIMARY KEY,
+                    instance_id BIGINT NOT NULL REFERENCES bot_instances(id) ON DELETE CASCADE,
+                    position INT NOT NULL DEFAULT 0,
+                    name TEXT NOT NULL,
+                    description TEXT NOT NULL DEFAULT '',
+                    editable_instructions_snapshot TEXT NOT NULL,
+                    effective_system_prompt_snapshot TEXT NOT NULL,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                );
+                """
+            )
+            cur.execute(
+                "CREATE INDEX IF NOT EXISTS idx_instance_roles_instance ON instance_roles(instance_id, position);"
+            )
+            # A conversation keeps the bot it was started with.
+            cur.execute(
+                """
+                ALTER TABLE student_chat_conversations ADD COLUMN IF NOT EXISTS role_id BIGINT
+                REFERENCES instance_roles(id) ON DELETE SET NULL;
+                """
+            )
             cur.execute(
                 """
                 CREATE TABLE IF NOT EXISTS bot_instance_chunks (
@@ -661,31 +834,17 @@ def ensure_schema(settings: Settings) -> None:
                 """
             )
             cur.execute(
-                """
-                UPDATE bot_instance_chunks
-                SET chunk_role = 'reference'
-                WHERE chunk_role <> 'reference'
-                  AND (
-                    content ~* '(references|bibliography|acknowledgements|declaration of conflicting interests|litteratur|referencer|kildeliste|works cited)'
-                    OR content ~* '\\mdoi[:[:space:]]'
-                    OR content ~* '\\([12][0-9]{3}\\).+\\([12][0-9]{3}\\)'
-                    OR content ~ ';.*;.*;'
-                  );
-                """
+                "ALTER TABLE bot_instance_chunks ADD COLUMN IF NOT EXISTS content_tsv tsvector "
+                "GENERATED ALWAYS AS (to_tsvector('simple', coalesce(content, ''))) STORED;"
             )
             cur.execute(
-                """
-                UPDATE bot_instance_chunks
-                SET chunk_role = 'content'
-                WHERE chunk_role = 'reference'
-                  AND NOT (
-                    content ~* '(references|bibliography|acknowledgements|declaration of conflicting interests|litteratur|referencer|kildeliste|works cited)'
-                    OR content ~* '\\mdoi[:[:space:]]'
-                    OR content ~* '\\([12][0-9]{3}\\).+\\([12][0-9]{3}\\)'
-                    OR content ~ ';.*;.*;'
-                  );
-                """
+                "CREATE INDEX IF NOT EXISTS idx_bot_instance_chunks_content_fts_col ON bot_instance_chunks USING GIN (content_tsv);"
             )
+            # Roles are no longer rewritten here. This used to re-mark every chunk
+            # containing the word "litteratur" as a reference list on each start,
+            # which hid most of some set texts from the model and would undo any
+            # reclassification. Roles are set at ingestion (app/content_roles.py)
+            # and existing data is reclassified with tools/reclassify_chunks.py.
             cur.execute(
                 """
                 SELECT EXISTS (
@@ -844,6 +1003,7 @@ def list_courses(conn: psycopg.Connection, owner_username: str) -> list[dict[str
                    term_year, term_season
             FROM courses
             WHERE owner_username = %s
+              AND workspace_type <> 'library'
             ORDER BY term_year DESC NULLS LAST,
                      CASE term_season WHEN 'autumn' THEN 2 WHEN 'spring' THEN 1 ELSE 0 END DESC,
                      created_at DESC;
@@ -884,20 +1044,23 @@ def update_course_meta(
     term_year: Optional[int],
     term_season: Optional[str],
     workspace_type: Optional[str] = None,
+    *,
+    title: Optional[str] = None,
 ) -> Optional[dict[str, Any]]:
-    """Set the semester and kind of a course. Ownership is part of the WHERE."""
+    """Set the title, semester and kind of a course. Ownership is part of the WHERE."""
     with conn.cursor() as cur:
         cur.execute(
             """
             UPDATE courses
             SET term_year = %s,
                 term_season = %s,
-                workspace_type = COALESCE(%s, workspace_type)
+                workspace_type = COALESCE(%s, workspace_type),
+                title = COALESCE(%s, title)
             WHERE id = %s AND owner_username = %s
             RETURNING id, owner_username, title, description, is_active, is_locked, created_at, workspace_type,
                       term_year, term_season;
             """,
-            (term_year, term_season, workspace_type, course_id, owner_username),
+            (term_year, term_season, workspace_type, title, course_id, owner_username),
         )
         row = cur.fetchone()
     return _course_row_to_dict(row) if row else None
@@ -909,8 +1072,9 @@ def set_active_course_by_id(
     course_id: int,
 ) -> Optional[dict[str, Any]]:
     with conn.cursor() as cur:
+        # The teacher's own library is a place for texts, not a course to open.
         cur.execute(
-            "SELECT id FROM courses WHERE id = %s AND owner_username = %s;",
+            "SELECT id FROM courses WHERE id = %s AND owner_username = %s AND workspace_type <> 'library';",
             (course_id, owner_username),
         )
         row = cur.fetchone()
@@ -936,28 +1100,6 @@ def set_active_course_by_id(
         )
         course_row = cur.fetchone()
     return _course_row_to_dict(course_row) if course_row else None
-
-
-def set_course_locked(
-    conn: psycopg.Connection,
-    owner_username: str,
-    course_id: int,
-    locked: bool,
-) -> Optional[dict[str, Any]]:
-    with conn.cursor() as cur:
-        cur.execute(
-            """
-            UPDATE courses
-            SET is_locked = %s
-            WHERE id = %s
-              AND owner_username = %s
-            RETURNING id, owner_username, title, description, is_active, is_locked, created_at, workspace_type,
-                   term_year, term_season;
-            """,
-            (locked, course_id, owner_username),
-        )
-        row = cur.fetchone()
-    return _course_row_to_dict(row) if row else None
 
 
 def count_active_instances_for_course(conn: psycopg.Connection, course_id: int) -> int:
@@ -989,6 +1131,29 @@ def delete_course(conn: psycopg.Connection, owner_username: str, course_id: int)
     return bool(row)
 
 
+def personal_library_id(conn: psycopg.Connection, owner_username: str) -> int:
+    """The teacher's own library: a course that is never listed or opened,
+    holding texts brought in for the library rather than for a course --
+    from Zotero, so far. Made the first time it is needed."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT id FROM courses WHERE owner_username = %s AND workspace_type = 'library' ORDER BY id LIMIT 1;",
+            (owner_username,),
+        )
+        row = cur.fetchone()
+        if row:
+            return int(row[0])
+        cur.execute(
+            """
+            INSERT INTO courses (owner_username, title, description, is_active, workspace_type)
+            VALUES (%s, 'Mit bibliotek', NULL, FALSE, 'library')
+            RETURNING id;
+            """,
+            (owner_username,),
+        )
+        return int(cur.fetchone()[0])
+
+
 def course_belongs_to_owner(conn: psycopg.Connection, course_id: int, owner_username: str) -> bool:
     with conn.cursor() as cur:
         cur.execute(
@@ -1011,22 +1176,197 @@ def get_or_create_document(
     path: str,
     filename: str,
     source: Optional[str],
+    kind: Optional[str] = None,
 ) -> int:
+    # kind=None keeps what a re-read document already was: re-ingesting a
+    # draft must not quietly turn it into literature.
     with conn.cursor() as cur:
         cur.execute(
             """
-            INSERT INTO documents (course_id, path, filename, source)
-            VALUES (%s, %s, %s, %s)
+            INSERT INTO documents (course_id, path, filename, source, kind)
+            VALUES (%s, %s, %s, %s, COALESCE(%s, 'material'))
             ON CONFLICT (path) DO UPDATE
             SET course_id = EXCLUDED.course_id,
                 filename = EXCLUDED.filename,
-                source = EXCLUDED.source
+                source = EXCLUDED.source,
+                kind = COALESCE(%s, documents.kind)
             RETURNING id;
             """,
-            (course_id, path, filename, source),
+            (course_id, path, filename, source, kind, kind),
         )
         doc_id = cur.fetchone()[0]
     return doc_id
+
+
+def get_document_kind(conn: psycopg.Connection, document_id: int) -> str:
+    with conn.cursor() as cur:
+        cur.execute("SELECT kind FROM documents WHERE id = %s;", (document_id,))
+        row = cur.fetchone()
+    return str(row[0]) if row and row[0] else "material"
+
+
+def set_document_kind(conn: psycopg.Connection, document_id: int, kind: str) -> None:
+    """Move a document between literature and drafts, passages included.
+
+    To a draft, every passage becomes 'draft' and drops out of all searches.
+    Back to literature, each passage is classified afresh, the same way a new
+    upload would be.
+    """
+    from .content_roles import classify_chunk_role
+
+    with conn.cursor() as cur:
+        cur.execute("UPDATE documents SET kind = %s WHERE id = %s;", (kind, document_id))
+        if kind == "draft":
+            cur.execute("UPDATE chunks SET chunk_role = 'draft' WHERE document_id = %s;", (document_id,))
+            return
+        cur.execute("SELECT id, content FROM chunks WHERE document_id = %s;", (document_id,))
+        for chunk_id, content in cur.fetchall():
+            cur.execute(
+                "UPDATE chunks SET chunk_role = %s WHERE id = %s;",
+                (classify_chunk_role(content or ""), chunk_id),
+            )
+
+
+def library_documents(conn: psycopg.Connection, owner_username: str) -> list[dict[str, Any]]:
+    """Every readable text a teacher has in their own courses -- not the
+    shared PPL literature, and never a group's draft."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT d.id, d.course_id, c.title, COALESCE(c.workspace_type, 'teaching'), d.filename,
+                   COALESCE(d.display_name, ''), d.path,
+                   d.created_at, d.file_sha256, COALESCE(d.ref_title, ''), COALESCE(d.ref_authors, ''),
+                   COALESCE(d.ref_year, ''), COALESCE(d.ref_source, ''), COALESCE(d.zotero_key, ''),
+                   (SELECT COUNT(*) FROM chunks ch WHERE ch.document_id = d.id) AS chunk_count
+            FROM documents d
+            JOIN courses c ON c.id = d.course_id
+            WHERE c.owner_username = %s
+              AND NOT COALESCE(c.is_library, FALSE)
+              AND COALESCE(d.kind, 'material') <> 'draft'
+            ORDER BY d.created_at;
+            """,
+            (owner_username,),
+        )
+        keys = ("id", "course_id", "course_title", "course_kind", "filename", "display_name", "path", "created_at",
+                "file_sha256", "ref_title", "ref_authors", "ref_year", "ref_source", "zotero_key", "chunk_count")
+        return [dict(zip(keys, r)) for r in cur.fetchall()]
+
+
+def set_document_sha(conn: psycopg.Connection, document_id: int, sha256: str) -> None:
+    with conn.cursor() as cur:
+        cur.execute("UPDATE documents SET file_sha256 = %s WHERE id = %s;", (sha256, document_id))
+
+
+def set_document_reference(
+    conn: psycopg.Connection, document_ids: list[int], title: str, authors: str, year: str, source: str
+) -> None:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            UPDATE documents SET ref_title = %s, ref_authors = %s, ref_year = %s, ref_source = %s
+            WHERE id = ANY(%s);
+            """,
+            (title, authors, year, source, list(document_ids)),
+        )
+
+
+def set_document_zotero_key(conn: psycopg.Connection, document_id: int, zotero_key: str) -> None:
+    with conn.cursor() as cur:
+        cur.execute("UPDATE documents SET zotero_key = %s WHERE id = %s;", (zotero_key, document_id))
+
+
+def get_zotero_account(conn: psycopg.Connection, username: str) -> Optional[dict[str, Any]]:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT zotero_user_id, COALESCE(zotero_username, ''), api_key_encrypted, COALESCE(api_key_hint, '')
+            FROM zotero_accounts WHERE username = %s;
+            """,
+            (username,),
+        )
+        row = cur.fetchone()
+    if not row:
+        return None
+    return {"user_id": row[0], "username": row[1], "api_key_encrypted": row[2], "api_key_hint": row[3]}
+
+
+def save_zotero_account(
+    conn: psycopg.Connection, username: str, user_id: str, zotero_username: str, api_key_encrypted: str, hint: str
+) -> None:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO zotero_accounts (username, zotero_user_id, zotero_username, api_key_encrypted, api_key_hint, updated_at)
+            VALUES (%s, %s, %s, %s, %s, NOW())
+            ON CONFLICT (username) DO UPDATE SET
+                zotero_user_id = EXCLUDED.zotero_user_id,
+                zotero_username = EXCLUDED.zotero_username,
+                api_key_encrypted = EXCLUDED.api_key_encrypted,
+                api_key_hint = EXCLUDED.api_key_hint,
+                updated_at = NOW();
+            """,
+            (username, user_id, zotero_username, api_key_encrypted, hint),
+        )
+
+
+def delete_zotero_account(conn: psycopg.Connection, username: str) -> None:
+    with conn.cursor() as cur:
+        cur.execute("DELETE FROM zotero_accounts WHERE username = %s;", (username,))
+
+
+def _copy_columns(cur, table: str, skip: set[str]) -> list[str]:
+    cur.execute(
+        """
+        SELECT column_name FROM information_schema.columns
+        WHERE table_name = %s AND is_generated = 'NEVER'
+        ORDER BY ordinal_position;
+        """,
+        (table,),
+    )
+    return [r[0] for r in cur.fetchall() if r[0] not in skip]
+
+
+def copy_document_to_course(
+    conn: psycopg.Connection, document_id: int, target_course_id: int, new_path: str
+) -> int:
+    """A text already read, put into another course as it is: the document and
+    every passage with its embedding, so nothing is read or embedded again.
+    The copy is the course's own -- deleting it elsewhere does not touch it."""
+    with conn.cursor() as cur:
+        doc_cols = _copy_columns(cur, "documents", {"id", "course_id", "path", "created_at", "applies_to_all_blocks"})
+        cols = ", ".join(doc_cols)
+        cur.execute(
+            f"""
+            INSERT INTO documents (course_id, path, {cols})
+            SELECT %s, %s, {cols} FROM documents WHERE id = %s
+            RETURNING id;
+            """,
+            (target_course_id, new_path, document_id),
+        )
+        new_id = int(cur.fetchone()[0])
+        chunk_cols = ", ".join(_copy_columns(cur, "chunks", {"id", "document_id", "created_at"}))
+        cur.execute(
+            f"""
+            INSERT INTO chunks (document_id, {chunk_cols})
+            SELECT %s, {chunk_cols} FROM chunks WHERE document_id = %s ORDER BY chunk_index;
+            """,
+            (new_id, document_id),
+        )
+    return new_id
+
+
+def first_passages(conn: psycopg.Connection, document_id: int, limit: int = 4) -> list[str]:
+    """The opening of a text -- title page included -- for guessing its reference."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT content FROM chunks
+            WHERE document_id = %s AND chunk_role IN ('front_matter', 'content')
+            ORDER BY chunk_index LIMIT %s;
+            """,
+            (document_id, limit),
+        )
+        return [str(r[0] or "") for r in cur.fetchall()]
 
 
 def document_belongs_to_course(
@@ -1075,7 +1415,9 @@ def list_documents_for_course(
                    ij.scan_mode,
                    d.display_name,
                    d.applies_to_all_blocks,
-                   d.suggested_questions
+                   d.suggested_questions,
+                   d.ingest_report,
+                   d.kind
             FROM documents d
             LEFT JOIN (
                 SELECT document_id, COUNT(*) AS chunk_count
@@ -1108,9 +1450,33 @@ def list_documents_for_course(
             "display_name": row[7],
             "applies_to_all_blocks": bool(row[8]),
             "suggested_questions": _decode_questions(row[9]),
+            "ingest_report": _decode_report(row[10]),
+            "kind": row[11] or "material",
         }
         for row in rows
     ]
+
+
+def _decode_report(raw: object) -> Optional[dict[str, Any]]:
+    if not raw:
+        return None
+    try:
+        value = json.loads(str(raw))
+    except (TypeError, ValueError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def set_document_ingest_report(
+    conn: psycopg.Connection,
+    document_id: int,
+    report: dict[str, Any],
+) -> None:
+    with conn.cursor() as cur:
+        cur.execute(
+            "UPDATE documents SET ingest_report = %s WHERE id = %s;",
+            (json.dumps(report), document_id),
+        )
 
 
 def get_document(
@@ -1233,15 +1599,16 @@ def create_ingest_job(
     course_id: int,
     path: str,
     scan_mode: str = "digital",
+    kind: Optional[str] = None,
 ) -> int:
     with conn.cursor() as cur:
         cur.execute(
             """
-            INSERT INTO ingest_jobs (course_id, path, scan_mode, status, progress)
-            VALUES (%s, %s, %s, 'queued', 0)
+            INSERT INTO ingest_jobs (course_id, path, scan_mode, status, progress, kind)
+            VALUES (%s, %s, %s, 'queued', 0, %s)
             RETURNING id;
             """,
-            (course_id, path, scan_mode),
+            (course_id, path, scan_mode, kind),
         )
         job_id = cur.fetchone()[0]
     return job_id
@@ -1274,13 +1641,38 @@ def update_ingest_job(
         )
 
 
+def count_pending_ingest_jobs(conn: psycopg.Connection, owner_username: str) -> int:
+    """Texts on their way into a teacher's courses or library: queued or
+    being read, not yet a document. A group's draft is not one."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT count(*) FROM ingest_jobs j
+            JOIN courses c ON c.id = j.course_id
+            WHERE c.owner_username = %s
+              AND NOT COALESCE(c.is_library, FALSE)
+              AND j.status IN ('queued', 'running')
+              AND j.document_id IS NULL
+              AND COALESCE(j.kind, 'material') <> 'draft'
+              -- Reading a text in again is not a new text.
+              AND NOT EXISTS (SELECT 1 FROM documents d WHERE d.path = j.path)
+              -- A job left behind by a restart never finishes; it must not
+              -- hold a place for ever.
+              AND j.updated_at > NOW() - INTERVAL '6 hours';
+            """,
+            (owner_username,),
+        )
+        return int(cur.fetchone()[0])
+
+
 def get_ingest_job(conn: psycopg.Connection, job_id: int) -> Optional[dict[str, Any]]:
     with conn.cursor() as cur:
         cur.execute(
             """
             SELECT j.id, j.course_id, j.document_id, j.path, j.scan_mode, j.status, j.progress, j.error,
                    j.created_at, j.updated_at, d.language,
-                   COALESCE(cnt.chunk_count, 0) AS chunk_count
+                   COALESCE(cnt.chunk_count, 0) AS chunk_count,
+                   d.ingest_report
             FROM ingest_jobs j
             LEFT JOIN documents d ON d.id = j.document_id
             LEFT JOIN (
@@ -1310,6 +1702,7 @@ def get_ingest_job(conn: psycopg.Connection, job_id: int) -> Optional[dict[str, 
         "updated_at": row[9].isoformat() if isinstance(row[9], datetime) else row[9],
         "document_language": row[10],
         "chunk_count": row[11],
+        "ingest_report": _decode_report(row[12]),
     }
 
 
@@ -1634,20 +2027,103 @@ def delete_chat_messages_for_course(conn: psycopg.Connection, course_id: int) ->
     return len(rows)
 
 
-def create_student_conversation(conn: psycopg.Connection, instance_id: int, title: str) -> int:
+def create_student_conversation(
+    conn: psycopg.Connection, instance_id: int, title: str, role_id: Optional[int] = None
+) -> int:
     with conn.cursor() as cur:
         cur.execute(
-            "INSERT INTO student_chat_conversations (instance_id, title) VALUES (%s, %s) RETURNING id;",
-            (instance_id, (title or "").strip()[:SPARRING_TITLE_CHARS]),
+            "INSERT INTO student_chat_conversations (instance_id, title, role_id) VALUES (%s, %s, %s) RETURNING id;",
+            (instance_id, (title or "").strip()[:SPARRING_TITLE_CHARS], role_id),
         )
         return int(cur.fetchone()[0])
+
+
+def get_student_conversation_role(
+    conn: psycopg.Connection, instance_id: int, conversation_id: int
+) -> Optional[int]:
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT role_id FROM student_chat_conversations WHERE id = %s AND instance_id = %s;",
+            (conversation_id, instance_id),
+        )
+        row = cur.fetchone()
+    return int(row[0]) if row and row[0] is not None else None
+
+
+def create_instance_roles(
+    conn: psycopg.Connection, instance_id: int, roles: list[dict[str, str]]
+) -> list[dict[str, Any]]:
+    created = []
+    with conn.cursor() as cur:
+        for position, role in enumerate(roles):
+            cur.execute(
+                """
+                INSERT INTO instance_roles (
+                    instance_id, position, name, description,
+                    editable_instructions_snapshot, effective_system_prompt_snapshot
+                ) VALUES (%s, %s, %s, %s, %s, %s)
+                RETURNING id;
+                """,
+                (
+                    instance_id,
+                    position,
+                    role["name"],
+                    role.get("description") or "",
+                    role["instructions"],
+                    role["effective_prompt"],
+                ),
+            )
+            created.append({"id": int(cur.fetchone()[0]), "name": role["name"], "description": role.get("description") or ""})
+    return created
+
+
+def list_instance_roles(conn: psycopg.Connection, instance_id: int) -> list[dict[str, Any]]:
+    """The bots a window offers, without their prompts: this goes to students."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT id, name, description FROM instance_roles WHERE instance_id = %s ORDER BY position, id;",
+            (instance_id,),
+        )
+        return [{"id": int(r[0]), "name": r[1], "description": r[2]} for r in cur.fetchall()]
+
+
+def role_names_for_owner(conn: psycopg.Connection, owner_username: str) -> dict[int, list[str]]:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT r.instance_id, r.name FROM instance_roles r
+            JOIN bot_instances b ON b.id = r.instance_id
+            WHERE b.owner_username = %s
+            ORDER BY r.instance_id, r.position, r.id;
+            """,
+            (owner_username,),
+        )
+        names: dict[int, list[str]] = {}
+        for instance_id, name in cur.fetchall():
+            names.setdefault(int(instance_id), []).append(name)
+    return names
+
+
+def get_instance_role(conn: psycopg.Connection, instance_id: int, role_id: int) -> Optional[dict[str, Any]]:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT id, name, description, effective_system_prompt_snapshot
+            FROM instance_roles WHERE id = %s AND instance_id = %s;
+            """,
+            (role_id, instance_id),
+        )
+        r = cur.fetchone()
+    if not r:
+        return None
+    return {"id": int(r[0]), "name": r[1], "description": r[2], "effective_system_prompt_snapshot": r[3]}
 
 
 def list_student_conversations(conn: psycopg.Connection, instance_id: int) -> list[dict[str, Any]]:
     with conn.cursor() as cur:
         cur.execute(
             """
-            SELECT c.id, c.title, c.updated_at, COUNT(m.id)
+            SELECT c.id, c.title, c.updated_at, COUNT(m.id), c.role_id
             FROM student_chat_conversations c
             LEFT JOIN student_chat_messages m ON m.conversation_id = c.id
             WHERE c.instance_id = %s
@@ -1663,6 +2139,7 @@ def list_student_conversations(conn: psycopg.Connection, instance_id: int) -> li
             "title": r[1],
             "updated_at": r[2].isoformat() if isinstance(r[2], datetime) else r[2],
             "message_count": r[3],
+            "role_id": r[4],
         }
         for r in rows
     ]
@@ -1884,6 +2361,7 @@ def copy_course_chunks_to_instance(
             FROM chunks c
             JOIN documents d ON d.id = c.document_id
             WHERE d.course_id = %s
+              AND c.chunk_role <> 'draft'
             RETURNING id;
             """,
             (instance_id, source_course_id),
@@ -2129,6 +2607,64 @@ def delete_bot_instance(
     return bool(row)
 
 
+def window_document_ids(conn: psycopg.Connection, instance_id: int) -> dict[int, int]:
+    """The course texts a window holds a copy of: document id -> passages.
+    Copies from texts deleted since have no document left and are not listed."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT source_document_id, COUNT(*) FROM bot_instance_chunks
+            WHERE instance_id = %s AND source_document_id IS NOT NULL
+            GROUP BY source_document_id;
+            """,
+            (instance_id,),
+        )
+        return {int(r[0]): int(r[1]) for r in cur.fetchall()}
+
+
+def add_documents_to_instance(
+    conn: psycopg.Connection, instance_id: int, source_course_id: int, document_ids: list[int]
+) -> int:
+    """Copies texts from the window's own course into it, as publishing does:
+    each once, and never a group's draft."""
+    if not document_ids:
+        return 0
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO bot_instance_chunks (
+                instance_id, source_document_id, filename, page_start,
+                chunk_index, chunk_role, content, embedding
+            )
+            SELECT %s, d.id, COALESCE(NULLIF(d.display_name, ''), d.filename),
+                   c.page_start, c.chunk_index, c.chunk_role, c.content, c.embedding
+            FROM chunks c
+            JOIN documents d ON d.id = c.document_id
+            WHERE d.course_id = %s
+              AND d.id = ANY(%s)
+              AND c.chunk_role <> 'draft'
+              AND NOT EXISTS (
+                  SELECT 1 FROM bot_instance_chunks b
+                  WHERE b.instance_id = %s AND b.source_document_id = d.id
+              )
+            RETURNING id;
+            """,
+            (instance_id, source_course_id, list(document_ids), instance_id),
+        )
+        return len(cur.fetchall())
+
+
+def remove_documents_from_instance(conn: psycopg.Connection, instance_id: int, document_ids: list[int]) -> int:
+    if not document_ids:
+        return 0
+    with conn.cursor() as cur:
+        cur.execute(
+            "DELETE FROM bot_instance_chunks WHERE instance_id = %s AND source_document_id = ANY(%s);",
+            (instance_id, list(document_ids)),
+        )
+        return cur.rowcount
+
+
 def list_bot_instance_documents(conn: psycopg.Connection, instance_id: int) -> list[dict[str, Any]]:
     with conn.cursor() as cur:
         cur.execute(
@@ -2219,6 +2755,23 @@ def rename_exercise(
         return bool(cur.fetchone())
 
 
+def update_exercise_content(
+    conn: psycopg.Connection, course_id: int, exercise_id: int, content: str
+) -> bool:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            UPDATE exercises
+            SET content = %s
+            WHERE id = %s
+              AND course_id = %s
+            RETURNING id;
+            """,
+            (content, exercise_id, course_id),
+        )
+        return bool(cur.fetchone())
+
+
 def delete_exercise(conn: psycopg.Connection, course_id: int, exercise_id: int) -> bool:
     with conn.cursor() as cur:
         cur.execute(
@@ -2234,25 +2787,31 @@ def delete_exercise(conn: psycopg.Connection, course_id: int, exercise_id: int) 
     return bool(row)
 
 
-def get_llm_settings(conn: psycopg.Connection) -> Optional[dict[str, Any]]:
+def get_llm_settings(conn: psycopg.Connection, username: Optional[str] = None) -> Optional[dict[str, Any]]:
+    """The model this user has chosen, with the platform's shared API key.
+
+    A user with no choice of their own gets the default (provider 'ollama',
+    no model), which resolves to the model configured on the server.
+    """
     with conn.cursor() as cur:
-        cur.execute(
-            """
-            SELECT provider, chat_model, api_key_encrypted, api_key_hint, updated_by, updated_at
-            FROM llm_settings
-            WHERE id = 1;
-            """
-        )
-        row = cur.fetchone()
-    if not row:
+        cur.execute("SELECT api_key_encrypted, api_key_hint FROM llm_settings WHERE id = 1;")
+        shared = cur.fetchone()
+        own = None
+        if username:
+            cur.execute(
+                "SELECT provider, chat_model, updated_at FROM user_llm_settings WHERE username = %s;",
+                (username,),
+            )
+            own = cur.fetchone()
+    if not shared and not own:
         return None
     return {
-        "provider": row[0],
-        "chat_model": row[1],
-        "api_key_encrypted": row[2],
-        "api_key_hint": row[3],
-        "updated_by": row[4],
-        "updated_at": row[5].isoformat() if isinstance(row[5], datetime) else row[5],
+        "provider": (own[0] if own else None) or "ollama",
+        "chat_model": own[1] if own else None,
+        "api_key_encrypted": shared[0] if shared else None,
+        "api_key_hint": shared[1] if shared else None,
+        "updated_by": username if own else None,
+        "updated_at": (own[2].isoformat() if own and isinstance(own[2], datetime) else (own[2] if own else None)),
     }
 
 
@@ -2265,65 +2824,55 @@ def upsert_llm_settings(
     api_key_hint: Optional[str] = None,
     replace_key: bool = False,
 ) -> dict[str, Any]:
-    """Persist provider selection. The stored key is only overwritten when
-    replace_key is True, so saving a model change keeps the existing key."""
+    """Save this user's model. The shared key is only overwritten when
+    replace_key is True, so changing model keeps the existing key."""
     with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO user_llm_settings (username, provider, chat_model, updated_at)
+            VALUES (%s, %s, %s, NOW())
+            ON CONFLICT (username) DO UPDATE SET
+                provider = EXCLUDED.provider,
+                chat_model = EXCLUDED.chat_model,
+                updated_at = NOW();
+            """,
+            (updated_by, provider, chat_model),
+        )
         if replace_key:
             cur.execute(
                 """
-                INSERT INTO llm_settings (id, provider, chat_model, api_key_encrypted, api_key_hint, updated_by, updated_at)
-                VALUES (1, %s, %s, %s, %s, %s, NOW())
+                INSERT INTO llm_settings (id, provider, api_key_encrypted, api_key_hint, updated_by, updated_at)
+                VALUES (1, 'ollama', %s, %s, %s, NOW())
                 ON CONFLICT (id) DO UPDATE SET
-                    provider = EXCLUDED.provider,
-                    chat_model = EXCLUDED.chat_model,
                     api_key_encrypted = EXCLUDED.api_key_encrypted,
                     api_key_hint = EXCLUDED.api_key_hint,
                     updated_by = EXCLUDED.updated_by,
-                    updated_at = NOW()
-                RETURNING provider, chat_model, api_key_encrypted, api_key_hint, updated_by, updated_at;
+                    updated_at = NOW();
                 """,
-                (provider, chat_model, api_key_encrypted, api_key_hint, updated_by),
+                (api_key_encrypted, api_key_hint, updated_by),
             )
-        else:
-            cur.execute(
-                """
-                INSERT INTO llm_settings (id, provider, chat_model, updated_by, updated_at)
-                VALUES (1, %s, %s, %s, NOW())
-                ON CONFLICT (id) DO UPDATE SET
-                    provider = EXCLUDED.provider,
-                    chat_model = EXCLUDED.chat_model,
-                    updated_by = EXCLUDED.updated_by,
-                    updated_at = NOW()
-                RETURNING provider, chat_model, api_key_encrypted, api_key_hint, updated_by, updated_at;
-                """,
-                (provider, chat_model, updated_by),
-            )
-        row = cur.fetchone()
-    return {
-        "provider": row[0],
-        "chat_model": row[1],
-        "api_key_encrypted": row[2],
-        "api_key_hint": row[3],
-        "updated_by": row[4],
-        "updated_at": row[5].isoformat() if isinstance(row[5], datetime) else row[5],
-    }
+    return get_llm_settings(conn, updated_by) or {}
 
 
 def clear_llm_api_key(conn: psycopg.Connection) -> bool:
+    """Remove the shared key. Everyone who had chosen a hosted model falls
+    back to the local default rather than failing on their next question."""
     with conn.cursor() as cur:
         cur.execute(
             """
             UPDATE llm_settings
             SET api_key_encrypted = NULL,
                 api_key_hint = NULL,
-                provider = 'ollama',
-                chat_model = NULL,
                 updated_at = NOW()
             WHERE id = 1
             RETURNING id;
             """
         )
         row = cur.fetchone()
+        cur.execute(
+            "UPDATE user_llm_settings SET provider = 'ollama', chat_model = NULL, updated_at = NOW()"
+            " WHERE provider = 'openrouter';"
+        )
     return bool(row)
 
 
@@ -2438,6 +2987,9 @@ def get_instance_chunk_content(
     return row[0] if row else None
 
 
+_BLOCK_COLUMNS = "b.id, b.course_id, b.name, b.goal, b.position, b.created_at, b.description"
+
+
 def _block_row_to_dict(row: tuple[Any, ...]) -> dict[str, Any]:
     return {
         "id": row[0],
@@ -2446,6 +2998,7 @@ def _block_row_to_dict(row: tuple[Any, ...]) -> dict[str, Any]:
         "goal": row[3],
         "position": row[4],
         "created_at": row[5].isoformat() if isinstance(row[5], datetime) else row[5],
+        "description": row[6] if len(row) > 6 else None,
     }
 
 
@@ -2453,7 +3006,7 @@ def list_blocks_for_course(conn: psycopg.Connection, course_id: int) -> list[dic
     with conn.cursor() as cur:
         cur.execute(
             """
-            SELECT b.id, b.course_id, b.name, b.goal, b.position, b.created_at,
+            SELECT b.id, b.course_id, b.name, b.goal, b.position, b.created_at, b.description,
                    COALESCE(ARRAY_AGG(bd.document_id) FILTER (WHERE bd.document_id IS NOT NULL), '{}')
             FROM course_blocks b
             LEFT JOIN block_documents bd ON bd.block_id = b.id
@@ -2466,10 +3019,33 @@ def list_blocks_for_course(conn: psycopg.Connection, course_id: int) -> list[dic
         rows = cur.fetchall()
     blocks = []
     for row in rows:
-        item = _block_row_to_dict(row[:6])
-        item["document_ids"] = list(row[6] or [])
+        item = _block_row_to_dict(row[:7])
+        item["document_ids"] = list(row[7] or [])
         blocks.append(item)
     return blocks
+
+
+def block_scope_document_ids(
+    conn: psycopg.Connection, course_id: int, block_id: int
+) -> Optional[list[int]]:
+    """The texts a teaching block covers: its own, and those marked as
+    running through every block. None when the block is not in the course."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT 1 FROM course_blocks WHERE id = %s AND course_id = %s", (block_id, course_id))
+        if cur.fetchone() is None:
+            return None
+        cur.execute(
+            """
+            SELECT d.id
+            FROM documents d
+            LEFT JOIN block_documents bd ON bd.document_id = d.id AND bd.block_id = %s
+            WHERE d.course_id = %s
+              AND (bd.document_id IS NOT NULL OR d.applies_to_all_blocks = TRUE)
+            ORDER BY d.id
+            """,
+            (block_id, course_id),
+        )
+        return [int(r[0]) for r in cur.fetchall()]
 
 
 def create_block(
@@ -2477,6 +3053,7 @@ def create_block(
     course_id: int,
     name: str,
     goal: Optional[str] = None,
+    description: Optional[str] = None,
 ) -> dict[str, Any]:
     with conn.cursor() as cur:
         cur.execute(
@@ -2486,11 +3063,11 @@ def create_block(
         position = cur.fetchone()[0]
         cur.execute(
             """
-            INSERT INTO course_blocks (course_id, name, goal, position)
-            VALUES (%s, %s, %s, %s)
-            RETURNING id, course_id, name, goal, position, created_at;
+            INSERT INTO course_blocks (course_id, name, goal, description, position)
+            VALUES (%s, %s, %s, %s, %s)
+            RETURNING id, course_id, name, goal, position, created_at, description;
             """,
-            (course_id, name, goal, position),
+            (course_id, name, goal, description, position),
         )
         row = cur.fetchone()
     item = _block_row_to_dict(row)
@@ -2504,17 +3081,19 @@ def update_block(
     course_id: int,
     name: Optional[str] = None,
     goal: Optional[str] = None,
+    description: Optional[str] = None,
 ) -> Optional[dict[str, Any]]:
     with conn.cursor() as cur:
         cur.execute(
             """
             UPDATE course_blocks
             SET name = COALESCE(%s, name),
-                goal = COALESCE(%s, goal)
+                goal = COALESCE(%s, goal),
+                description = COALESCE(%s, description)
             WHERE id = %s AND course_id = %s
-            RETURNING id, course_id, name, goal, position, created_at;
+            RETURNING id, course_id, name, goal, position, created_at, description;
             """,
-            (name, goal, block_id, course_id),
+            (name, goal, description, block_id, course_id),
         )
         row = cur.fetchone()
     return _block_row_to_dict(row) if row else None
@@ -2553,6 +3132,98 @@ def set_block_documents(
             )
             return [r[0] for r in cur.fetchall()]
         return []
+
+
+def add_block_document(conn: psycopg.Connection, block_id: int, course_id: int, document_id: int) -> bool:
+    """Put one text in a kursusgang, leaving the texts already there."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO block_documents (block_id, document_id)
+            SELECT b.id, d.id FROM course_blocks b JOIN documents d ON d.course_id = b.course_id
+            WHERE b.id = %s AND b.course_id = %s AND d.id = %s
+            ON CONFLICT DO NOTHING
+            RETURNING document_id;
+            """,
+            (block_id, course_id, document_id),
+        )
+        return cur.fetchone() is not None
+
+
+def save_block_plan(
+    conn: psycopg.Connection,
+    block_id: int,
+    teachers: list[str],
+    items: list[dict[str, Any]],
+) -> None:
+    """Replace a kursusgang's plan. Texts already found are found again by
+    matching, so a plan pasted twice keeps what the first one had found."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO block_plans (block_id, teachers, imported_at) VALUES (%s, %s, NOW())
+            ON CONFLICT (block_id) DO UPDATE SET teachers = EXCLUDED.teachers, imported_at = NOW();
+            """,
+            (block_id, json.dumps(teachers)),
+        )
+        cur.execute("DELETE FROM block_plan_items WHERE block_id = %s;", (block_id,))
+        for position, item in enumerate(items):
+            cur.execute(
+                """
+                INSERT INTO block_plan_items (block_id, position, label, role, kind, url, ext, covers)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s);
+                """,
+                (
+                    block_id, position, item["label"], item["role"], item["kind"],
+                    item.get("url"), item.get("ext"), json.dumps(item.get("covers") or []),
+                ),
+            )
+
+
+def list_course_plan(conn: psycopg.Connection, course_id: int) -> dict[int, dict[str, Any]]:
+    """Each planned kursusgang of a course: its teachers and its texts."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT p.block_id, p.teachers
+            FROM block_plans p JOIN course_blocks b ON b.id = p.block_id
+            WHERE b.course_id = %s;
+            """,
+            (course_id,),
+        )
+        plans: dict[int, dict[str, Any]] = {
+            int(row[0]): {"teachers": _decode_json_list(row[1]), "items": []} for row in cur.fetchall()
+        }
+        cur.execute(
+            """
+            SELECT i.id, i.block_id, i.label, i.role, i.kind, i.url, i.ext, i.covers, i.document_id
+            FROM block_plan_items i JOIN course_blocks b ON b.id = i.block_id
+            WHERE b.course_id = %s
+            ORDER BY i.block_id, i.position;
+            """,
+            (course_id,),
+        )
+        for row in cur.fetchall():
+            plan = plans.setdefault(int(row[1]), {"teachers": [], "items": []})
+            plan["items"].append({
+                "id": row[0], "label": row[2], "role": row[3], "kind": row[4], "url": row[5],
+                "ext": row[6], "covers": _decode_json_list(row[7]), "document_id": row[8],
+            })
+    return plans
+
+
+def set_plan_item_document(conn: psycopg.Connection, item_id: int, document_id: Optional[int]) -> None:
+    with conn.cursor() as cur:
+        cur.execute("UPDATE block_plan_items SET document_id = %s WHERE id = %s;", (document_id, item_id))
+
+
+def _decode_json_list(raw: object) -> list[Any]:
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            return []
+    return list(raw) if isinstance(raw, list) else []
 
 
 def set_document_applies_to_all(
@@ -2614,11 +3285,52 @@ def copy_block_chunks_to_instance(
             LEFT JOIN block_documents bd ON bd.document_id = d.id AND bd.block_id = %s
             WHERE d.course_id = %s
               AND (bd.document_id IS NOT NULL OR d.applies_to_all_blocks = TRUE)
+              AND c.chunk_role <> 'draft'
             RETURNING id;
             """,
             (instance_id, block_id, source_course_id),
         )
         return len(cur.fetchall())
+
+
+def refresh_instance_document_chunks(conn: psycopg.Connection, document_id: int) -> int:
+    """Give every published window that holds this document its new passages.
+
+    A window keeps a frozen copy of its texts, so re-reading a document in the
+    course would not reach the students. Only windows that already hold the
+    document are touched -- the set of texts a window was published with does
+    not change -- and each keeps the name the document had when published.
+    Returns the number of windows updated.
+    """
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT instance_id, MIN(filename)
+            FROM bot_instance_chunks
+            WHERE source_document_id = %s
+            GROUP BY instance_id
+            """,
+            (document_id,),
+        )
+        windows = cur.fetchall()
+        for instance_id, filename in windows:
+            cur.execute(
+                "DELETE FROM bot_instance_chunks WHERE instance_id = %s AND source_document_id = %s",
+                (instance_id, document_id),
+            )
+            cur.execute(
+                """
+                INSERT INTO bot_instance_chunks (
+                    instance_id, source_document_id, filename,
+                    page_start, chunk_index, chunk_role, content, embedding
+                )
+                SELECT %s, c.document_id, %s, c.page_start, c.chunk_index, c.chunk_role, c.content, c.embedding
+                FROM chunks c
+                WHERE c.document_id = %s
+                """,
+                (instance_id, filename, document_id),
+            )
+    return len(windows)
 
 
 def list_libraries(conn: psycopg.Connection) -> list[dict[str, Any]]:
@@ -2717,3 +3429,333 @@ def document_in_library(conn: psycopg.Connection, document_id: int, library_cour
             (document_id, library_course_id),
         )
         return bool(cur.fetchone()[0])
+
+
+def summarise_user_content(conn: psycopg.Connection, owner_username: str) -> dict[str, int]:
+    """What one user's account currently holds, for the deletion dialog.
+
+    A count is shown before anything is deleted, because "delete my data" is
+    only a meaningful choice if you can see what it covers.
+    """
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT
+              (SELECT count(*) FROM courses WHERE owner_username = %(u)s),
+              (SELECT count(*) FROM documents d JOIN courses c ON c.id = d.course_id
+                 WHERE c.owner_username = %(u)s),
+              (SELECT count(*) FROM bot_instances WHERE owner_username = %(u)s),
+              (SELECT count(*) FROM chat_conversations x JOIN courses c ON c.id = x.course_id
+                 WHERE c.owner_username = %(u)s),
+              (SELECT count(*) FROM sparring_conversations s JOIN courses c ON c.id = s.course_id
+                 WHERE c.owner_username = %(u)s),
+              (SELECT count(*) FROM student_chat_conversations sc
+                 JOIN bot_instances i ON i.id = sc.instance_id
+                 WHERE i.owner_username = %(u)s);
+            """,
+            {"u": owner_username},
+        )
+        row = cur.fetchone() or (0, 0, 0, 0, 0, 0)
+    return {
+        "courses": int(row[0]),
+        "documents": int(row[1]),
+        "instances": int(row[2]),
+        "chat_conversations": int(row[3]),
+        "sparring_conversations": int(row[4]),
+        "student_conversations": int(row[5]),
+    }
+
+
+def delete_user_conversations(conn: psycopg.Connection, owner_username: str) -> dict[str, int]:
+    """Erase the teacher's own chats and sparring, keeping courses and material.
+
+    The lighter of the two choices: someone who wants their questions gone
+    should not have to throw away the course they spent an afternoon building.
+    Messages go with their conversation through ON DELETE CASCADE.
+    """
+    counts: dict[str, int] = {}
+    with conn.cursor() as cur:
+        for table, key in (
+            ("chat_conversations", "chat_conversations"),
+            ("sparring_conversations", "sparring_conversations"),
+            # Generated from the group's own texts, so it goes with the
+            # conversations rather than staying behind with the project.
+            ("supervision_notes", "supervision_notes"),
+        ):
+            cur.execute(
+                "DELETE FROM %s WHERE course_id IN"
+                " (SELECT id FROM courses WHERE owner_username = %%s);" % table,
+                (owner_username,),
+            )
+            counts[key] = cur.rowcount
+        # Messages predating the conversation tables carry only a course_id.
+        cur.execute(
+            "DELETE FROM chat_messages WHERE course_id IN"
+            " (SELECT id FROM courses WHERE owner_username = %s);",
+            (owner_username,),
+        )
+        counts["loose_messages"] = cur.rowcount
+    return counts
+
+
+def delete_user_content(conn: psycopg.Connection, owner_username: str) -> dict[str, object]:
+    """Erase everything the user owns, returning the upload dirs to remove.
+
+    Student windows are deleted first: the per-course endpoint refuses while
+    any are live, which is right for an accidental click on one course and
+    wrong for someone deliberately clearing their whole account.
+
+    Files are not touched here -- the caller removes the directories named in
+    the result, so a database rollback can never leave the material deleted.
+    """
+    with conn.cursor() as cur:
+        cur.execute("SELECT id FROM courses WHERE owner_username = %s;", (owner_username,))
+        course_ids = [int(r[0]) for r in cur.fetchall()]
+
+        cur.execute("DELETE FROM bot_instances WHERE owner_username = %s;", (owner_username,))
+        instances = cur.rowcount
+        cur.execute("DELETE FROM courses WHERE owner_username = %s;", (owner_username,))
+        courses = cur.rowcount
+        cur.execute("DELETE FROM usage_events WHERE username = %s;", (owner_username,))
+        usage = cur.rowcount
+    return {
+        "courses": courses,
+        "instances": instances,
+        "usage_events": usage,
+        "course_ids": course_ids,
+    }
+
+
+def read_document_text(
+    conn: psycopg.Connection, document_id: int, max_chars: int = 24000
+) -> str:
+    """The document's content in reading order, capped.
+
+    Feedback on a draft has to read the draft, not a sample of it -- but a
+    long project report would swamp the context, so the tail is dropped rather
+    than the middle: the problem formulation and the argument that follows it
+    are what supervision feedback turns on, and they come first.
+    """
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT content
+            FROM chunks
+            WHERE document_id = %s AND chunk_role IN ('content', 'draft')
+            ORDER BY chunk_index;
+            """,
+            (document_id,),
+        )
+        parts: list[str] = []
+        used = 0
+        for (content,) in cur.fetchall():
+            text = (content or "").strip()
+            if not text:
+                continue
+            if used + len(text) > max_chars:
+                parts.append(text[: max(0, max_chars - used)])
+                break
+            parts.append(text)
+            used += len(text)
+    return "\n\n".join(parts).strip()
+
+
+def get_instance_opening_hours(conn: psycopg.Connection, instance_id: int) -> Optional[list]:
+    """The window's opening hours as stored, or None for always open."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT opening_hours FROM bot_instances WHERE id = %s;", (instance_id,))
+        row = cur.fetchone()
+    if not row or row[0] is None:
+        return None
+    value = row[0]
+    # psycopg returns JSONB parsed; a driver that hands back text still works.
+    return json.loads(value) if isinstance(value, str) else value
+
+
+def set_instance_opening_hours(
+    conn: psycopg.Connection, instance_id: int, owner_username: str, hours: Optional[list]
+) -> bool:
+    """Store opening hours for one of the owner's windows; [] or None clears them."""
+    payload = json.dumps(hours, ensure_ascii=False) if hours else None
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            UPDATE bot_instances SET opening_hours = %s::jsonb
+            WHERE id = %s AND owner_username = %s
+            RETURNING id;
+            """,
+            (payload, instance_id, owner_username),
+        )
+        return cur.fetchone() is not None
+
+
+def opening_hours_for_owner(conn: psycopg.Connection, owner_username: str) -> dict[int, Optional[list]]:
+    """Opening hours for every window a teacher owns, keyed by window id.
+
+    Kept apart from list_bot_instances_for_owner, whose rows are mapped by
+    position: adding a column there would shift every field after it.
+    """
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT id, opening_hours FROM bot_instances WHERE owner_username = %s;",
+            (owner_username,),
+        )
+        out: dict[int, Optional[list]] = {}
+        for instance_id, value in cur.fetchall():
+            if value is None:
+                out[int(instance_id)] = None
+            else:
+                out[int(instance_id)] = json.loads(value) if isinstance(value, str) else value
+    return out
+
+
+def get_block(conn: psycopg.Connection, block_id: int, course_id: int) -> Optional[dict[str, Any]]:
+    """One block of a course, including the teacher's description of it."""
+    with conn.cursor() as cur:
+        cur.execute(
+            f"SELECT {_BLOCK_COLUMNS} FROM course_blocks b WHERE b.id = %s AND b.course_id = %s;",
+            (block_id, course_id),
+        )
+        row = cur.fetchone()
+    return _block_row_to_dict(row) if row else None
+
+
+# ---- supervision notes -------------------------------------------------------
+
+def _supervision_note_row(row: tuple) -> dict[str, Any]:
+    sources = row[8]
+    if isinstance(sources, str):
+        try:
+            sources = json.loads(sources)
+        except ValueError:
+            sources = []
+    return {
+        "id": int(row[0]),
+        "course_id": int(row[1]),
+        "kind": row[2],
+        "block_id": int(row[3]) if row[3] is not None else None,
+        "document_id": int(row[4]) if row[4] is not None else None,
+        "input_text": row[5],
+        "note": row[6],
+        "content": row[7],
+        "sources": sources or [],
+        "created_at": row[9].isoformat() if hasattr(row[9], "isoformat") else row[9],
+    }
+
+
+_SUPERVISION_NOTE_COLUMNS = (
+    "id, course_id, kind, block_id, document_id, input_text, note, content, sources, created_at"
+)
+
+
+def create_supervision_note(
+    conn: psycopg.Connection,
+    course_id: int,
+    kind: str,
+    content: str,
+    *,
+    sources: list[dict[str, Any]] | None = None,
+    input_text: str = "",
+    note: str = "",
+    block_id: Optional[int] = None,
+    document_id: Optional[int] = None,
+) -> dict[str, Any]:
+    with conn.cursor() as cur:
+        cur.execute(
+            f"""
+            INSERT INTO supervision_notes
+                (course_id, kind, block_id, document_id, input_text, note, content, sources)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s::jsonb)
+            RETURNING {_SUPERVISION_NOTE_COLUMNS};
+            """,
+            (course_id, kind, block_id, document_id, input_text, note, content,
+             json.dumps(sources or [], ensure_ascii=False, default=str)),
+        )
+        return _supervision_note_row(cur.fetchone())
+
+
+def list_supervision_notes(
+    conn: psycopg.Connection, course_id: int, kind: Optional[str] = None
+) -> list[dict[str, Any]]:
+    with conn.cursor() as cur:
+        if kind:
+            cur.execute(
+                f"SELECT {_SUPERVISION_NOTE_COLUMNS} FROM supervision_notes"
+                " WHERE course_id = %s AND kind = %s ORDER BY created_at DESC, id DESC;",
+                (course_id, kind),
+            )
+        else:
+            cur.execute(
+                f"SELECT {_SUPERVISION_NOTE_COLUMNS} FROM supervision_notes"
+                " WHERE course_id = %s ORDER BY created_at DESC, id DESC;",
+                (course_id,),
+            )
+        return [_supervision_note_row(r) for r in cur.fetchall()]
+
+
+def delete_supervision_note(conn: psycopg.Connection, course_id: int, note_id: int) -> bool:
+    with conn.cursor() as cur:
+        cur.execute(
+            "DELETE FROM supervision_notes WHERE id = %s AND course_id = %s;",
+            (note_id, course_id),
+        )
+        return cur.rowcount > 0
+
+
+# ---- a teacher's own chat-window roles ------------------------------------------
+
+def list_instruction_templates(conn: psycopg.Connection, owner_username: str) -> list[dict[str, Any]]:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT id, name, instructions, description FROM instruction_templates
+            WHERE owner_username = %s ORDER BY name, id;
+            """,
+            (owner_username,),
+        )
+        return [
+            {"id": int(r[0]), "name": r[1], "instructions": r[2], "description": r[3] or ""}
+            for r in cur.fetchall()
+        ]
+
+
+def create_instruction_template(
+    conn: psycopg.Connection, owner_username: str, name: str, instructions: str, description: str = ""
+) -> dict[str, Any]:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO instruction_templates (owner_username, name, instructions, description)
+            VALUES (%s, %s, %s, %s) RETURNING id;
+            """,
+            (owner_username, name, instructions, description),
+        )
+        return {"id": int(cur.fetchone()[0]), "name": name, "instructions": instructions, "description": description}
+
+
+def update_instruction_template(
+    conn: psycopg.Connection,
+    owner_username: str,
+    template_id: int,
+    name: str,
+    instructions: str,
+    description: str = "",
+) -> bool:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            UPDATE instruction_templates SET name = %s, instructions = %s, description = %s
+            WHERE id = %s AND owner_username = %s;
+            """,
+            (name, instructions, description, template_id, owner_username),
+        )
+        return cur.rowcount > 0
+
+
+def delete_instruction_template(conn: psycopg.Connection, owner_username: str, template_id: int) -> bool:
+    with conn.cursor() as cur:
+        cur.execute(
+            "DELETE FROM instruction_templates WHERE id = %s AND owner_username = %s;",
+            (template_id, owner_username),
+        )
+        return cur.rowcount > 0

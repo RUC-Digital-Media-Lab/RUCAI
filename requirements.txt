@@ -1,5 +1,6 @@
 docling
 pypdf
+python-pptx
 psycopg[binary]
 pgvector
 fastapi
@@ -10,3 +11,5 @@ python-multipart
 httpx
 pytest
 cryptography
+# RapidOCR's Latin model (reads æ, ø and å in scans) runs on onnxruntime.
+onnxruntime

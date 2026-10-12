@@ -12,7 +12,7 @@ def test_meta_requires_auth(client: TestClient):
 def test_meta_saves_term_and_type(client: TestClient, auth_headers, monkeypatch):
     saved = {}
 
-    def fake_update(conn, owner, course_id, term_year, term_season, workspace_type=None):
+    def fake_update(conn, owner, course_id, term_year, term_season, workspace_type=None, **kw):
         saved.update(
             owner=owner,
             course_id=course_id,
@@ -42,7 +42,7 @@ def test_meta_accepts_clearing_the_term(client: TestClient, auth_headers, monkey
     monkeypatch.setattr(
         main,
         "update_course_meta",
-        lambda conn, owner, cid, y, s, wt=None: {"id": cid, "term_year": y, "term_season": s},
+        lambda conn, owner, cid, y, s, wt=None, **kw: {"id": cid, "term_year": y, "term_season": s},
     )
     resp = client.put("/course/7/meta", json={"term_year": None, "term_season": None}, headers=auth_headers)
     assert resp.status_code == 200
@@ -123,3 +123,34 @@ def test_course_info_requires_a_title(client: TestClient, auth_headers, monkeypa
 
 def test_course_info_requires_auth(client: TestClient):
     assert client.put("/course/info", json={"title": "x"}).status_code == 401
+
+
+def test_the_title_can_be_changed_from_the_overview(client: TestClient, auth_headers, monkeypatch):
+    """The overview's edit box had semester and type but not the name."""
+    saved = {}
+    monkeypatch.setattr(
+        main, "update_course_meta",
+        lambda conn, owner, cid, y, s, wt=None, **kw: saved.update(kw) or {"id": cid, "title": kw.get("title")},
+    )
+    resp = client.put(
+        "/course/7/meta", json={"title": "  Gruppe 4: Klima  ", "term_year": None, "term_season": None},
+        headers=auth_headers,
+    )
+    assert resp.status_code == 200
+    assert saved["title"] == "Gruppe 4: Klima"
+
+
+def test_a_blank_title_is_refused(client: TestClient, auth_headers, monkeypatch):
+    monkeypatch.setattr(main, "update_course_meta", lambda *a, **k: {})
+    resp = client.put("/course/7/meta", json={"title": "   "}, headers=auth_headers)
+    assert resp.status_code == 400
+
+
+def test_leaving_the_title_out_keeps_it(client: TestClient, auth_headers, monkeypatch):
+    saved = {}
+    monkeypatch.setattr(
+        main, "update_course_meta",
+        lambda conn, owner, cid, y, s, wt=None, **kw: saved.update(kw) or {"id": cid},
+    )
+    client.put("/course/7/meta", json={"term_year": None, "term_season": None}, headers=auth_headers)
+    assert saved["title"] is None

@@ -25,6 +25,13 @@ class Settings:
     auth_password: str
     auth_users_file: Path
     auth_ttl_seconds: int
+    # How long a session may sit idle. The default has a value so existing
+    # callers that build Settings by hand keep working.
+    auth_idle_seconds: int = 1800
+    # How many different texts one teacher's library may hold. A text used in
+    # several courses counts once; the shared PPL literature and groups'
+    # drafts do not count.
+    library_max_texts: int = 99
 
 
 def load_settings() -> Settings:
@@ -47,7 +54,13 @@ def load_settings() -> Settings:
         auth_username=os.getenv("AUTH_USERNAME", "frede"),
         auth_password=os.getenv("AUTH_PASSWORD", "rucai-dev-password"),
         auth_users_file=Path(os.getenv("AUTH_USERS_FILE", str(data_root / "auth_users.json"))),
+        # AUTH_TTL_SECONDS is the hard ceiling on a session's life; a session
+        # also dies after AUTH_IDLE_SECONDS without a request. Thirty minutes
+        # is the usual idle timeout for university systems holding course
+        # material rather than payment details.
         auth_ttl_seconds=int(os.getenv("AUTH_TTL_SECONDS", "43200")),
+        auth_idle_seconds=int(os.getenv("AUTH_IDLE_SECONDS", "1800")),
+        library_max_texts=int(os.getenv("LIBRARY_MAX_TEXTS", "99")),
     )
 
 

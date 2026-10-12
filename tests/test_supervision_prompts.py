@@ -135,6 +135,9 @@ def test_published_supervision_instance_gets_integrity_rules(client: TestClient,
         },
     )
     monkeypatch.setattr(main, "get_course_prompt", lambda conn, course_id: None)
+    # Publishing a supervision window now looks the shared PPL library up so it
+    # can attach it without being asked.
+    monkeypatch.setattr(main, "get_shared_library_id", lambda conn: None)
 
     def fake_create_instance(**kwargs):
         snapshots["prompt"] = kwargs.get("effective_system_prompt_snapshot", "")
@@ -198,3 +201,100 @@ def test_both_student_prompts_ask_for_a_short_answer():
 
     assert "250 ord" in STUDENT_BASE_SYSTEM_PROMPT_DA
     assert "250 words" in STUDENT_BASE_SYSTEM_PROMPT_EN
+
+
+def test_a_supervision_window_gets_the_ppl_library_without_being_asked(
+    client: TestClient, auth_headers, monkeypatch
+):
+    """A supervision project is PPL by definition, so attaching the library
+    must not depend on the supervisor remembering to tick something."""
+    monkeypatch.setattr(
+        main, "get_active_course",
+        lambda conn, username: {"id": 3, "title": "Gruppe 4", "description": "",
+                                "is_active": True, "is_locked": False,
+                                "workspace_type": "supervision"},
+    )
+    monkeypatch.setattr(main, "get_course_prompt", lambda conn, course_id: None)
+    monkeypatch.setattr(main, "get_shared_library_id", lambda conn: 42)
+    monkeypatch.setattr(main, "library_exists", lambda conn, lib: True)
+    monkeypatch.setattr(main, "create_bot_instance",
+                        lambda **kw: {"id": 1, "name": kw.get("name"), "instance_code": "ABC234XY"})
+    monkeypatch.setattr(main, "copy_course_chunks_to_instance", lambda conn, c, i: 5)
+    attached = {}
+    monkeypatch.setattr(main, "set_instance_library",
+                        lambda conn, instance, lib: attached.setdefault("lib", lib))
+
+    resp = client.post("/instances", json={"name": "Gruppe 4", "instance_password": "pw1234"},
+                       headers=auth_headers)
+    assert resp.status_code == 200
+    assert attached["lib"] == 42
+    assert resp.json()["instance"]["library_course_id"] == 42
+
+
+def test_a_teaching_window_stays_opt_in(client: TestClient, auth_headers, monkeypatch):
+    """Students on a taught course are following a syllabus, not running a
+    project; PPL literature would be noise they did not ask for."""
+    monkeypatch.setattr(
+        main, "get_active_course",
+        lambda conn, username: {"id": 3, "title": "Kursus", "description": "",
+                                "is_active": True, "is_locked": False,
+                                "workspace_type": "teaching"},
+    )
+    monkeypatch.setattr(main, "get_course_prompt", lambda conn, course_id: None)
+    monkeypatch.setattr(main, "create_bot_instance",
+                        lambda **kw: {"id": 1, "name": kw.get("name"), "instance_code": "ABC234XY"})
+    monkeypatch.setattr(main, "copy_course_chunks_to_instance", lambda conn, c, i: 5)
+    looked_up = {"called": False}
+    monkeypatch.setattr(
+        main, "get_shared_library_id",
+        lambda conn: looked_up.update(called=True) or 42,
+    )
+
+    resp = client.post("/instances", json={"name": "Hold 1", "instance_password": "pw1234"},
+                       headers=auth_headers)
+    assert resp.status_code == 200
+    assert looked_up["called"] is False
+    assert "library_course_id" not in resp.json()["instance"]
+
+
+def test_sparring_names_the_instructions_for_what_they_are():
+    """Called "notes", neither the model nor the teacher could tell that the
+    sparring reads the instructions written for the students' chat."""
+    from app.prompts import compose_sparring_prompt
+
+    out = compose_sparring_prompt("K", "", "Svar højst 200 ord.", [], "Hvordan starter jeg?")
+    assert "instruktioner til de studerendes chat" in out
+    assert "ikke som regler for dine svar her" in out
+    assert "Svar højst 200 ord." in out
+    en = compose_sparring_prompt("K", "", "Answer in 200 words.", [], "How do I start?", language="en")
+    assert "instructions for the students' chat" in en
+
+
+def test_supervision_sparring_speaks_of_a_project_group():
+    """It used to tell the model a teacher was planning a course."""
+    from app.prompts import compose_sparring_prompt
+
+    out = compose_sparring_prompt(
+        "Gruppe 4", "Klimabevægelser på TikTok", "Svar kort.", [{"role": "user", "content": "Hej"}],
+        "Hvordan får jeg dem fra emne til problem?", workspace_type="supervision",
+    )
+    assert "vejleder" in out and "PPL" in out
+    assert "planlægge et kursus" not in out
+    assert "Projektets titel: Gruppe 4" in out and "Om projektet:" in out
+    assert "Vejleder: Hvordan får jeg dem" in out
+    assert "instruktioner til gruppens chat" in out
+    teaching = compose_sparring_prompt("K", "", "", [], "Hej")
+    assert "planlægge et kursus" in teaching and "Underviser: Hej" in teaching
+
+
+def test_every_supervision_override_exists_in_both_languages():
+    import re
+    from pathlib import Path
+
+    html = Path(__file__).resolve().parent.parent.joinpath("app/web/teacher.html").read_text(encoding="utf-8")
+    block = html[html.index("const SUPERVISION_I18N"):html.index("function t(key)")]
+    da = block[block.index("da: {"):block.index("en: {")]
+    en = block[block.index("en: {"):]
+    keys = lambda part: set(re.findall(r"^\s{10}(\w+):", part, re.M))
+    assert keys(da) == keys(en)
+    assert not re.search(r"[Kk]ursus|[Uu]ndervisning", da), "a supervision text still speaks of a course"

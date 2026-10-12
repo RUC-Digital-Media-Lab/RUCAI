@@ -40,58 +40,58 @@ def _load(settings):
 
 
 def test_change_password_replaces_plaintext_with_a_hash(tmp_path):
-    s = _settings(tmp_path, [{"username": "ida", "password": "gammelkode"}])
-    change_password("ida", "gammelkode", "et-nyt-kodeord", s)
+    s = _settings(tmp_path, [{"username": "ida", "password": "Gammelkode"}])
+    change_password("ida", "Gammelkode", "Et-nyt-kodeord", s)
 
     user = _load(s)[0]
     assert "password" not in user, "plaintext must not survive next to the hash"
-    assert verify_password("et-nyt-kodeord", user["password_hash"])
-    assert not verify_password("gammelkode", user["password_hash"])
+    assert verify_password("Et-nyt-kodeord", user["password_hash"])
+    assert not verify_password("Gammelkode", user["password_hash"])
 
 
 def test_change_password_rejects_wrong_current(tmp_path):
-    s = _settings(tmp_path, [{"username": "ida", "password": "gammelkode"}])
+    s = _settings(tmp_path, [{"username": "ida", "password": "Gammelkode"}])
     try:
-        change_password("ida", "forkert", "et-nyt-kodeord", s)
+        change_password("ida", "forkert", "Et-nyt-kodeord", s)
         raise AssertionError("should have raised")
     except PasswordError as exc:
         assert "forkert" in str(exc).lower()
     # Unchanged on failure.
-    assert _load(s)[0]["password"] == "gammelkode"
+    assert _load(s)[0]["password"] == "Gammelkode"
 
 
 def test_change_password_enforces_minimum_length(tmp_path):
-    s = _settings(tmp_path, [{"username": "ida", "password": "gammelkode"}])
+    s = _settings(tmp_path, [{"username": "ida", "password": "Gammelkode"}])
     try:
-        change_password("ida", "gammelkode", "kort", s)
+        change_password("ida", "Gammelkode", "kort", s)
         raise AssertionError("should have raised")
     except PasswordError as exc:
         assert str(MIN_PASSWORD_LENGTH) in str(exc)
 
 
 def test_change_password_rejects_reusing_the_same_one(tmp_path):
-    s = _settings(tmp_path, [{"username": "ida", "password": "gammelkode"}])
+    s = _settings(tmp_path, [{"username": "ida", "password": "Gammelkode"}])
     try:
-        change_password("ida", "gammelkode", "gammelkode", s)
+        change_password("ida", "Gammelkode", "Gammelkode", s)
         raise AssertionError("should have raised")
     except PasswordError as exc:
         assert "forskellig" in str(exc).lower()
 
 
 def test_login_still_works_after_change(tmp_path):
-    s = _settings(tmp_path, [{"username": "ida", "password": "gammelkode"}])
-    change_password("ida", "gammelkode", "et-nyt-kodeord", s)
+    s = _settings(tmp_path, [{"username": "ida", "password": "Gammelkode"}])
+    change_password("ida", "Gammelkode", "Et-nyt-kodeord", s)
 
-    assert create_session("ida", "et-nyt-kodeord", s) is not None
-    assert create_session("ida", "gammelkode", s) is None
+    assert create_session("ida", "Et-nyt-kodeord", s) is not None
+    assert create_session("ida", "Gammelkode", s) is None
 
 
 def test_migration_hashes_everyone_and_keeps_logins_working(tmp_path):
     s = _settings(
         tmp_path,
         [
-            {"username": "ida", "password": "kode-et", "full_name": "Ida K"},
-            {"username": "anja", "password": "kode-to", "email": "a@ruc.dk"},
+            {"username": "ida", "password": "Kode-et1", "full_name": "Ida K"},
+            {"username": "anja", "password": "Kode-to1", "email": "a@ruc.dk"},
         ],
     )
     migrated = hash_plaintext_passwords(s)
@@ -104,12 +104,12 @@ def test_migration_hashes_everyone_and_keeps_logins_working(tmp_path):
     assert users[0]["full_name"] == "Ida K"
     assert users[1]["email"] == "a@ruc.dk"
     # And people log in exactly as before.
-    assert create_session("ida", "kode-et", s) is not None
-    assert create_session("anja", "kode-to", s) is not None
+    assert create_session("ida", "Kode-et1", s) is not None
+    assert create_session("anja", "Kode-to1", s) is not None
 
 
 def test_migration_is_idempotent(tmp_path):
-    s = _settings(tmp_path, [{"username": "ida", "password": "kode-et"}])
+    s = _settings(tmp_path, [{"username": "ida", "password": "Kode-et1"}])
     assert hash_plaintext_passwords(s) == 1
     assert hash_plaintext_passwords(s) == 0
 
@@ -126,7 +126,7 @@ def test_password_endpoint_maps_errors_to_400(client: TestClient, auth_headers, 
     monkeypatch.setattr(main, "change_password", boom)
     resp = client.post(
         "/auth/password",
-        json={"current_password": "x", "new_password": "et-nyt-kodeord"},
+        json={"current_password": "x", "new_password": "Et-nyt-kodeord"},
         headers=auth_headers,
     )
     assert resp.status_code == 400

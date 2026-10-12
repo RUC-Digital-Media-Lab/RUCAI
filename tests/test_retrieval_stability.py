@@ -20,7 +20,7 @@ def test_filter_reference_noise_prefers_non_reference_chunks():
         },
         {
             "filename": "Henriksen et al. 2024.pdf",
-            "content": "References: Yang (2020); Cer (2018); Smith (2017); Doe (2016)",
+            "content": "References Yang, J. (2020). Title. Cer, D. (2018). Title. Smith, A. (2017). Title.",
             "page_start": 24,
         },
     ]
