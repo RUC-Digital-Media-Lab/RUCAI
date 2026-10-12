@@ -41,3 +41,19 @@ if [ "$age_hours" -gt "$MAX_AGE_HOURS" ]; then
   notify "Nyeste backup er ${age_hours} timer gammel – den natlige backup på dmlbeast kører måske ikke."
 fi
 echo "[$(date '+%Y-%m-%d %H:%M:%S')] ok: newest $(basename "$newest"), ${age_hours} h old, $(du -sh "$DEST/nightly" | cut -f1) in all"
+
+# And the other way: the git history, every branch, to the server. The
+# public GitHub repository is not where unpublished work goes, so without
+# this the commits since the last push would live on this Mac only.
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+if git -C "$REPO" rev-parse --git-dir >/dev/null 2>&1; then
+  bundle="$(mktemp -t rucai-bundle)"
+  if git -C "$REPO" bundle create "$bundle" --all >/dev/null 2>&1 \
+      && rsync -a -e "ssh -p $PORT -o BatchMode=yes -o ConnectTimeout=20 -o ControlMaster=no -o ControlPath=none" \
+           "$bundle" "$SERVER:rucai-backups/git/RUCAI-latest.bundle"; then
+    echo "[$(date '+%Y-%m-%d %H:%M:%S')] git history sent: $(git -C "$REPO" rev-list --all --count) commits"
+  else
+    notify "Kunne ikke sende git-historikken til dmlbeast. Se $DEST/pull.log"
+  fi
+  rm -f "${bundle:?}"
+fi
