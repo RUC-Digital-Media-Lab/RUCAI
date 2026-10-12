@@ -1,0 +1,1010 @@
+<!doctype html>
+<html lang="da">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>RUCAI Interviewtest</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="/logo/favicon-32.png" />
+  <style>
+    :root {
+      --bg: #f8f7f2; --ink: #1f1f1d; --muted: #616257; --accent: #0f8b8d; --accent-dark: #0a6f71;
+      --warm: #ff7f11; --border: rgba(24, 24, 20, 0.12); --ok: #1f7a45; --err: #b3261e; --card: #fff;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.55 -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+    .wrap { max-width: 1100px; margin: 0 auto; padding: 20px 16px 60px; }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+    header h1 { font-size: 20px; margin: 0; }
+    header .tag { font-size: 12px; color: #a14a00; background: rgba(255, 127, 17, 0.12); border-radius: 999px; padding: 2px 10px; margin-left: 8px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px; margin-bottom: 14px; }
+    .card h2 { font-size: 16px; margin: 0 0 6px; }
+    .step { color: var(--accent); font-weight: 700; margin-right: 6px; }
+    .small { font-size: 13px; color: var(--muted); }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+    button { border: 0; border-radius: 9px; padding: 9px 14px; background: #ecebe4; color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; }
+    button.primary { background: var(--accent); color: #fff; }
+    button:disabled { opacity: 0.55; cursor: default; }
+    input[type="text"], input[type="password"], input[type="number"], textarea, select {
+      font: inherit; border: 1px solid var(--border); border-radius: 9px; padding: 8px 10px; background: #fff; color: var(--ink);
+    }
+    textarea { width: 100%; resize: vertical; }
+    .hidden { display: none !important; }
+    .ok { color: var(--ok); } .err { color: var(--err); }
+    .notice { background: rgba(15, 139, 141, 0.07); border-left: 3px solid var(--accent); padding: 8px 12px; border-radius: 0; font-size: 13px; color: var(--muted); }
+    .gate { max-width: 380px; margin: 12vh auto; text-align: center; }
+    .gate input { width: 100%; margin-top: 10px; text-align: center; }
+    .gate button { width: 100%; margin-top: 12px; }
+    .rec { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; margin-top: 8px; cursor: pointer; }
+    .rec.active { border: 2px solid var(--accent); padding: 7px 11px; }
+    .rec-actions { display: flex; align-items: center; gap: 18px; }
+    .delete-link { background: none; color: var(--err); font-weight: 500; font-size: 13px; padding: 4px 2px; text-decoration: underline; text-underline-offset: 3px; }
+    .delete-link:hover { color: #8c1d17; }
+    .bar { height: 6px; background: #ecebe4; border-radius: 3px; overflow: hidden; margin-top: 4px; }
+    .bar span { display: block; height: 100%; background: var(--accent); }
+    .speakers { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; margin-top: 8px; }
+    .speakers label { display: flex; gap: 6px; align-items: center; font-size: 13px; }
+    .speakers input { flex: 1; min-width: 0; }
+    .turns { max-height: 520px; overflow-y: auto; margin-top: 10px; border-top: 1px solid var(--border); }
+    .turn { display: grid; grid-template-columns: 70px 150px minmax(0, 1fr); gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--border); align-items: start; }
+    .turn textarea { min-height: 44px; font-size: 14px; }
+    .ts { font-family: ui-monospace, Menlo, monospace; font-size: 13px; color: var(--accent-dark); background: none; padding: 4px 0; text-align: left; }
+    .ts.playing { color: var(--warm); font-weight: 700; }
+    .answer { margin-top: 12px; line-height: 1.6; }
+    .answer h3, .answer h4 { margin: 14px 0 4px; }
+    .answer a.ts-link { color: var(--accent-dark); font-family: ui-monospace, Menlo, monospace; text-decoration: none; background: rgba(15, 139, 141, 0.08); border-radius: 4px; padding: 0 3px; cursor: pointer; }
+    .formats { margin-top: 8px; font-size: 13px; background: rgba(15, 139, 141, 0.06); border-radius: 8px; padding: 6px 10px; }
+    .rerun { margin-top: 12px; font-size: 13px; background: #f7f6f0; border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; }
+    .warn { background: rgba(255, 127, 17, 0.1); border-left: 3px solid var(--warm); padding: 8px 12px; font-size: 13px; margin-top: 10px; }
+    .chat { max-height: 480px; overflow-y: auto; margin-top: 10px; }
+    .msg { margin: 10px 0; }
+    .msg.you { text-align: right; }
+    .msg .bubble { display: inline-block; text-align: left; max-width: 85%; padding: 8px 12px; border-radius: 12px; background: #f1f0ea; }
+    .msg.you .bubble { background: var(--accent); color: #fff; }
+    .sources { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    audio { width: 100%; margin-top: 8px; }
+    .example-tag { font-size: 11.5px; font-weight: 600; color: #a14a00; background: rgba(255, 127, 17, 0.12); border-radius: 999px; padding: 1px 8px; margin-left: 6px; }
+    .text-item { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-top: 8px; }
+    .text-item .head { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+    .text-item input[type="text"] { flex: 1; min-width: 200px; font-weight: 600; }
+    .text-item label { display: block; font-size: 13px; color: var(--muted); margin-top: 8px; }
+    .pending-text { margin-top: 10px; font-size: 13px; }
+    .pending-text strong { font-size: 14px; }
+    .upload-box { margin-top: 12px; background: #f7f6f0; border: 1px dashed var(--border); border-radius: 10px; padding: 10px 12px; }
+    /* Places files can be dragged onto: a visible dashed edge, and a clear change while a file is held over them. */
+    .drop { border: 2px dashed rgba(15, 139, 141, 0.35); transition: background 0.15s, border-color 0.15s; }
+    .drop.over { border-color: var(--accent); background: rgba(15, 139, 141, 0.08); }
+    .drop-hint { font-size: 13px; color: var(--accent-dark); margin-top: 4px; }
+    .audio-drop { margin-top: 10px; border-radius: 10px; padding: 4px 10px 8px; }
+    .hint { font-size: 13px; color: var(--muted); margin-top: 6px; line-height: 1.5; }
+    .hint strong { color: var(--ink); }
+    .pick { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; font-size: 14px; }
+    .pick label { display: flex; gap: 8px; align-items: baseline; }
+    .scope { display: inline-flex; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; margin-top: 10px; }
+    .scope label { padding: 7px 14px; font-size: 14px; cursor: pointer; border-right: 1px solid var(--border); background: #fff; }
+    .scope label:last-child { border-right: 0; }
+    .scope input { position: absolute; opacity: 0; pointer-events: none; }
+    .scope label:has(input:checked) { background: var(--accent); color: #fff; font-weight: 600; }
+    /* Possible cuts: a listening list, kept visibly apart from the transcript. */
+    .splices { margin-top: 12px; border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; background: #fbfaf6; }
+    .splices .proto { font-size: 11.5px; font-weight: 600; color: #a14a00; background: rgba(255, 127, 17, 0.12); border-radius: 999px; padding: 1px 8px; margin-left: 6px; }
+    .splice { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 10px; padding: 8px 0; border-top: 1px solid var(--border); align-items: start; }
+    .splice:first-of-type { border-top: 0; }
+    .splice .when { font-size: 13px; }
+    .splice .strength { display: inline-block; font-size: 11.5px; border-radius: 999px; padding: 0 8px; margin-top: 4px; }
+    .splice .strength.tydeligt { background: rgba(179, 38, 30, 0.1); color: #8a1d17; }
+    .splice .strength.svagt { background: #ecebe4; color: var(--muted); }
+    .splice ul { margin: 0; padding-left: 18px; font-size: 13.5px; }
+    .splice .said { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .file-note { font-size: 13px; margin-top: 4px; }
+    .file-note.strong { color: #8a1d17; }
+    @media (max-width: 700px) { .splice { grid-template-columns: 1fr; } }
+    /* The bar the other RUCAI pages have, so a user can see what the model has cost. */
+    .usage-bar {
+      position: fixed; bottom: 0; left: 0; right: 0; z-index: 300;
+      display: flex; align-items: center; gap: 14px; padding: 6px 16px; font-size: 12.5px;
+      background: rgba(247, 245, 240, 0.96); border-top: 1px solid #ddd8cf; color: #555;
+    }
+    .usage-bar strong { color: var(--ink); }
+    body.with-usage-bar .wrap { padding-bottom: 76px; }
+    @media (max-width: 700px) { .usage-bar { padding: 6px 12px calc(6px + env(safe-area-inset-bottom)); font-size: 12px; } }
+    @media (max-width: 700px) { .turn { grid-template-columns: 60px minmax(0, 1fr); } .turn select { grid-column: 2; } .turn textarea { grid-column: 1 / -1; } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <section id="gate" class="card gate">
+      <img src="/logo/RUCAI_logo_mark.png" alt="RUCAI" style="width:130px;" />
+      <h2 style="margin-top:8px;">Interviewtest</h2>
+      <div class="small">Proof of concept: transskribér et interview eller en anden optagelse på RUC's egen server, og brug den sammen med jeres egne tekster.</div>
+      <div class="small" style="margin-top:6px;">Log ind med dit RUCAI-brugernavn og din adgangskode. Dine optagelser og tekster er dine egne – andre brugere kan ikke se dem.</div>
+      <form id="loginForm" action="/interviewtest/api/login" method="post" novalidate>
+        <input id="user" name="username" type="text" autocomplete="username" placeholder="brugernavn" />
+        <input id="pass" name="password" type="password" autocomplete="current-password" placeholder="adgangskode" />
+        <button id="loginBtn" type="submit" class="primary">Log ind</button>
+      </form>
+      <div id="loginState" class="small" style="margin-top:8px;"></div>
+    </section>
+
+    <main id="app" class="hidden">
+      <header>
+        <h1>RUCAI Interviewtest <span class="tag">proof of concept</span></h1>
+        <div style="display:flex;align-items:center;gap:10px;">
+          <span id="whoami" class="small"></span>
+          <button id="logoutBtn">Log ud</button>
+        </div>
+      </header>
+      <div class="notice">Alt kører på Digital Media Labs server på RUC: transskriberingen (syv.ai's danske model hviske-v5.3, som må bruges til ikke-kommercielle formål som undervisning og forskning), adskillelsen af talerne (SpeechBrain) og sprogmodellen. Lyd og tekst sendes ikke til eksterne tjenester. Transskriptionen er ordret, også med »øh«, og den indeholder fejl – ret den, før den bruges, og tjek altid citater mod lyden.</div>
+
+      <section class="card" style="margin-top:14px;">
+        <h2><span class="step">1</span>Lydfil</h2>
+        <div class="small">Upload en optagelse med to eller flere talere. Ved du, hvor mange der taler, så skriv det. Står der 0, gætter RUCAI, og du kan prøve et andet antal bagefter.</div>
+        <div class="formats"><strong>Filformater:</strong> mp3, mp2, m4a, aac, wav, flac, ogg, opus, wma og aiff – og video med lyd, fx mp4, mov, mkv og webm. Højst 500 MB. Brug helst mp3 eller m4a: En time fylder cirka 50 MB, mod cirka 600 MB som wav.</div>
+        <div id="audioDrop" class="drop audio-drop">
+        <div class="drop-hint">Træk lydfilen herind fra din computer, eller klik på »Vælg fil«.</div>
+        <div class="row" style="margin-top:6px;">
+          <input id="audioFile" type="file" accept="audio/*,video/*,.mp2,.mp3,.mpga,.m4a,.aac,.wav,.flac,.ogg,.oga,.opus,.wma,.aif,.aiff,.mp4,.mov,.mkv,.webm" />
+          <label class="small">Antal talere <input id="speakerCount" type="number" min="0" max="12" value="0" style="width:70px;" /></label>
+          <button id="uploadBtn" class="primary">Transskribér</button>
+        </div>
+        </div>
+        <div id="uploadState" class="small"></div>
+        <div id="recList"></div>
+      </section>
+
+      <section id="transcriptCard" class="card hidden">
+        <h2><span class="step">2</span>Transskription</h2>
+        <div id="transcriptMeta" class="small"></div>
+        <audio id="player" controls preload="metadata"></audio>
+        <div id="playerState" class="small"></div>
+        <div class="small" style="margin-top:10px;"><strong>Navngiv talerne</strong> – fx »Ministeren« og »Spørger (S)«. Klik på ▶ for at høre stedet og ⏸ for at stoppe. Rettelser gemmes af sig selv. <span id="autoSaveState"></span></div>
+        <div id="speakerNames" class="speakers"></div>
+        <div class="row">
+          <label class="small">Hvem skal analysen især handle om? <select id="answerer"></select></label>
+          <button id="resetBtn" class="hidden" title="Navne, talere og tekst tilbage, som eksemplet var">Nulstil eksemplet</button>
+        </div>
+        <div class="rerun">
+          <strong>Passer talerne ikke?</strong> Står en replik på den forkerte taler, så vælg den rigtige ud for replikken. Er én person delt i flere, så giv dem samme navn ovenfor. Er flere personer slået sammen, eller er det helt galt, så prøv et andet antal – det tager få sekunder, og teksten transskriberes ikke forfra.
+          <div class="row" style="margin-top:6px;">
+            <label class="small">Antal talere <input id="rerunCount" type="number" min="0" max="20" value="0" style="width:70px;" /></label>
+            <button id="rerunBtn">Skeln talerne igen</button>
+            <span class="small">0 = RUCAI gætter. Navne og rettelser i teksten nulstilles.</span>
+          </div>
+          <div id="rerunState" class="small"></div>
+        </div>
+        <div id="spliceBox" class="splices hidden">
+          <strong>Mulige klip</strong><span class="proto">prøveversion</span>
+          <div class="small" style="margin-top:4px;">RUCAI lytter efter spor, som klip ofte efterlader: helt eller næsten helt død stilhed, baggrundsstøj der skifter brat, lyd der stopper dødt, og hvad filen selv siger om, hvilke programmer den har været igennem. Det er <strong>steder, der er værd at lytte til – ikke bevis</strong>. En telefon, der selv skruer op og ned, en dør eller en taler, der flytter sig, ligner også et klip, og et klip midt i tale uden pause eller med overtoning kan ikke måles.</div>
+          <div id="spliceBody" style="margin-top:8px;"></div>
+        </div>
+        <div id="turns" class="turns"></div>
+      </section>
+
+      <section class="card">
+        <h2><span class="step">3</span>Tekster</h2>
+        <div class="small">De tekster, optagelsen skal læses med – en teori, en metode, et begreb, en vejledning. Skriv ud for hver tekst, hvordan den skal bruges sammen med optagelsen: Det er den beskrivelse, RUCAI følger i analysen og i chatten. Eksemplet viser, hvordan en beskrivelse kan se ud.</div>
+        <div id="textList"></div>
+        <div id="textDrop" class="upload-box drop">
+          <strong style="font-size:14px;">Læg tekster op</strong> <span class="small">pdf eller docx, højst 60 MB hver</span>
+          <div class="drop-hint">Træk filerne herind fra din computer, eller klik på »Vælg filer«. Du kan tage flere på én gang.</div>
+          <div class="small" style="margin-top:4px;">I testversionen kan du lægge op til 4 tekster op – eksemplet tæller ikke med. <span id="textCount"></span></div>
+          <div class="row"><input id="textFile" type="file" accept=".pdf,.docx" multiple /></div>
+          <div id="textPending"></div>
+          <div class="row"><button id="textUploadBtn" class="primary">Indlæs teksterne</button><span id="textUploadState" class="small"></span></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2><span class="step">4</span>Analysér optagelsen med teksterne</h2>
+        <div class="small">RUCAI læser hele transskriptionen og uddrag af de valgte tekster og følger beskrivelserne fra trin 3 – med tidskoder og ordrette citater, der tjekkes mod transskriptionen. Det er et udgangspunkt for jeres egen analyse, ikke facit.</div>
+        <div id="textPick" class="pick"></div>
+        <label class="small" style="display:block;margin-top:8px;">Hvad skal RUCAI især kigge efter denne gang? (valgfrit)
+          <textarea id="analyseTask" rows="2" placeholder="Fx: Fokusér på de sidste ti minutter, og på hvordan ministeren omtaler politiet."></textarea>
+        </label>
+        <div id="taskHint" class="hint"></div>
+        <div class="row"><button id="analyseBtn" class="primary">Analysér</button><span id="analyseState" class="small"></span></div>
+        <div id="analysis" class="answer"></div>
+      </section>
+
+      <section class="card">
+        <h2><span class="step">5</span>Chat med optagelsen og teksterne</h2>
+        <div class="small">Stil spørgsmål til optagelsen og dine tekster. Vælg først, hvad svaret skal bygge på:</div>
+        <div class="scope" role="radiogroup" aria-label="Hvad skal svaret bygge på?">
+          <label><input type="radio" name="scope" value="transcript" /> Transskriptionen</label>
+          <label><input type="radio" name="scope" value="texts" /> Teksterne</label>
+          <label><input type="radio" name="scope" value="both" checked /> Begge</label>
+        </div>
+        <div id="scopeHint" class="hint"></div>
+        <div id="chat" class="chat"></div>
+        <div class="row">
+          <textarea id="chatInput" rows="2" placeholder="Fx »Hvor bliver ministeren spurgt om krisecentrene, og hvad svarer hun?«"></textarea>
+          <button id="chatBtn" class="primary">Spørg</button>
+        </div>
+        <div id="chatState" class="small"></div>
+      </section>
+    </main>
+  </div>
+  <div id="usageBar" class="usage-bar hidden" title="Strømmen er et skøn: målt forbrug pr. token på serverens grafikkort. En mobilopladning regnes som 15 Wh. Transskriberingen er ikke regnet med.">
+    <span id="usageSummary"></span>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let currentId = null;
+    let transcript = null;
+    let texts = [];
+    let textUploads = [];
+    let maxTexts = 4;
+    let currentRec = null;
+    let splicesOn = false;
+    let pollTimer = null;
+    let chatHistory = [];
+    let reopenWhenDone = null;
+
+    function esc(s) {
+      return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+
+    function fmt(sec) {
+      const s = Math.floor(sec || 0);
+      const mm = String(Math.floor(s / 60) % 60).padStart(2, "0");
+      const ss = String(s % 60).padStart(2, "0");
+      return s >= 3600 ? `${Math.floor(s / 3600)}:${mm}:${ss}` : `${mm}:${ss}`;
+    }
+
+    function toSeconds(stamp) {
+      const parts = stamp.split(":").map(Number);
+      return parts.reduce((acc, n) => acc * 60 + n, 0);
+    }
+
+    async function api(path, options = {}) {
+      options.credentials = "same-origin";
+      const resp = await fetch(path, options);
+      const isJson = (resp.headers.get("content-type") || "").includes("json");
+      const data = isJson ? await resp.json() : await resp.text();
+      if (!resp.ok) {
+        const detail = isJson && data ? data.detail : data;
+        throw new Error(typeof detail === "string" ? detail : "Noget gik galt. Prøv igen.");
+      }
+      return data;
+    }
+
+    // Small markdown: headings, bold, lists, paragraphs; timestamps become links.
+    function md(text) {
+      const lines = String(text || "").split("\n");
+      let html = "";
+      let list = false;
+      for (const raw of lines) {
+        let line = esc(raw)
+          .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+          .replace(/\[(\d{1,2}:\d{2}(?::\d{2})?)\]/g, '<a class="ts-link" data-ts="$1">[$1]</a>');
+        const item = line.match(/^\s*(?:[-*]|\d+\.)\s+(.*)$/);
+        if (item) {
+          if (!list) { html += "<ul>"; list = true; }
+          html += `<li>${item[1]}</li>`;
+          continue;
+        }
+        if (list) { html += "</ul>"; list = false; }
+        const h = line.match(/^(#{1,4})\s+(.*)$/);
+        if (h) html += `<h${Math.min(4, h[1].length + 2)}>${h[2]}</h${Math.min(4, h[1].length + 2)}>`;
+        else if (line.trim()) html += `<p>${line}</p>`;
+      }
+      if (list) html += "</ul>";
+      return html;
+    }
+
+    // Seeking before the file is ready does nothing, so wait for it; and
+    // say so if the browser cannot play the sound at all.
+    function playFrom(seconds) {
+      const player = $("player");
+      if (!currentId || !player.src) return;
+      const go = () => {
+        player.currentTime = Math.max(0, seconds - 1);
+        player.play().catch((err) => {
+          $("playerState").innerHTML = `<span class="err">Lyden kunne ikke afspilles: ${esc(err.message || err)}</span>`;
+        });
+      };
+      if (player.readyState >= 1) go();
+      else {
+        $("playerState").textContent = "Indlæser lyden …";
+        player.addEventListener("loadedmetadata", () => { $("playerState").textContent = ""; go(); }, { once: true });
+        player.load();
+      }
+    }
+
+    function seek(stamp) {
+      playFrom(toSeconds(stamp));
+    }
+
+    // The ▶ that started the sound turns into ⏸, and stops it again.
+    let playingBtn = null;
+    function markPlaying(btn) {
+      if (playingBtn && playingBtn !== btn) {
+        playingBtn.textContent = "▶ " + fmt(Number(playingBtn.getAttribute("data-seek")));
+        playingBtn.classList.remove("playing");
+        playingBtn.title = "Afspil herfra";
+      }
+      playingBtn = btn;
+      if (btn) {
+        btn.textContent = "⏸ " + fmt(Number(btn.getAttribute("data-seek")));
+        btn.classList.add("playing");
+        btn.title = "Stop afspilningen";
+      }
+    }
+    let pendingBtn = null;
+    $("player").addEventListener("playing", () => { if (pendingBtn) markPlaying(pendingBtn); pendingBtn = null; });
+    $("player").addEventListener("pause", () => markPlaying(null));
+    $("player").addEventListener("ended", () => markPlaying(null));
+
+    document.addEventListener("click", (ev) => {
+      const link = ev.target.closest("[data-ts]");
+      if (link) { pendingBtn = null; seek(link.getAttribute("data-ts")); }
+      const play = ev.target.closest("[data-seek]");
+      if (!play) return;
+      if (play === playingBtn && !$("player").paused) {
+        $("player").pause();
+        return;
+      }
+      if ($("player").paused) pendingBtn = play;
+      else markPlaying(play);
+      playFrom(Number(play.getAttribute("data-seek")));
+    });
+
+    // ---- login ------------------------------------------------------------
+    // A real form so Chrome offers to save the login; this asks it plainly.
+    function rememberLogin(id, password) {
+      try {
+        if (window.PasswordCredential && navigator.credentials && id && password) {
+          navigator.credentials.store(new PasswordCredential({ id, password, name: id })).catch(() => {});
+        }
+      } catch (err) { /* a convenience only */ }
+    }
+
+    async function login(ev) {
+      if (ev) ev.preventDefault();
+      try {
+        const username = $("user").value.trim();
+        const password = $("pass").value;
+        await api("/interviewtest/api/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username, password }),
+        });
+        rememberLogin(username, password);
+        $("pass").value = "";
+        await enter();
+      } catch (err) {
+        $("loginState").innerHTML = `<span class="err">${esc(err.message)}</span>`;
+      }
+    }
+    $("loginForm").addEventListener("submit", login);
+    $("logoutBtn").addEventListener("click", async () => {
+      await api("/interviewtest/api/logout", { method: "POST" }).catch(() => {});
+      location.reload();
+    });
+
+    async function enter() {
+      const data = await refresh();
+      // Something to chat with from the start: the example, or the newest.
+      const first = (data.recordings || []).find((r) => r.status === "done");
+      if (!currentId && first) openRecording(first.id, false).catch(() => {});
+      $("gate").classList.add("hidden");
+      $("app").classList.remove("hidden");
+    }
+
+    // ---- recordings -------------------------------------------------------
+    async function refresh() {
+      const data = await api("/interviewtest/api/state");
+      $("whoami").textContent = data.user ? `Logget ind som ${data.user}` : "";
+      maxTexts = data.max_texts || maxTexts;
+      splicesOn = !!data.splices;
+      renderTexts(data.texts || [], data.text_uploads || []);
+      renderTextCount();
+      refreshUsage();
+      const recs = data.recordings || [];
+      $("recList").innerHTML = recs.map((r) => {
+        const pct = r.status === "done" ? 100 : (r.progress || 0);
+        const info = r.status === "done"
+          ? `Færdig · ${fmt(r.duration)} lyd · ${r.speaker_count || "?"} talere · transskriberet på ${r.timing ? Math.round(r.timing.total_seconds) : "?"} s`
+          : r.status === "failed" ? `<span class="err">${esc(r.message)}</span>` : `${esc(r.message || "I kø")} (${pct}%)`;
+        return `<div class="rec${r.id === currentId ? " active" : ""}" data-open="${r.id}">
+          <div><strong>${esc(r.filename)}</strong>${r.example ? `<span class="example-tag">Eksempel</span>` : ""}<div class="small">${info}</div>${r.status !== "done" && r.status !== "failed" ? `<div class="bar"><span style="width:${pct}%"></span></div>` : ""}</div>
+          <div class="rec-actions">
+            ${r.status === "done" ? `<button class="primary" data-open-btn="${r.id}">${r.id === currentId ? "Åben" : "Åbn transskription"}</button>` : ""}
+            ${(r.status === "done" || r.status === "failed") && !r.example ? `<button class="delete-link" data-delete="${r.id}" title="Slet optagelsen, transskriptionen og den indekserede tekst">Slet</button>` : ""}
+          </div></div>`;
+      }).join("") || `<div class="small" style="margin-top:8px;">Ingen optagelser endnu.</div>`;
+      if (reopenWhenDone) {
+        const r = recs.find((x) => x.id === reopenWhenDone);
+        if (r && r.status === "done") {
+          reopenWhenDone = null;
+          $("rerunState").innerHTML = `<span class="ok">Færdig: ${r.speaker_count} talere. Tjek dem, og navngiv dem igen.</span>`;
+          openRecording(r.id);
+        } else if (r && r.status === "failed") {
+          reopenWhenDone = null;
+          $("rerunState").innerHTML = `<span class="err">${esc(r.message)}</span>`;
+        }
+      }
+      const busy = recs.some((r) => r.status === "queued" || r.status === "running")
+        || textUploads.some((u) => u.status === "running") || !texts.length;
+      clearTimeout(pollTimer);
+      if (busy) pollTimer = setTimeout(() => refresh().catch(() => {}), 2500);
+      return data;
+    }
+
+    $("recList").addEventListener("click", async (ev) => {
+      const del = ev.target.closest("[data-delete]");
+      if (del) {
+        ev.stopPropagation();
+        if (!confirm("Slet optagelsen, transskriptionen og den indekserede tekst?")) return;
+        const id = del.getAttribute("data-delete");
+        await api(`/interviewtest/api/recordings/${id}`, { method: "DELETE" }).catch((err) => alert(err.message));
+        if (id === currentId) { currentId = null; currentRec = null; $("transcriptCard").classList.add("hidden"); scopeHint(); }
+        return refresh();
+      }
+      const el = ev.target.closest("[data-open]");
+      if (el) openRecording(el.getAttribute("data-open"));
+    });
+
+    $("uploadBtn").addEventListener("click", async () => {
+      const file = $("audioFile").files[0];
+      if (!file) { $("uploadState").innerHTML = `<span class="err">Vælg en lydfil først.</span>`; return; }
+      const form = new FormData();
+      form.append("file", file);
+      form.append("speakers", String(Number($("speakerCount").value) || 0));
+      $("uploadBtn").disabled = true;
+      $("uploadState").textContent = "Uploader …";
+      try {
+        await api("/interviewtest/api/recordings", { method: "POST", body: form });
+        $("uploadState").innerHTML = `<span class="ok">Uploadet. Transskriberingen kører – følg den nedenfor.</span>`;
+        $("audioFile").value = "";
+        await refresh();
+      } catch (err) {
+        $("uploadState").innerHTML = `<span class="err">${esc(err.message)}</span>`;
+      } finally {
+        $("uploadBtn").disabled = false;
+      }
+    });
+
+    // ---- transcript ---------------------------------------------------------
+    async function openRecording(id, scroll = true) {
+      if (currentId && autoSaveTimer) await save().catch(() => {});
+      const data = await api(`/interviewtest/api/recordings/${id}`);
+      if (!data.transcript) return;
+      currentId = id;
+      currentRec = data.recording;
+      transcript = data.transcript;
+      $("resetBtn").classList.toggle("hidden", !currentRec.example);
+      scopeHint();
+      $("autoSaveState").textContent = "";
+      $("transcriptCard").classList.remove("hidden");
+      $("player").src = `/interviewtest/api/recordings/${id}/audio`;
+      $("playerState").textContent = "";
+      $("player").onerror = () => {
+        $("playerState").innerHTML = `<span class="err">Browseren kan ikke afspille lyden. Prøv at genindlæse siden.</span>`;
+      };
+      const t = transcript.timing || {};
+      $("rerunCount").value = String(Object.keys(transcript.speakers || {}).length || 0);
+      $("transcriptMeta").textContent = `${data.recording.filename} · ${fmt(transcript.duration_seconds)} lyd · ${transcript.turns.length} replikker · transskription ${Math.round(t.transcription_seconds || 0)} s, talere ${Math.round(t.speaker_seconds || 0)} s · ${transcript.asr_model}`;
+      renderTranscript();
+      loadSplices().catch(() => {});
+      updateTaskHint();
+      scopeHint();
+      refresh();
+      if (scroll) $("transcriptCard").scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+
+    function speakerName(label) {
+      return (transcript.speakers || {})[label] || label;
+    }
+
+    function renderTranscript() {
+      const labels = Object.keys(transcript.speakers || {});
+      $("speakerNames").innerHTML = labels.map((l) =>
+        `<label>${esc(l)} <input type="text" data-speaker="${esc(l)}" value="${esc(speakerName(l))}" /></label>`).join("");
+      $("answerer").innerHTML = `<option value="">Ingen bestemt</option>` + labels.map((l) =>
+        `<option value="${esc(l)}"${transcript.answerer === l ? " selected" : ""}>${esc(speakerName(l))}</option>`).join("");
+      $("turns").innerHTML = transcript.turns.map((t, i) => `
+        <div class="turn">
+          <button class="ts" data-seek="${t.start}" title="Afspil herfra">▶ ${fmt(t.start)}</button>
+          <select data-turn-speaker="${i}">${labels.map((l) => `<option value="${esc(l)}"${l === t.speaker ? " selected" : ""}>${esc(speakerName(l))}</option>`).join("")}</select>
+          <textarea data-turn-text="${i}" rows="${Math.min(8, Math.max(2, Math.ceil(t.text.length / 110)))}">${esc(t.text)}</textarea>
+        </div>`).join("");
+    }
+
+    // ---- possible cuts -------------------------------------------------------------
+    async function loadSplices() {
+      $("spliceBox").classList.toggle("hidden", !splicesOn || !currentId);
+      if (!splicesOn || !currentId) return;
+      const id = currentId;
+      const r = await api(`/interviewtest/api/recordings/${id}/splices`);
+      if (id === currentId) renderSplices(r);
+    }
+
+    // What was being said at a moment, so the list reads without the player.
+    function saidAt(t) {
+      const turns = (transcript && transcript.turns) || [];
+      const turn = turns.find((x) => x.start <= t && t <= x.end + 0.5) || turns.find((x) => x.start > t);
+      if (!turn) return "";
+      const text = turn.text.trim();
+      // About where in the turn the moment falls, assuming an even pace.
+      const share = turn.end > turn.start ? Math.min(1, Math.max(0, (t - turn.start) / (turn.end - turn.start))) : 0;
+      const at = Math.round(share * text.length);
+      // Whole words only, from about 70 characters either side.
+      let from = Math.max(0, at - 70), to = Math.min(text.length, at + 70);
+      if (from > 0) { const sp = text.indexOf(" ", from); from = sp >= 0 && sp < at ? sp + 1 : from; }
+      if (to < text.length) { const sp = text.lastIndexOf(" ", to); to = sp > at ? sp : to; }
+      return `${esc(speakerName(turn.speaker))}: »${from ? "… " : ""}${esc(text.slice(from, to))}${to < text.length ? " …" : ""}«`;
+    }
+
+    function renderSplices(r) {
+      if (r.status !== "done") {
+        $("spliceBody").innerHTML = `<button id="spliceRunBtn">Lyt efter mulige klip</button> <span id="spliceState" class="small">Tager få sekunder pr. minut lyd.</span>`;
+        return;
+      }
+      const notes = ((r.file || {}).notes || []).map((n) => `<div class="file-note ${n.weight === "strong" ? "strong" : ""}">${n.weight === "strong" ? "<strong>Bemærk:</strong> " : ""}${esc(n.text)}</div>`).join("");
+      const converted = r.original ? "" : `<div class="warn">Analysen er lavet på afspilningsfilen (${esc(r.analysed_suffix || "")}), fordi den oprindelige fil allerede var regnet om. Metadata og de fineste spor gik tabt ved omregningen. Læg den oprindelige fil op igen for at få det hele med.</div>`;
+      const cands = (r.sound || {}).candidates || [];
+      const list = cands.length
+        ? cands.map((c) => `
+          <div class="splice">
+            <div class="when">
+              <button class="ts" data-seek="${Math.max(0, c.t - 2)}" title="Afspil fra lidt før">▶ ${fmt(Math.max(0, c.t - 2))}</button>
+              <div>omkring ${esc(c.clock)}</div>
+              <span class="strength ${esc(c.strength)}">${c.strength === "tydeligt" ? "tydeligt tegn" : "svagt tegn"}</span>
+            </div>
+            <div><ul>${c.reasons.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>${saidAt(c.t) ? `<div class="said">${saidAt(c.t)}</div>` : ""}</div>
+          </div>`).join("")
+        : `<div class="small">RUCAI fandt ingen tydelige spor af klip i lyden. Det betyder ikke, at der ikke er klippet – kun at der ikke er død stilhed, brat skiftende baggrund eller lyd, der stopper dødt.</div>`;
+      const soundNotes = ((r.sound || {}).notes || []).map((n) => `<div class="small" style="margin-top:4px;">${esc(n)}</div>`).join("");
+      $("spliceBody").innerHTML = notes + converted + `<div style="margin-top:8px;">${list}</div>` + soundNotes
+        + `<div class="row"><button id="spliceRunBtn">Lyt igen</button><span id="spliceState" class="small"></span></div>`;
+    }
+
+    $("spliceBody").addEventListener("click", async (ev) => {
+      if (!ev.target.closest("#spliceRunBtn") || !currentId) return;
+      const id = currentId;
+      ev.target.disabled = true;
+      $("spliceState").textContent = "Lytter … det tager få sekunder pr. minut lyd.";
+      try {
+        const r = await api(`/interviewtest/api/recordings/${id}/splices`, { method: "POST" });
+        if (id === currentId) renderSplices(r);
+      } catch (err) {
+        $("spliceState").innerHTML = `<span class="err">${esc(err.message)}</span>`;
+        ev.target.disabled = false;
+      }
+    });
+
+    $("rerunBtn").addEventListener("click", async () => {
+      if (!currentId) return;
+      if (!confirm("Skeln talerne igen? Navne og rettelser i teksten nulstilles.")) return;
+      $("rerunBtn").disabled = true;
+      $("rerunState").textContent = "Skelner talerne …";
+      try {
+        await api(`/interviewtest/api/recordings/${currentId}/speakers`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ speakers: Number($("rerunCount").value) || 0 }),
+        });
+        reopenWhenDone = currentId;
+        await refresh();
+      } catch (err) {
+        $("rerunState").innerHTML = `<span class="err">${esc(err.message)}</span>`;
+      } finally {
+        $("rerunBtn").disabled = false;
+      }
+    });
+
+    $("speakerNames").addEventListener("input", (ev) => {
+      const input = ev.target.closest("[data-speaker]");
+      if (!input) return;
+      transcript.speakers[input.getAttribute("data-speaker")] = input.value;
+      // Names follow into the menus without losing edits in the text boxes.
+      document.querySelectorAll(`option[value="${CSS.escape(input.getAttribute("data-speaker"))}"]`).forEach((o) => { o.textContent = input.value || o.value; });
+    });
+
+    function collect() {
+      document.querySelectorAll("[data-turn-text]").forEach((el) => { transcript.turns[Number(el.getAttribute("data-turn-text"))].text = el.value; });
+      document.querySelectorAll("[data-turn-speaker]").forEach((el) => { transcript.turns[Number(el.getAttribute("data-turn-speaker"))].speaker = el.value; });
+      transcript.answerer = $("answerer").value || null;
+      return { speakers: transcript.speakers, turns: transcript.turns, answerer: transcript.answerer };
+    }
+
+    async function save() {
+      clearTimeout(autoSaveTimer);
+      const r = await api(`/interviewtest/api/recordings/${currentId}/transcript`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(collect()),
+      });
+      // A speaker with no lines left is dropped; the menus follow.
+      const dropped = Object.keys(transcript.speakers || {}).some((k) => !(k in r.speakers));
+      transcript.speakers = r.speakers;
+      transcript.answerer = r.answerer;
+      if (dropped) renderTranscript();
+      const now = new Date();
+      $("autoSaveState").innerHTML = `<span class="ok">✓ Gemt ${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}</span>`;
+    }
+
+    // Every change is saved a moment after it is made.
+    let autoSaveTimer = null;
+    function autoSave(delay) {
+      if (!currentId) return;
+      clearTimeout(autoSaveTimer);
+      $("autoSaveState").textContent = "Gemmer …";
+      autoSaveTimer = setTimeout(() => save().catch((err) => {
+        $("autoSaveState").innerHTML = `<span class="err">Ikke gemt: ${esc(err.message)}</span>`;
+      }), delay);
+    }
+    $("turns").addEventListener("change", () => autoSave(200));
+    $("turns").addEventListener("input", () => autoSave(1500));
+    $("speakerNames").addEventListener("change", () => autoSave(200));
+    $("answerer").addEventListener("change", () => autoSave(200));
+
+    $("resetBtn").addEventListener("click", async () => {
+      if (!currentId || !confirm("Sæt eksemplet tilbage, som det var? Alle rettelser i det forsvinder.")) return;
+      try {
+        await api(`/interviewtest/api/recordings/${currentId}/reset`, { method: "POST" });
+        await openRecording(currentId);
+        $("autoSaveState").innerHTML = `<span class="ok">Eksemplet er nulstillet.</span>`;
+      } catch (err) {
+        $("autoSaveState").innerHTML = `<span class="err">${esc(err.message)}</span>`;
+      }
+    });
+
+    // ---- the answer as it is written ------------------------------------------
+    let liveTimer = null;
+    async function refreshUsage() {
+      try {
+        const u = await api("/interviewtest/api/usage");
+        const wh = Number(u.local_wh) || 0;
+        const n = (x, d) => x.toLocaleString("da-DK", { minimumFractionDigits: d, maximumFractionDigits: d });
+        const energy = wh >= 1000 ? `${n(wh / 1000, 2)} kWh` : wh >= 1 ? `${n(wh, 1)} Wh` : `${n(wh * 1000, 0)} mWh`;
+        const charges = Number(u.phone_charges) || 0;
+        const equiv = charges < 1 ? `${n(charges * 100, 0)} % af en mobilopladning` : `${n(charges, 1)} mobilopladninger`;
+        $("usageSummary").innerHTML = `Dit forbrug: <strong>${Number(u.total_tokens || 0).toLocaleString("da-DK")}</strong> tokens`
+          + ` · ≈ <strong>${esc(energy)}</strong> strøm · ≈ <strong>${esc(equiv)}</strong>`;
+        $("usageBar").classList.remove("hidden");
+        document.body.classList.add("with-usage-bar");
+      } catch (err) {
+        $("usageBar").classList.add("hidden");
+        document.body.classList.remove("with-usage-bar");
+      }
+    }
+
+    function watchLive(target) {
+      clearInterval(liveTimer);
+      if (!target) return;
+      liveTimer = setInterval(async () => {
+        try {
+          const live = await api("/interviewtest/api/live");
+          if (live.active && live.text) target.innerHTML = md(live.text);
+        } catch (err) { /* only a courtesy */ }
+      }, 700);
+    }
+
+    // ---- texts ----------------------------------------------------------------------
+    function renderTexts(list, uploads) {
+      // Leave the list alone while someone is writing in it.
+      const editing = $("textList").contains(document.activeElement);
+      const before = texts.map((t) => t.id).join(",");
+      texts = list;
+      textUploads = uploads;
+      if (!editing || before !== texts.map((t) => t.id).join(",")) {
+        $("textList").innerHTML = texts.map((t) => `
+          <div class="text-item" data-text="${t.id}">
+            <div class="head">
+              ${t.example
+                ? `<strong>${esc(t.name)}</strong><span class="example-tag">Eksempel</span>`
+                : `<input type="text" data-text-name value="${esc(t.name)}" maxlength="200" />`}
+              <span class="small">${t.chunks ? `${t.chunks} tekststykker` : "indlæses …"}</span>
+            </div>
+            <label>Sådan skal teksten bruges sammen med optagelsen
+              <textarea data-text-usage rows="${Math.min(7, Math.max(3, Math.ceil(t.usage.length / 120)))}" maxlength="3000">${esc(t.usage)}</textarea>
+            </label>
+            <div class="row" style="margin-top:6px;">
+              <button data-text-save>Gem</button>
+              ${t.example ? `<span class="small">Tom beskrivelse = eksemplets egen. Eksemplet kan ikke slettes.</span>` : `<button class="delete-link" data-text-delete>Slet teksten</button>`}
+              <span class="small" data-text-state></span>
+            </div>
+          </div>`).join("")
+          + uploads.map((u) => `<div class="text-item"><strong>${esc(u.filename)}</strong>
+              <div class="small">${u.status === "failed"
+                ? `<span class="err">${esc(u.message)}</span> <button class="delete-link" data-upload-dismiss="${esc(u.id)}">Fjern</button>`
+                : "Indlæses … det tager typisk ½–3 minutter."}</div></div>`).join("")
+          || `<div class="small" style="margin-top:8px;">Eksempelteksten bliver indlæst … (opdatér om et øjeblik)</div>`;
+      }
+      const checked = new Set([...document.querySelectorAll("[data-pick]:checked")].map((el) => Number(el.getAttribute("data-pick"))));
+      const fresh = !document.querySelector("[data-pick]");
+      $("textPick").innerHTML = texts.filter((t) => t.chunks).map((t) => `
+        <label><input type="checkbox" data-pick="${t.id}"${fresh || checked.has(t.id) ? " checked" : ""} />
+          <span>${esc(t.name)}${t.usage ? ` <span class="small">– ${esc(t.usage.slice(0, 90))}${t.usage.length > 90 ? " …" : ""}</span>` : ` <span class="small">– ingen beskrivelse</span>`}</span></label>`).join("")
+        || `<span class="small">Ingen tekster er indlæst endnu.</span>`;
+      updateTaskHint();
+      scopeHint();
+    }
+
+    $("textList").addEventListener("click", async (ev) => {
+      const dismiss = ev.target.closest("[data-upload-dismiss]");
+      if (dismiss) {
+        await api(`/interviewtest/api/text-uploads/${dismiss.getAttribute("data-upload-dismiss")}`, { method: "DELETE" }).catch(() => {});
+        return refresh();
+      }
+      const item = ev.target.closest("[data-text]");
+      if (!item) return;
+      const id = item.getAttribute("data-text");
+      const state = item.querySelector("[data-text-state]");
+      if (ev.target.closest("[data-text-save]")) {
+        const nameField = item.querySelector("[data-text-name]");
+        const text = texts.find((t) => String(t.id) === id);
+        try {
+          await api(`/interviewtest/api/texts/${id}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ name: nameField ? nameField.value.trim() || text.name : text.name, usage: item.querySelector("[data-text-usage]").value }),
+          });
+          document.activeElement.blur();
+          await refresh();
+          const again = document.querySelector(`[data-text="${id}"] [data-text-state]`);
+          if (again) again.innerHTML = `<span class="ok">Gemt.</span>`;
+        } catch (err) {
+          state.innerHTML = `<span class="err">${esc(err.message)}</span>`;
+        }
+      }
+      if (ev.target.closest("[data-text-delete]")) {
+        if (!confirm("Slet teksten? Den forsvinder også fra analysen og chatten.")) return;
+        await api(`/interviewtest/api/texts/${id}`, { method: "DELETE" }).catch((err) => alert(err.message));
+        refresh();
+      }
+    });
+
+    // How many of one's own texts there are room for: the example does not
+    // count, a failed upload holds no place.
+    function placesLeft() {
+      const own = texts.filter((t) => !t.example).length + textUploads.filter((u) => u.status === "running").length;
+      return Math.max(0, maxTexts - own);
+    }
+
+    function renderTextCount() {
+      const left = placesLeft();
+      const used = maxTexts - left;
+      $("textCount").innerHTML = left
+        ? `Du har lagt ${used} af ${maxTexts} op.`
+        : `<strong>Du har lagt ${maxTexts} af ${maxTexts} op.</strong> Slet en tekst ovenfor for at lægge en ny op.`;
+      $("textFile").disabled = !left;
+      checkPending();
+    }
+
+    // Each chosen file gets its own description of how it is to be used.
+    $("textFile").addEventListener("change", () => {
+      const files = [...$("textFile").files];
+      $("textPending").innerHTML = files.map((f, i) => `
+        <div class="pending-text">
+          <strong>${esc(f.name)}</strong>
+          <label class="small" style="display:block;margin-top:4px;">Sådan skal teksten bruges sammen med optagelsen
+            <textarea data-pending-usage="${i}" rows="2" maxlength="3000" placeholder="Fx: Teksten skelner mellem åbne og lukkede spørgsmål. Find de spørgsmål, intervieweren stiller, sortér dem efter de to typer, og vis med citater, hvordan svarene bliver forskellige."></textarea>
+          </label>
+        </div>`).join("");
+      $("textUploadState").textContent = "";
+      checkPending();
+    });
+
+    function checkPending() {
+      const chosen = $("textFile").files.length;
+      const left = placesLeft();
+      const tooMany = chosen > left;
+      $("textUploadBtn").disabled = !chosen || tooMany;
+      $("textUploadBtn").textContent = chosen > 1 ? `Indlæs ${chosen} tekster` : "Indlæs teksten";
+      if (tooMany) {
+        $("textUploadState").innerHTML = `<span class="err" data-too-many>Du har valgt ${chosen} filer, men der er kun plads til ${left} mere i testversionen. Vælg færre, eller slet en tekst ovenfor.</span>`;
+      } else if ($("textUploadState").querySelector("[data-too-many]")) {
+        $("textUploadState").textContent = "";
+      }
+    }
+
+    $("textUploadBtn").addEventListener("click", async () => {
+      const files = [...$("textFile").files];
+      if (!files.length) { $("textUploadState").innerHTML = `<span class="err">Vælg en eller flere pdf- eller docx-filer først.</span>`; return; }
+      const usages = files.map((_, i) => (document.querySelector(`[data-pending-usage="${i}"]`) || {}).value || "");
+      $("textUploadBtn").disabled = true;
+      const failed = [];
+      for (let i = 0; i < files.length; i++) {
+        $("textUploadState").textContent = files.length > 1 ? `Uploader ${i + 1} af ${files.length} …` : "Uploader …";
+        const form = new FormData();
+        form.append("file", files[i]);
+        form.append("usage", usages[i]);
+        try {
+          await api("/interviewtest/api/texts", { method: "POST", body: form });
+        } catch (err) {
+          failed.push(`${files[i].name}: ${err.message}`);
+        }
+      }
+      const sent = files.length - failed.length;
+      $("textFile").value = "";
+      $("textPending").innerHTML = "";
+      $("textUploadState").innerHTML = (sent
+        ? `<span class="ok">${sent === 1 ? "Teksten er uploadet og indlæses" : `${sent} tekster er uploadet og indlæses`} – de dukker op ovenfor, når de er klar.</span> `
+        : "") + failed.map((f) => `<div class="err">${esc(f)}</div>`).join("");
+      await refresh().catch(() => {});
+    });
+
+    // ---- analysis -----------------------------------------------------------------
+    $("analyseBtn").addEventListener("click", async () => {
+      if (!currentId) { $("analyseState").innerHTML = `<span class="err">Åbn en transskription i trin 2 først.</span>`; return; }
+      const picked = [...document.querySelectorAll("[data-pick]:checked")].map((el) => Number(el.getAttribute("data-pick")));
+      if (!picked.length) { $("analyseState").innerHTML = `<span class="err">Vælg mindst én tekst.</span>`; return; }
+      $("analyseBtn").disabled = true;
+      $("analyseState").textContent = "Læser transskription og tekster … (typisk ½–2 minutter)";
+      $("analysis").innerHTML = "";
+      try {
+        await save();
+        watchLive($("analysis"));
+        const r = await api("/interviewtest/api/analyse", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ recording_id: currentId, text_ids: picked, task: $("analyseTask").value }),
+        });
+        watchLive(null);
+        $("analysis").innerHTML = md(r.answer)
+          + (r.unverified_quotes.length
+            ? `<div class="warn"><strong>Tjek disse citater:</strong> de står ikke ordret i transskriptionen.<ul>${r.unverified_quotes.map((q) => `<li>»${esc(q)}«</li>`).join("")}</ul></div>`
+            : `<div class="small ok" style="margin-top:8px;">Alle citater i »…« står ordret i transskriptionen.</div>`)
+          + (r.transcript_cut ? `<div class="warn">Transskriptionen var for lang til at blive læst helt; kun begyndelsen indgik.</div>` : "");
+        $("analyseState").innerHTML = `<span class="ok">Færdig på ${Math.round(r.seconds)} s.</span>`;
+      } catch (err) {
+        watchLive(null);
+        $("analyseState").innerHTML = `<span class="err">${esc(err.message)}</span>`;
+      } finally {
+        $("analyseBtn").disabled = false;
+        refreshUsage();
+      }
+    });
+
+    // ---- chat ---------------------------------------------------------------------
+    const SCOPE_NAMES = { transcript: "transskriptionen", texts: "teksterne", both: "transskriptionen og teksterne" };
+    function scope() {
+      return (document.querySelector('input[name="scope"]:checked') || {}).value || "both";
+    }
+    // The transcript as the server lays it out for the model, to tell whether
+    // the chat reads it whole (FULL_TRANSCRIPT_CHARS in interviewtest.py) or
+    // searches it, and whether the analysis gets all of it.
+    const CHAT_WHOLE_CHARS = 24000;
+    const ANALYSIS_CHARS = 60000;
+    function transcriptChars() {
+      if (!transcript) return 0;
+      return (transcript.turns || []).reduce((n, t) => n + fmt(t.start).length + speakerName(t.speaker).length + t.text.trim().length + 6, 0);
+    }
+
+    // Says what the chosen basis means for what is actually loaded: whether the
+    // open recording is read whole or searched, and that texts are searched.
+    function scopeHint() {
+      const which = scope();
+      const ready = texts.filter((t) => t.chunks);
+      const parts = [];
+      if (which !== "texts") {
+        if (!currentRec) {
+          parts.push(`<span class="err">Åbn en optagelse med »Åbn transskription« i trin 1 først – det er den, chatten læser.</span>`);
+        } else if (transcriptChars() <= CHAT_WHOLE_CHARS) {
+          parts.push(`<strong>Transskriptionen af »${esc(currentRec.filename)}«</strong>, som er åben i trin 2, læses i sin helhed.`);
+        } else {
+          parts.push(`<strong>»${esc(currentRec.filename)}«</strong>, som er åben i trin 2, er for lang til at blive læst hel i chatten. RUCAI tager de stykker af transskriptionen, der passer bedst til dit spørgsmål – resten kommer ikke med. ${transcriptChars() <= ANALYSIS_CHARS ? "Skal hele optagelsen gennemgås, så brug »Analysér« i trin 4." : "Også »Analysér« i trin 4 når kun begyndelsen af så lang en optagelse – del den gerne op i flere filer."}`);
+        }
+        if (currentRec) parts[parts.length - 1] += " Chatten læser kun den åbne optagelse. Vil du spørge til en anden, så åbn den med »Åbn transskription« i trin 1.";
+      }
+      if (which !== "transcript") {
+        if (!ready.length) {
+          parts.push(which === "texts" ? "Du har ingen tekster endnu – læg en op i trin 3." : "Du har ingen tekster endnu, så svaret bygger kun på transskriptionen.");
+        } else {
+          parts.push(`<strong>Fra ${ready.length === 1 ? `teksten »${esc(ready[0].name)}«` : `dine ${ready.length} tekster`}</strong> tager RUCAI de passager, der passer bedst til spørgsmålet – ikke hele ${ready.length === 1 ? "teksten" : "teksterne"}${ready.some((t) => (t.usage || "").trim()) ? ` – og følger din beskrivelse af, hvordan ${ready.length === 1 ? "den" : "de"} skal bruges` : ""}.`);
+        }
+      }
+      if (which === "texts") parts.push("Optagelsen er ikke med – godt til at spørge til teksterne selv, fx et begreb.");
+      if (which === "transcript") parts.push("Teksterne er ikke med – godt til at spørge til, hvad der bliver sagt i optagelsen.");
+      $("scopeHint").innerHTML = parts.map((x) => `<div style="margin-top:4px;">${x}</div>`).join("");
+    }
+
+    // Says in words what an empty field means. A text is always needed here.
+    function updateTaskHint() {
+      const picked = [...document.querySelectorAll("[data-pick]:checked")].map((el) => Number(el.getAttribute("data-pick")));
+      const chosen = texts.filter((t) => picked.includes(t.id));
+      if (!chosen.length) {
+        $("taskHint").innerHTML = "Vælg mindst én tekst ovenfor – analysen bygger altid på en tekst. Feltet her kan ikke stå alene.";
+        return;
+      }
+      const one = chosen.length === 1;
+      const bare = chosen.filter((t) => !(t.usage || "").trim());
+      const how = !bare.length
+        ? `følger RUCAI ${one ? "din beskrivelse af teksten" : "dine beskrivelser af teksterne"} fra trin 3`
+        : bare.length === chosen.length
+          ? `bruger RUCAI ${one ? "teksten" : "teksterne"} efter eget skøn og siger det, for du har ikke beskrevet i trin 3, hvordan ${one ? "den" : "de"} skal bruges –`
+          : `følger RUCAI dine beskrivelser fra trin 3 (${bare.length === 1 ? `»${esc(bare[0].name)}« har` : `${bare.length} af teksterne har`} ingen; ${bare.length === 1 ? "den" : "dem"} bruger RUCAI efter eget skøn)`;
+      const focus = transcript && transcript.answerer ? speakerName(transcript.answerer) : "";
+      $("taskHint").innerHTML = `<strong>Står feltet tomt,</strong> ${how} og laver den faste analyse: ${one ? "tekstens" : "teksternes"} begreber forklaret med side, de steder i optagelsen, hvor de ses, med tidskode og ordret citat, og til sidst, hvad ${one ? "teksten" : "teksterne"} ikke kan forklare. `
+        + `<strong>Skriver du noget,</strong> lægger RUCAI særlig vægt på det – fx et tidsrum, en taler eller et tema.`
+        + (focus ? ` Analysen handler især om ${esc(focus)}, som er valgt i trin 2.` : "")
+        + (transcriptChars() > ANALYSIS_CHARS ? ` <strong>Optagelsen er meget lang,</strong> så analysen når kun at læse begyndelsen af transskriptionen.` : "");
+    }
+    $("textPick").addEventListener("change", updateTaskHint);
+    $("answerer").addEventListener("change", updateTaskHint);
+
+    // Files may be dragged onto the audio and text boxes. Dropped anywhere else,
+    // the browser would open the file and the page with all its edits be gone.
+    function dropZone(zone, input, accepts, what, state) {
+      let depth = 0;
+      zone.addEventListener("dragenter", (e) => { e.preventDefault(); depth++; if (!input.disabled) zone.classList.add("over"); });
+      zone.addEventListener("dragover", (e) => { e.preventDefault(); e.dataTransfer.dropEffect = input.disabled ? "none" : "copy"; });
+      zone.addEventListener("dragleave", () => { if (--depth <= 0) { depth = 0; zone.classList.remove("over"); } });
+      zone.addEventListener("drop", (e) => {
+        e.preventDefault();
+        depth = 0;
+        zone.classList.remove("over");
+        if (input.disabled) return;
+        const all = [...e.dataTransfer.files];
+        let ok = all.filter(accepts);
+        if (!ok.length) { state().innerHTML = `<span class="err">Kun ${what} kan lægges op her.</span>`; return; }
+        if (!input.multiple) ok = ok.slice(0, 1);
+        const dt = new DataTransfer();
+        ok.forEach((f) => dt.items.add(f));
+        input.files = dt.files;
+        input.dispatchEvent(new Event("change"));
+        const skipped = all.length - ok.length;
+        if (skipped) {
+          state().innerHTML = `<span class="err">${skipped} ${skipped === 1 ? "fil" : "filer"} blev sprunget over – ${input.multiple ? `kun ${what} kan lægges op her` : "der kan kun lægges én optagelse op ad gangen"}.</span>`;
+        }
+      });
+    }
+    const AUDIO_EXTS = $("audioFile").accept.split(",").filter((x) => x.startsWith("."));
+    dropZone($("audioDrop"), $("audioFile"),
+      (f) => /^(audio|video)\//.test(f.type) || AUDIO_EXTS.some((x) => f.name.toLowerCase().endsWith(x)),
+      "lyd- og videofiler", () => $("uploadState"));
+    dropZone($("textDrop"), $("textFile"),
+      (f) => [".pdf", ".docx"].some((x) => f.name.toLowerCase().endsWith(x)),
+      ".pdf eller .docx", () => $("textUploadState"));
+    ["dragover", "drop"].forEach((type) => window.addEventListener(type, (e) => {
+      if ([...(e.dataTransfer?.types || [])].includes("Files")) e.preventDefault();
+    }));
+    document.querySelectorAll('input[name="scope"]').forEach((el) => el.addEventListener("change", scopeHint));
+
+    function renderChat(pending) {
+      $("chat").innerHTML = chatHistory.map((m) => `<div class="msg ${m.role === "user" ? "you" : ""}"><div class="bubble">${m.role === "user" ? esc(m.content) : md(m.content)}</div>${m.sources ? `<div class="sources">${m.sources.map((s) => `[${s.ref}] ${esc(s.name)} (${esc(s.where)})`).join(" · ")}</div>` : ""}${(m.unverified || []).length ? `<div class="warn"><strong>Tjek disse citater:</strong> de står ikke ordret i kilderne.<ul>${m.unverified.map((q) => `<li>»${esc(q)}«</li>`).join("")}</ul></div>` : ""}</div>`).join("")
+        + (pending ? `<div class="msg"><div class="bubble" id="liveBubble">…</div></div>` : "");
+      $("chat").scrollTop = $("chat").scrollHeight;
+    }
+
+    async function ask() {
+      const text = $("chatInput").value.trim();
+      if (!text) return;
+      if (scope() !== "texts" && !currentId) { scopeHint(); return; }
+      const prior = chatHistory.slice(-20).map(({ role, content }) => ({ role, content }));
+      chatHistory.push({ role: "user", content: text });
+      $("chatInput").value = "";
+      renderChat(true);
+      $("chatBtn").disabled = true;
+      watchLive($("liveBubble"));
+      try {
+        const r = await api("/interviewtest/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message: text, history: prior, scope: scope(), recording_id: currentId }),
+        });
+        chatHistory.push({ role: "assistant", content: r.answer, sources: r.sources, unverified: r.unverified_quotes });
+        $("chatState").textContent = "";
+      } catch (err) {
+        chatHistory.pop();
+        $("chatInput").value = text;
+        $("chatState").innerHTML = `<span class="err">${esc(err.message)}</span>`;
+      } finally {
+        watchLive(null);
+        $("chatBtn").disabled = false;
+        refreshUsage();
+        renderChat(false);
+      }
+    }
+    $("chatBtn").addEventListener("click", ask);
+    $("chatInput").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ask(); } });
+
+    // Already signed in?
+    scopeHint();
+    enter().catch(() => {});
+  </script>
+</body>
+</html>
