@@ -42,6 +42,19 @@ if [ "$age_hours" -gt "$MAX_AGE_HOURS" ]; then
 fi
 echo "[$(date '+%Y-%m-%d %H:%M:%S')] ok: newest $(basename "$newest"), ${age_hours} h old, $(du -sh "$DEST/nightly" | cut -f1) in all"
 
+# The disk RUCAI's database and files live on is shared with other people's
+# models and experiments. Full, the database stops writing and rucai.dk goes
+# down with it -- so say so well before.
+MIN_FREE_GB="${RUCAI_MIN_FREE_GB:-100}"
+free_gb="$(ssh -p "$PORT" -o BatchMode=yes -o ConnectTimeout=20 -o ControlMaster=no -o ControlPath=none "$SERVER" \
+  'df -BG --output=avail / | tail -1' 2>/dev/null | tr -dc 0-9 || true)"
+if [ -n "$free_gb" ]; then
+  echo "[$(date '+%Y-%m-%d %H:%M:%S')] dmlbeast: ${free_gb} GB free"
+  if [ "$free_gb" -lt "$MIN_FREE_GB" ]; then
+    notify "Kun ${free_gb} GB fri på dmlbeast. Under ${MIN_FREE_GB} GB – ryd op, før databasen løber tør for plads."
+  fi
+fi
+
 # And the other way: the git history, every branch, to the server. The
 # public GitHub repository is not where unpublished work goes, so without
 # this the commits since the last push would live on this Mac only.
