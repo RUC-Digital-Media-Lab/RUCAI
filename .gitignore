@@ -14,3 +14,11 @@ deploy/checklists/gpu_pilot_cutover.md
 .DS_Store
 __pycache__/
 *.pyc
+
+# Secrets: the real settings never go in git (the public repo least of all)
+.env
+.env.*
+!.env.example
+
+# Local Claude Code settings (launch configs point at session scratch folders)
+.claude/

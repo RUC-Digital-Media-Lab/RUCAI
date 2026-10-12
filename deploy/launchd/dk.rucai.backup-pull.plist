@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Pulls RUCAI's nightly backups from dmlbeast to this Mac every day at 09:30,
+  or at the next wake if the Mac was asleep then. Install:
+    cp deploy/launchd/dk.rucai.backup-pull.plist ~/Library/LaunchAgents/
+    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dk.rucai.backup-pull.plist
+  The paths below are this Mac's; adjust them on another.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>dk.rucai.backup-pull</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>/Users/Codebase/projects/digi4hum/RUCAI/deploy/scripts/pull_backups_to_mac.sh</string>
+  </array>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key>
+    <integer>9</integer>
+    <key>Minute</key>
+    <integer>30</integer>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>/Users/frmohe/RUCAI-backups/pull.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/frmohe/RUCAI-backups/pull.log</string>
+</dict>
+</plist>
