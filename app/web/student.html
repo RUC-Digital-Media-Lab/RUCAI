@@ -185,6 +185,7 @@
       .draft-btn { cursor: pointer; font-size: 13px; color: #0a6f71; border: 1px dashed rgba(15, 139, 141, 0.5); border-radius: 10px; padding: 6px 10px; background: #fff; }
       .draft-btn:hover { background: rgba(15, 139, 141, 0.06); }
       .draft-chip { display: inline-flex; gap: 8px; align-items: center; font-size: 13px; background: rgba(15, 139, 141, 0.08); border-radius: 999px; padding: 4px 6px 4px 12px; }
+      .draft-warn { color: #8a4b00; }
       .draft-chip button { border: 0; background: transparent; color: #555; font-size: 16px; line-height: 1; padding: 2px 6px; cursor: pointer; min-height: 0; }
       details.draft-in-history { margin-top: 6px; font-size: 13px; }
       details.draft-in-history summary { cursor: pointer; color: #0a6f71; }
@@ -424,6 +425,7 @@
           draftDefaultQuestion: "Giv mig feedback på mit udkast.",
           draftTooLong: "Dit spørgsmål og udkastet fylder tilsammen for meget. Skær ned i spørgsmålet eller i udkastet.",
           draftNotSaved: "Filen gemmes ikke – kun teksten kommer med i samtalen.",
+          draftLong: "Udkastet er længere end én side ({n} tegn). Du kan godt sende det, men jo længere teksten er, jo mere generel bliver feedbacken – overvej kun at sende den del, du vil have feedback på.",
           autoAnswerLang: "Auto (UI-sprog)",
         },
         en: {
@@ -505,6 +507,7 @@
           draftDefaultQuestion: "Please give me feedback on my draft.",
           draftTooLong: "Your question and the draft are too long together. Shorten the question or the draft.",
           draftNotSaved: "The file is not saved – only its text goes into the conversation.",
+          draftLong: "The draft is longer than one page ({n} characters). You can still send it, but the longer the text, the more general the feedback – consider sending only the part you want feedback on.",
           autoAnswerLang: "Auto (UI language)",
         },
       };
@@ -1477,6 +1480,9 @@
       // at the student's question and not at the words of their draft.
       let studentDraft = null;
       const MAX_MESSAGE = 8000;
+      // About a page. Past it, the draft is still sent -- the hard limit is the
+      // server's 7,000 -- but feedback on a longer text gets more general.
+      const DRAFT_LONG_CHARS = 4000;
       function draftBlock(d) {
         const name = String(d.filename || "fil").replace(/[\r\n]+/g, " ").slice(0, 120);
         return `\n\n--- ${st("draftLabel")}: ${name} ---\n${d.text}`;
@@ -1508,7 +1514,10 @@
         try {
           studentDraft = await api("/student/draft", { method: "POST", body: form });
           renderDraftChip();
-          studentState.innerHTML = `<span class="small">${escapeHtml(st("draftHint"))}</span>`;
+          const chars = Number(studentDraft.chars) || 0;
+          studentState.innerHTML = chars > DRAFT_LONG_CHARS
+            ? `<span class="draft-warn">${escapeHtml(st("draftLong").replace("{n}", chars.toLocaleString(studentUiLang === "en" ? "en-US" : "da-DK")))}</span>`
+            : `<span class="small">${escapeHtml(st("draftHint"))}</span>`;
           document.getElementById("studentQuestion").focus();
         } catch (err) {
           studentDraft = null;

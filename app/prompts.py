@@ -1,3 +1,4 @@
+import re
 from typing import Literal
 
 Language = Literal["da", "en"]
@@ -481,6 +482,30 @@ SPARRING_HISTORY_MESSAGES = 20
 HISTORY_MESSAGES = 20
 HISTORY_CHARS = 20000
 HISTORY_MESSAGE_CHARS = 4000
+# A message carrying a student's draft is kept whole, up to what a draft may
+# be: cut at 4,000 characters, a later question about it saw only its start.
+DRAFT_MESSAGE_CHARS = 8000
+
+# A draft read from a file travels inside the student's message, after this
+# line; the student page writes it. What follows is the student's text, not
+# their question.
+DRAFT_MARKER = re.compile(r"\n\n--- (?:Udkast|Draft): [^\n]{1,200} ---\n")
+
+# How much of the question before goes into the search for a follow-up.
+PREVIOUS_QUESTION_CHARS = 500
+
+
+def previous_question(history: list) -> str:
+    """The question asked before this one in the same conversation, without a
+    draft attached to it, for searching. "Kan du uddybe punkt 2?" alone finds
+    nothing in particular; with the question it follows, it finds the texts
+    that question was about."""
+    for item in reversed(history or []):
+        if str((item or {}).get("role") or "").lower() == "user":
+            text = DRAFT_MARKER.split(str(item.get("content") or ""), maxsplit=1)[0].strip()
+            if text:
+                return text[:PREVIOUS_QUESTION_CHARS]
+    return ""
 
 
 def recent_turns(
@@ -499,8 +524,9 @@ def recent_turns(
         content = str((item or {}).get("content") or "").strip()
         if role not in ("user", "assistant") or not content:
             continue
-        if len(content) > per_message_chars:
-            content = content[:per_message_chars].rstrip() + " […]"
+        limit = max(per_message_chars, DRAFT_MESSAGE_CHARS) if DRAFT_MARKER.search(content) else per_message_chars
+        if len(content) > limit:
+            content = content[:limit].rstrip() + " […]"
         turns.append({"role": role, "content": content})
     turns = turns[-max_messages:]
     total = sum(len(t["content"]) for t in turns)

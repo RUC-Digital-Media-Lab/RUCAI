@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+from itertools import zip_longest
 import hmac
 import json
 import logging
@@ -223,6 +224,8 @@ from .prompts import (
     recent_turns,
     compose_sparring_prompt,
     default_teacher_instructions,
+    previous_question,
+    DRAFT_MARKER,
     LOCKED_SAFETY_BLOCK,
     LOCKED_SAFETY_BLOCK_DA,
     LOCKED_SAFETY_BLOCK_EN,
@@ -1930,7 +1933,23 @@ DRAFT_MAX_CHARS = 7000
 # A draft read from a file travels inside the student's message, after this
 # line; the frontend writes it. What comes after it is the student's text, not
 # their request, and is not what the keyword guards are for.
-_DRAFT_MARKER = re.compile(r"\n\n--- (?:Udkast|Draft): [^\n]{1,200} ---\n")
+_DRAFT_MARKER = DRAFT_MARKER
+
+
+def _interleave_contexts(*lists: List[dict]) -> List[dict]:
+    """Passages from several searches, taken turn about, each passage once."""
+    out: List[dict] = []
+    seen: set = set()
+    for group in zip_longest(*lists):
+        for ctx in group:
+            if not ctx:
+                continue
+            key = (ctx.get("document_id"), ctx.get("chunk_index"), ctx.get("origin"))
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append(ctx)
+    return out
 
 
 def _dk_number(n: int) -> str:
@@ -2322,6 +2341,10 @@ def student_chat(
             mode = req.sources if req.sources != "course" or not req.use_library else "both"
             library_id = _student_library_id(settings, instance_id) if mode in ("both", "ppl") else None
             library_only = mode == "ppl" and library_id is not None
+            # A follow-up is searched with the question before it as well --
+            # "kan du uddybe punkt 2?" alone found nothing in particular. Not
+            # with a draft attached: the draft is what is being asked about.
+            anchor = "" if _DRAFT_MARKER.search(req.message) else previous_question(history)
             # A text named in the question is answered from the window's own
             # copy of that text, and a question about it as a whole from
             # across it -- see _named_document_contexts in app/chat.py.
@@ -2352,6 +2375,21 @@ def student_chat(
                     library_id=library_id,
                     library_only=library_only,
                 )
+                if anchor:
+                    # Both searches, taken turn about: the conversation's for a
+                    # follow-up, the question's own for a new subject.
+                    raw_contexts = _interleave_contexts(
+                        search_instance_chunks(
+                            f"{anchor} | {req.message}",
+                            settings,
+                            max(requested_sources * 4, 12),
+                            instance_id,
+                            include_reference_chunks=False,
+                            library_id=library_id,
+                            library_only=library_only,
+                        ),
+                        raw_contexts,
+                    )
                 coverage_contexts = []
                 if auto_source_count and intent == "synthesis":
                     coverage_contexts = list_instance_representative_chunks(settings, instance_id, limit_sources=20)

@@ -5,7 +5,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from .config import Settings
 from .content_roles import looks_like_reference_text
 from .llm import generate_answer
-from .prompts import compose_system_prompt, DEFAULT_EDITABLE_INSTRUCTIONS, recent_turns
+from .prompts import compose_system_prompt, DEFAULT_EDITABLE_INSTRUCTIONS, previous_question, recent_turns
 from .search import (
     course_documents,
     list_course_representative_chunks,
@@ -137,17 +137,6 @@ _DOC_TOKEN_STOPWORDS |= {
     "sammenfat", "denne", "dette", "disse", "noget", "hvilke", "hvilken", "does", "this", "that",
     "about", "argue", "says", "summarise", "summarize", "overview", "hovedpointer",
 }
-
-_FOLLOWUP_MARKERS = [
-    " andre tekster ",
-    " samme spørgsmål ",
-    " også ",
-    "what about",
-    "other texts",
-    "same question",
-    "do other texts",
-]
-
 
 # ---- a text named in the question ----------------------------------------
 # Filenames spell Danish letters out ("EskjaerHelles2015") and run words
@@ -434,22 +423,6 @@ def _canonical_document_key(ctx: Dict[str, object]) -> str:
 def _normalize_content_for_fingerprint(text: str) -> str:
     compact = re.sub(r"\s+", " ", str(text or "").strip().lower())
     return compact[:280]
-
-
-def _is_followup_query(query: str) -> bool:
-    q = f" {_normalize_query(query)} "
-    if not q.strip():
-        return False
-    return any(marker in q for marker in _FOLLOWUP_MARKERS)
-
-
-def _last_user_message(history: List[Dict[str, object]]) -> str:
-    for item in reversed(history):
-        if str(item.get("role") or "").lower() == "user":
-            msg = str(item.get("content") or "").strip()
-            if msg:
-                return msg
-    return ""
 
 
 def _looks_like_reference_chunk(content: str) -> bool:
@@ -841,11 +814,14 @@ def chat_response(
     retrieval_k = max(requested_sources, int(profile["min_top_k"]))
     initial_candidate_k = max(retrieval_k, requested_sources * 3)
     variants = _build_query_variants(query, intent)
-    if _is_followup_query(query):
-        anchor = _last_user_message(conversation)
-        if anchor:
-            anchored = f"{anchor.strip()} | {query.strip()}"
-            variants = [anchored] + [v for v in variants if v != anchored]
+    # In a conversation, the question before goes into the search as well:
+    # this used to happen only for "også" or "what about", so "uddyb punkt 2"
+    # searched on those words alone. The question by itself stays among the
+    # variants, so a new subject still finds its own texts.
+    anchor = previous_question(conversation)
+    if anchor:
+        anchored = f"{anchor} | {query.strip()}"
+        variants = [anchored] + [v for v in variants if v != anchored]
     # A text named in the question is answered from that text alone, and a
     # question about the text as a whole from across it.
     named_ids = (
