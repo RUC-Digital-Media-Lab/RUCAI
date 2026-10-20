@@ -222,7 +222,7 @@ from .prompts import (
     SPARRING_HISTORY_MESSAGES,
     recent_turns,
     compose_sparring_prompt,
-    DEFAULT_EDITABLE_INSTRUCTIONS,
+    default_teacher_instructions,
     LOCKED_SAFETY_BLOCK,
     LOCKED_SAFETY_BLOCK_DA,
     LOCKED_SAFETY_BLOCK_EN,
@@ -1190,7 +1190,7 @@ def publish_instance(req: InstanceCreateRequest, username: str = Depends(require
     code = _normalize_instance_code(req.instance_code)
 
     with get_connection(settings) as conn:
-        teacher_editable = get_course_prompt(conn, course_id) or DEFAULT_EDITABLE_INSTRUCTIONS
+        teacher_editable = get_course_prompt(conn, course_id) or default_teacher_instructions(language, _workspace_type(course))
         student_editable = (
             (req.student_editable_instructions or "").strip()
             or to_student_editable_instructions(
@@ -3180,7 +3180,7 @@ def read_course_prompt(
     course = _active_course_for_request(username)
     course_id = int(course["id"])
     with get_connection(settings) as conn:
-        editable = get_course_prompt(conn, course_id) or DEFAULT_EDITABLE_INSTRUCTIONS
+        editable = get_course_prompt(conn, course_id) or default_teacher_instructions(language, _workspace_type(course))
     student_editable = to_student_editable_instructions(
         editable, language=language, workspace_type=_workspace_type(course)
     )
@@ -3267,7 +3267,7 @@ def preview_course_prompt(
     course = _active_course_for_request(username)
     course_id = int(course["id"])
     with get_connection(settings) as conn:
-        saved_editable = get_course_prompt(conn, course_id) or DEFAULT_EDITABLE_INSTRUCTIONS
+        saved_editable = get_course_prompt(conn, course_id) or default_teacher_instructions(language, _workspace_type(course))
 
     editable = req.editable_instructions if req.editable_instructions is not None else saved_editable
     title = req.course_title if req.course_title is not None else str(course.get("title") or "")
@@ -4390,7 +4390,7 @@ def chat(req: ChatRequest, username: str = Depends(require_auth)) -> dict[str, o
     scope_ids: Optional[list[int]] = None
     search_in: Union[int, list[int]] = course_id
     with get_connection(settings) as conn:
-        editable = get_course_prompt(conn, course_id) or DEFAULT_EDITABLE_INSTRUCTIONS
+        editable = get_course_prompt(conn, course_id) or default_teacher_instructions(language, _workspace_type(course))
         library_id = get_shared_library_id(conn) if req.sources != "course" else None
         if req.sources != "course" and library_id is None:
             raise HTTPException(

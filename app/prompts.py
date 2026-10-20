@@ -77,6 +77,11 @@ DEFAULT_EDITABLE_INSTRUCTIONS = """Undervisningskontekst:
 - Svar kort og præcist først, efterfulgt af konkrete forslag.
 """
 
+DEFAULT_EDITABLE_INSTRUCTIONS_EN = """Teaching context:
+- Focus on helping teachers with planning, concept clarification and exercise design.
+- Answer briefly and precisely first, followed by concrete suggestions.
+"""
+
 STUDENT_DEFAULT_EDITABLE_INSTRUCTIONS_DA = """Studiekontekst:
 - Hjælp den studerende med at forstå pensum, begreber og argumentation i teksterne.
 - Forklar sammenhænge mellem kilderne med korte, tydelige svar.
@@ -143,11 +148,13 @@ def compose_system_prompt(
         if lang == "en" and audience == "student"
         else STUDENT_DEFAULT_EDITABLE_INSTRUCTIONS_DA
         if audience == "student"
-        else DEFAULT_EDITABLE_INSTRUCTIONS
+        else default_teacher_instructions(lang)
     )
-    editable = (editable_instructions or "").strip() or default_editable
-    title = (course_title or "").strip() or "(ikke angivet)"
-    description = (course_description or "").strip() or "(ikke angivet)"
+    own = (editable_instructions or "").strip()
+    editable = default_editable if not own or _is_stock_default(own) else own
+    unset = "(not specified)" if lang == "en" else "(ikke angivet)"
+    title = (course_title or "").strip() or unset
+    description = (course_description or "").strip() or unset
     if lang == "en":
         course_context = (
             "Course context:\n"
@@ -195,7 +202,9 @@ def _compose_supervision_prompt(
             f"- Project: {(course_title or '').strip() or '(not specified)'}\n"
             f"- Framework and requirements: {(course_description or '').strip() or '(not specified)'}"
         )
-        default_editable = SUPERVISION_DEFAULT_EDITABLE_DA
+        default_editable = (
+            SUPERVISION_STUDENT_DEFAULT_EDITABLE_EN if is_student else SUPERVISION_DEFAULT_EDITABLE_EN
+        )
     else:
         base = SUPERVISION_STUDENT_BASE_DA if is_student else SUPERVISOR_BASE_DA
         locked = SUPERVISION_LOCKED_BLOCK_DA
@@ -207,7 +216,8 @@ def _compose_supervision_prompt(
         default_editable = (
             SUPERVISION_STUDENT_DEFAULT_EDITABLE_DA if is_student else SUPERVISION_DEFAULT_EDITABLE_DA
         )
-    editable = (editable_instructions or "").strip() or default_editable
+    own = (editable_instructions or "").strip()
+    editable = default_editable if not own or _is_stock_default(own) else own
     # The grounding rules still apply; the integrity rules come on top.
     grounding = LOCKED_SAFETY_BLOCK_EN if lang == "en" else LOCKED_SAFETY_BLOCK_DA
     session = _session_context(session_text, lang)
@@ -221,10 +231,16 @@ def to_student_editable_instructions(
     workspace_type: Literal["teaching", "supervision"] = "teaching",
 ) -> str:
     lang: Language = "en" if language == "en" else "da"
-    text = (
-        (teacher_editable or "").strip()
-        or (STUDENT_DEFAULT_EDITABLE_INSTRUCTIONS_EN if lang == "en" else STUDENT_DEFAULT_EDITABLE_INSTRUCTIONS_DA)
-    )
+    own = (teacher_editable or "").strip()
+    if workspace_type == "supervision":
+        student_default = SUPERVISION_STUDENT_DEFAULT_EDITABLE_EN if lang == "en" else SUPERVISION_STUDENT_DEFAULT_EDITABLE_DA
+    else:
+        student_default = STUDENT_DEFAULT_EDITABLE_INSTRUCTIONS_EN if lang == "en" else STUDENT_DEFAULT_EDITABLE_INSTRUCTIONS_DA
+    # Nothing written, or a default saved unchanged: the student default, in
+    # the window's language -- not the teacher's default run through a
+    # Danish word list, which left an English window telling the model to
+    # help teachers plan.
+    text = student_default if not own or _is_stock_default(own) else own
     replacements = (
         [
             ("undervisere", "studerende"),
@@ -406,6 +422,42 @@ SUPERVISION_STUDENT_DEFAULT_EDITABLE_DA = """Projektkontekst:
 - Hjælp gruppen med at skærpe deres problemformulering og komme videre i processen.
 - Stil spørgsmål frem for at give færdige formuleringer.
 """
+
+SUPERVISION_DEFAULT_EDITABLE_EN = """Project context:
+- Help the supervisor prepare supervision meetings and assess the group's problem orientation.
+- Answer briefly and concretely, and suggest questions rather than finished wording.
+"""
+
+SUPERVISION_STUDENT_DEFAULT_EDITABLE_EN = """Project context:
+- Help the group sharpen their problem formulation and move forward in the process.
+- Ask questions rather than giving finished wording.
+"""
+
+
+def default_teacher_instructions(language: Language = "da", workspace_type: str = "teaching") -> str:
+    """What a course says when its teacher has written nothing yet, in the
+    language the prompt is in. There was only a Danish one, so an English
+    course -- and its students' windows -- got Danish instructions, telling
+    the model to help teachers plan."""
+    en = language == "en"
+    if workspace_type == "supervision":
+        return SUPERVISION_DEFAULT_EDITABLE_EN if en else SUPERVISION_DEFAULT_EDITABLE_DA
+    return DEFAULT_EDITABLE_INSTRUCTIONS_EN if en else DEFAULT_EDITABLE_INSTRUCTIONS
+
+
+def _is_stock_default(text: str) -> bool:
+    """A default saved as if the teacher had written it -- when they pressed
+    save without changing it. Treated as unwritten, so it follows the
+    language instead of staying in the one it was saved in."""
+    t = (text or "").strip()
+    return bool(t) and t in {
+        d.strip() for d in (
+            DEFAULT_EDITABLE_INSTRUCTIONS, DEFAULT_EDITABLE_INSTRUCTIONS_EN,
+            SUPERVISION_DEFAULT_EDITABLE_DA, SUPERVISION_DEFAULT_EDITABLE_EN,
+            SUPERVISION_STUDENT_DEFAULT_EDITABLE_DA, SUPERVISION_STUDENT_DEFAULT_EDITABLE_EN,
+            STUDENT_DEFAULT_EDITABLE_INSTRUCTIONS_DA, STUDENT_DEFAULT_EDITABLE_INSTRUCTIONS_EN,
+        )
+    }
 
 
 # ---------------------------------------------------------------------------
