@@ -85,9 +85,10 @@
       .highlight-tools { display: flex; gap: 6px; margin-bottom: 6px; }
       .reference-help { color: #6b6c62; margin: 2px 0 6px; }
       /* Folded away: works the texts cite are a lead to follow, not part of the answer. */
-      details.reference-block { margin-top: 10px; }
-      details.reference-block > summary { cursor: pointer; }
-      .reference-entry .cited-in { color: #6b6c62; margin-top: 2px; }
+      /* One line per text; its passages unfold on a click, or on its [n] in the answer. */
+      details.source-compact > summary { cursor: pointer; }
+      details.source-compact .source-pages { color: #6b6c62; margin-left: 6px; font-weight: 400; }
+      details.source-compact[open] > summary { margin-bottom: 6px; }
       .text-context { max-width: 720px; margin-top: 6px; padding: 10px 14px; border: 1px solid rgba(24, 24, 20, 0.12);
         border-radius: 10px; background: #fff; line-height: 1.55; font-size: 14px; }
       .text-context p { margin: 6px 0; }
@@ -255,11 +256,6 @@
             <div id="studentState" class="small"></div>
             <div id="studentAnswer" class="answer"></div>
             <div id="studentSources"></div>
-            <details id="studentReferenceMentionsBlock" class="reference-block hidden">
-              <summary class="small"><strong id="studentReferenceMentionsTitle">Litteratur, som teksterne henviser til</strong> <span id="studentReferenceMentionsCount"></span></summary>
-              <div class="small reference-help" id="studentReferenceMentionsHelp"></div>
-              <div id="studentReferenceMentions"></div>
-            </details>
             <!-- The window's bots: one is named, several are a choice. -->
             <div id="studentRoleBar" class="role-bar hidden"></div>
             <div class="small"><strong id="studentHistoryTitle">Samtalehistorik</strong></div>
@@ -335,7 +331,6 @@
       const instanceTitle = document.getElementById("instanceTitle");
       const answerEl = document.getElementById("studentAnswer");
       const sourcesEl = document.getElementById("studentSources");
-      const studentReferenceMentionsEl = document.getElementById("studentReferenceMentions");
       const studentChatHistoryEl = document.getElementById("studentChatHistory");
       const studentDocsEl = document.getElementById("studentDocs");
       const studentUiLangDaBtn = document.getElementById("studentUiLangDaBtn");
@@ -370,10 +365,6 @@
           promptGuideBody: "<p>Du får bedre svar, når du fortæller KI'en lidt om din situation, siger præcist, hvad du vil have, og sætter krav til svaret. Det er det samme greb, underviserne bruger, når de skriver instruktionerne til chatvinduet.</p><h4>Opbygningen</h4><pre>Kontekst: Hvad arbejder du med, og hvor langt er du? Fx »Vi skriver problemformulering til vores projekt om sociale medier.«\nInstruktion: Hvad skal KI'en gøre? Fx »Forklar forskellen på reliabilitet og validitet med et eksempel fra teksten.«\nKriterier: Hvordan skal svaret se ud? Fx »Højst 100 ord og med henvisning til teksten.«</pre><h4>Fem greb</h4><ol><li><strong>Fortæl, hvor du står.</strong> Skriv, hvilken opgave du arbejder med, eller hvad du allerede har forstået. Så rammer svaret dit niveau.</li><li><strong>Skriv det, du vil have – ikke det, du vil undgå.</strong> Sprogmodeller er dårlige til »ikke« og »undgå«. Skriv »forklar det med hverdagsord« frem for »undgå fagudtryk«.</li><li><strong>Sæt krav, der kan tjekkes.</strong> »Højst 100 ord«, »tre punkter« og »ét eksempel fra teksten« er lettere at følge end »kort« eller »godt«.</li><li><strong>Nævn teksten.</strong> Spørger du om en bestemt tekst, så skriv forfatteren eller titlen. Så leder chatvinduet i den.</li><li><strong>Byg videre på svaret.</strong> Chatvinduet husker de seneste 20 beskeder i samtalen. Spørg ind, bed om et eksempel, eller sig, hvad du ikke forstod. Start en ny samtale, når du skifter emne.</li></ol><p><strong>Tjek altid kilderne.</strong> Svarene bygger på teksterne i chatvinduet, men KI'en kan tage fejl. Klik på kildehenvisningerne, og læs selv efter.</p>",
           logout: "Log ud",
           history: "Samtalehistorik",
-          referenceMentions: "Litteratur, som teksterne henviser til",
-          referenceMentionsHelp: "Værker, som teksterne henviser til, og som passer til dit spørgsmål. De ligger ikke i chatvinduet, så KI'en har ikke læst dem og bruger dem ikke i svaret – men de kan være værd at slå op.",
-          citedIn: "Nævnt i",
-          noReferenceMentions: "Ingen nævnte eksterne kilder fundet.",
           askPlaceholder: "Stil et spørgsmål til materialet...",
           noConversations: "Ingen tidligere samtaler.",
           untitled: "Uden titel",
@@ -455,10 +446,6 @@
           chatWindow: "Chat window",
           logout: "Log out",
           history: "Chat history",
-          referenceMentions: "Literature the texts refer to",
-          referenceMentionsHelp: "Works the texts refer to that match your question. They are not in the chat window, so the AI has not read them and does not use them in its answer – but they may be worth looking up.",
-          citedIn: "Cited in",
-          noReferenceMentions: "No external references mentioned in retrieved text.",
           askPlaceholder: "Ask a question about the material...",
           noConversations: "No earlier conversations.",
           untitled: "Untitled",
@@ -580,10 +567,6 @@
         if (sq) sq.placeholder = st(PORTAL ? "portalAskPlaceholder" : "askPlaceholder");
         const histStrong = document.getElementById("studentHistoryTitle");
         if (histStrong) histStrong.textContent = st("history");
-        const refStrong = document.getElementById("studentReferenceMentionsTitle");
-        if (refStrong) refStrong.textContent = st("referenceMentions");
-        const refHelp = document.getElementById("studentReferenceMentionsHelp");
-        if (refHelp) refHelp.textContent = st("referenceMentionsHelp");
         const materialsH3 = document.querySelector(".student-sidebar h3");
         if (materialsH3) materialsH3.textContent = st("materials");
         const materialsSub = document.querySelector(".student-sidebar .small");
@@ -691,17 +674,28 @@
               </div>
             `;
           }).join("");
-          const div = document.createElement("div");
-          div.className = "source";
+          const div = document.createElement("details");
+          div.className = "source source-compact";
           div.id = `student-source-ref-${ref}`;
           const origins = new Set(snippets.map((sn) => sn.origin || "course"));
           const originTag = origins.has("library") && !origins.has("course")
             ? `<span class="origin-tag origin-library">${escapeHtml(st("fromLibrary"))}</span>`
             : `<span class="origin-tag origin-course">${escapeHtml(st("fromCurriculum"))}</span>`;
-          div.innerHTML = `<h4>[${ref}] ${filename}${originTag}</h4>${snippetHtml}`;
+          const pages = [...new Set(snippets.map((sn) => sn.page_start).filter((pg) => pg != null))].sort((a, b) => a - b);
+          const pagesText = pages.length ? `· ${studentUiLang === "en" ? "p." : "s."} ${pages.join(", ")}` : "";
+          div.innerHTML = `<summary><strong>[${ref}] ${filename}</strong>${originTag}<span class="source-pages">${escapeHtml(pagesText)}</span></summary>${snippetHtml}`;
           container.appendChild(div);
         });
       }
+      // A citation in the answer opens the source it points to before the
+      // page jumps there; folded, it would land on a closed line.
+      document.addEventListener("click", (ev) => {
+        const link = ev.target.closest("a.citation-link");
+        if (!link) return;
+        const target = document.getElementById((link.getAttribute("href") || "").slice(1));
+        if (target && target.tagName === "DETAILS") target.open = true;
+      });
+
       // Backward compatibility for stale cached calls with misspelled name.
       const enderGroupedSources = renderGroupedSources;
 
@@ -847,42 +841,10 @@
         }
       }
 
-      for (const id of ["studentSources", "studentReferenceMentions"]) {
+      for (const id of ["studentSources"]) {
         document.getElementById(id).addEventListener("click", (ev) => {
           const btn = ev.target.closest("[data-action='show-in-text']");
           if (btn) loadStudentHighlight(btn);
-        });
-      }
-
-      function renderStudentReferenceMentions(container, data) {
-        container.innerHTML = "";
-        const mentions = Array.isArray(data?.reference_mentions) ? data.reference_mentions : [];
-        const block = document.getElementById("studentReferenceMentionsBlock");
-        if (block) {
-          block.classList.toggle("hidden", !mentions.length);
-          block.open = false;  // closed again with every new answer
-        }
-        const count = document.getElementById("studentReferenceMentionsCount");
-        if (count) count.textContent = mentions.length ? `(${mentions.length})` : "";
-        if (!mentions.length) return;
-        mentions.forEach((m) => {
-          const div = document.createElement("div");
-          div.className = "source reference-entry";
-          const filename = escapeHtml(cleanDisplayFilename(String(m.filename || "Ukendt kilde")));
-          const page = escapeHtml(String(m.page_start ?? "?"));
-          // One entry of a reference list, the work itself, already cut to size.
-          const short = String(m.content || "");
-          const canShow = m.document_id != null && m.page_start != null && m.chunk_index != null;
-          const showBtn = canShow
-            ? `<button class="show-in-text-btn" data-action="show-in-text" data-doc="${escapeHtml(String(m.document_id))}" data-page="${escapeHtml(String(m.page_start))}" data-chunk="${escapeHtml(String(m.chunk_index))}">${escapeHtml(st("showInText"))}</button>`
-            : "";
-          div.innerHTML = `
-            <div>${escapeHtml(short)}</div>
-            <div class="small cited-in">${escapeHtml(st("citedIn"))} ${filename} · ${escapeHtml(studentUiLang === "en" ? "page" : "side")} ${page}</div>
-            ${showBtn}
-            <div class="highlight-view"></div>
-          `;
-          container.appendChild(div);
         });
       }
 
@@ -1224,7 +1186,6 @@
           }
           answerEl.textContent = "";
           sourcesEl.innerHTML = "";
-          studentReferenceMentionsEl.innerHTML = "";
           await refreshStudentChatHistory();
           await refreshStudentConversations();
         } catch (err) {
@@ -1236,7 +1197,6 @@
         studentConversationId = null;
         answerEl.textContent = "";
         sourcesEl.innerHTML = "";
-        studentReferenceMentionsEl.innerHTML = "";
         studentChatHistoryEl.innerHTML = "";
         studentState.innerHTML = "";
       }
@@ -1608,7 +1568,6 @@
           watchQueueWhileWaiting(true);
           answerEl.textContent = "";
           sourcesEl.innerHTML = "";
-          studentReferenceMentionsEl.innerHTML = "";
           const answerLanguage = selectedStudentAnswerLanguage();
           const data = await api("/student/chat", {
             method: "POST",
@@ -1634,7 +1593,6 @@
             : "";
           renderGroupedSources(sourcesEl, data);
           answerEl.innerHTML = markdownToHtml(data.answer || "", citationRefsFromData(data), "student-source-ref");
-          renderStudentReferenceMentions(studentReferenceMentionsEl, data);
           if (data.conversation_id) studentConversationId = Number(data.conversation_id);
           if (data.role_id && data.role_id !== studentRoleId) {
             studentRoleId = data.role_id;

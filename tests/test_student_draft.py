@@ -137,11 +137,14 @@ def test_with_a_draft_no_reference_lists_are_searched_or_shown(client, monkeypat
     assert True not in searched, "the reference lists were not searched at all"
 
 
-def test_a_question_without_a_draft_still_gets_the_reference_lists(client, monkeypatch):
+def test_no_question_searches_the_reference_lists_any_more(client, monkeypatch):
+    """One box under the answer -- the sources it used. "Literature the texts
+    refer to" is gone, and with it the search that fed it."""
     searched = []
     _window(client, monkeypatch, searched)
-    client.post("/student/chat", json={"message": "What is disinformation?"})
-    assert True in searched
+    resp = client.post("/student/chat", json={"message": "What is disinformation?"})
+    assert resp.json()["reference_mentions"] == []
+    assert searched and True not in searched
 
 
 def test_an_english_question_about_a_danish_draft_is_answered_in_english(client, monkeypatch):

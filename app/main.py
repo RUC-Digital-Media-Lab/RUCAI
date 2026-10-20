@@ -60,7 +60,6 @@ from .chat import (
     is_overview_question,
     named_documents,
     query_document_tokens,
-    reference_mentions_for_query,
     resolve_requested_sources,
     select_source_first_contexts,
 )
@@ -2385,23 +2384,9 @@ def student_chat(
                 )
                 contexts = filter_reference_noise(contexts)
                 contexts = filter_contexts_for_explicit_doc_mention(req.message, contexts)
-            # "Literature the texts refer to" answers a question about a topic.
-            # Searched with a whole draft it turned up the opening of some
-            # reference list ("References Achen, C. H. ...") that matched
-            # nothing in particular, under feedback that never used it.
-            if _DRAFT_MARKER.search(req.message):
-                reference_mentions = []
-            else:
-                raw_reference_contexts = search_instance_chunks(
-                    req.message,
-                    settings,
-                    min(max(requested_sources * 2, 4), 12),
-                    instance_id,
-                    include_reference_chunks=True,
-                    library_id=library_id,
-                    library_only=library_only,
-                )
-                reference_mentions = reference_mentions_for_query(req.message, raw_reference_contexts)
+            # No "Literature the texts refer to" any more: one box, the sources
+            # the answer used. The key stays, empty, for pages still open.
+            reference_mentions = []
             sources = build_grouped_sources(
                 contexts, max_snippets_per_source=_NAMED_PASSAGES if named_contexts else 3
             )

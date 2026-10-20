@@ -206,8 +206,8 @@ def test_an_overview_question_uses_the_spread_not_a_search(monkeypatch):
     # all six pages reach the model, not just the first one per text
     for p in (5, 8, 11, 14, 17, 19):
         assert f"Side {p} om" in captured["prompt"]
-    # the only searches left are for "Nævnt i pensumtekster"
-    assert all(k.get("include_reference_chunks") for k in searched)
+    # a named text is read from its own pages; nothing is searched at all
+    assert searched == []
 
 
 def test_a_question_about_something_in_the_text_searches_within_it(monkeypatch):

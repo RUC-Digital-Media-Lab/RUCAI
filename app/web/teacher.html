@@ -348,9 +348,10 @@
       .show-in-text-btn { padding: 5px 10px; font-size: 12px; margin-top: 6px; }
       .reference-help { color: var(--muted); margin: 2px 0 6px; }
       /* Folded away: works the texts cite are a lead to follow, not part of the answer. */
-      details.reference-block { margin-top: 10px; }
-      details.reference-block > summary { cursor: pointer; }
-      .reference-entry .cited-in { color: var(--muted); margin-top: 2px; }
+      /* One line per text; its passages unfold on a click, or on its [n] in the answer. */
+      details.source-compact > summary { cursor: pointer; }
+      details.source-compact .source-pages { color: var(--muted); margin-left: 6px; font-weight: 400; }
+      details.source-compact[open] > summary { margin-bottom: 6px; }
       .text-context { max-width: 720px; margin-top: 6px; padding: 10px 14px; border: 1px solid rgba(24, 24, 20, 0.12);
         border-radius: 10px; background: #fff; line-height: 1.55; font-size: 14px; }
       .text-context p { margin: 6px 0; }
@@ -1531,11 +1532,6 @@
             <div id="chatHistory" class="history chat-thread"></div>
             <div id="answer" class="answer hidden"></div>
             <div id="sources"></div>
-            <details id="referenceMentionsBlock" class="reference-block hidden">
-              <summary class="small"><strong id="referenceMentionsTitle">Litteratur, som teksterne henviser til</strong> <span id="referenceMentionsCount"></span></summary>
-              <div class="small reference-help" id="referenceMentionsHelp"></div>
-              <div id="referenceMentions"></div>
-            </details>
             <div id="chatStatus" class="small"></div>
             <!-- Which texts the next question is asked of. With two blocks of
                  four texts each it was not clear whether the chat drew on one
@@ -2049,7 +2045,6 @@
       const chatStatus = document.getElementById("chatStatus");
       const answerEl = document.getElementById("answer");
       const sourcesEl = document.getElementById("sources");
-      const referenceMentionsEl = document.getElementById("referenceMentions");
       const chatHistoryEl = document.getElementById("chatHistory");
       const promptState = document.getElementById("promptState");
       const modelState = document.getElementById("modelState");
@@ -2703,10 +2698,6 @@
           answerLangAuto: "Auto (UI-sprog)",
           saveModelBtn: "Skift model",
           chatHistoryTitle: "Samtalehistorik",
-          referenceMentionsTitle: "Litteratur, som teksterne henviser til",
-          referenceMentionsHelp: "Værker, som pensumteksterne henviser til, og som passer til dit spørgsmål. De er ikke lagt op, så KI'en har ikke læst dem og bruger dem ikke i svaret – men de kan være værd at slå op.",
-          citedIn: "Nævnt i",
-          noReferenceMentions: "Ingen nævnte eksterne kilder fundet.",
           chatHistorySub: "(for aktivt kursus)",
           questionPlaceholder: "Spørg ind til pensum, teksterne eller øvelserne...",
           chatBtn: "Spørg",
@@ -3384,10 +3375,6 @@
           answerLangAuto: "Auto (UI language)",
           saveModelBtn: "Change model",
           chatHistoryTitle: "Chat history",
-          referenceMentionsTitle: "Literature the texts refer to",
-          referenceMentionsHelp: "Works the readings refer to that match your question. They are not uploaded, so the AI has not read them and does not use them in its answer – but they may be worth looking up.",
-          citedIn: "Cited in",
-          noReferenceMentions: "No external references mentioned in retrieved text.",
           chatHistorySub: "(for active course)",
           questionPlaceholder: "Ask about curriculum, texts, or exercises...",
           chatBtn: "Ask",
@@ -3847,8 +3834,6 @@
           ["chatScopeLabel", "chatScopeLabel"],
           ["answerLangLabel", "answerLangLabel"],
           ["chatHistoryTitle", "chatHistoryTitle"],
-          ["referenceMentionsTitle", "referenceMentionsTitle"],
-          ["referenceMentionsHelp", "referenceMentionsHelp"],
           ["chatHistorySub", "chatHistorySub"],
           ["chatBtn", "chatBtn"],
           ["newChatBtn", "newChatBtn"],
@@ -3970,31 +3955,6 @@
           .map((ref) => String(ref));
       }
 
-      function renderGroupedSources(container, data) {
-        container.innerHTML = "";
-        const grouped = Array.isArray(data?.sources) ? data.sources : [];
-        if (grouped.length > 0) {
-          grouped.forEach((src) => {
-            const div = document.createElement("div");
-            div.className = "source";
-            const snippets = Array.isArray(src.snippets) ? src.snippets : [];
-            const snippetHtml = snippets.map((sn) => `
-              <div style="margin-top:6px;">p${escapeHtml(String(sn.page_start ?? "?"))}: ${escapeHtml(String(sn.content || ""))}</div>
-            `).join("");
-            div.innerHTML = `<strong>[${escapeHtml(String(src.ref ?? "?"))}] ${escapeHtml(cleanDisplayFilename(String(src.filename || "Ukendt kilde")))}</strong>${snippetHtml}`;
-            container.appendChild(div);
-          });
-          return;
-        }
-
-        (data?.contexts || []).forEach((ctx) => {
-          const div = document.createElement("div");
-          div.className = "source";
-          div.innerHTML = `<strong>${escapeHtml(cleanDisplayFilename(String(ctx.filename || "Ukendt kilde")))}</strong> p${escapeHtml(ctx.page_start)}<br>${escapeHtml(ctx.content || "")}`;
-          container.appendChild(div);
-        });
-      }
-
       // Scanned books are often filed sideways or upside down. Turning the
       // picture here needs no new upload, and the angle is kept per document:
       // a book scanned sideways is sideways on every page.
@@ -4098,38 +4058,6 @@
         }
       }
 
-      function renderReferenceMentions(container, data) {
-        container.innerHTML = "";
-        const mentions = Array.isArray(data?.reference_mentions) ? data.reference_mentions : [];
-        const block = document.getElementById("referenceMentionsBlock");
-        if (block) {
-          block.classList.toggle("hidden", !mentions.length);
-          block.open = false;  // closed again with every new answer
-        }
-        const count = document.getElementById("referenceMentionsCount");
-        if (count) count.textContent = mentions.length ? `(${mentions.length})` : "";
-        if (!mentions.length) return;
-        mentions.forEach((m) => {
-          const div = document.createElement("div");
-          div.className = "source small reference-entry";
-          const filename = escapeHtml(cleanDisplayFilename(String(m.filename || "Ukendt kilde")));
-          const page = escapeHtml(String(m.page_start ?? "?"));
-          // One entry of a reference list, the work itself, already cut to size.
-          const short = String(m.content || "");
-          const canShow = m.document_id != null && m.page_start != null && m.chunk_index != null;
-          const showBtn = canShow
-            ? `<button class="show-in-text-btn" data-action="show-in-text" data-doc="${escapeHtml(String(m.document_id))}" data-page="${escapeHtml(String(m.page_start))}" data-chunk="${escapeHtml(String(m.chunk_index))}">${escapeHtml(t("showInText"))}</button>`
-            : "";
-          div.innerHTML = `
-            ${escapeHtml(short)}
-            <div class="cited-in">${escapeHtml(t("citedIn"))} ${filename} · ${escapeHtml(uiLang === "en" ? "p." : "s.")} ${page}</div>
-            ${showBtn}
-            <div class="highlight-view"></div>
-          `;
-          container.appendChild(div);
-        });
-      }
-
       function renderGroupedSources(container, data) {
         container.innerHTML = "";
         const grouped = Array.isArray(data?.sources) ? data.sources : [];
@@ -4140,8 +4068,8 @@
           title.innerHTML = `<strong>${escapeHtml(uiLang === "en" ? "Sources used in this answer" : "Kilder brugt i dette svar")}</strong>`;
           container.appendChild(title);
           grouped.forEach((src) => {
-            const wrapper = document.createElement("div");
-            wrapper.className = "source small";
+            const wrapper = document.createElement("details");
+            wrapper.className = "source small source-compact";
             const ref = escapeHtml(String(src.ref ?? "?"));
             wrapper.id = `teacher-source-ref-${ref}`;
             const filename = escapeHtml(cleanDisplayFilename(String(src.filename || "Ukendt kilde")));
@@ -4162,7 +4090,9 @@
                 </div>
               `;
             }).join("");
-            wrapper.innerHTML = `<strong>[${ref}] ${filename}</strong>${snippetsHtml}`;
+            const pages = [...new Set(snippets.map((sn) => sn.page_start).filter((pg) => pg != null))].sort((a, b) => a - b);
+            const pagesText = pages.length ? `· ${uiLang === "en" ? "p." : "s."} ${pages.join(", ")}` : "";
+            wrapper.innerHTML = `<summary><strong>[${ref}] ${filename}</strong><span class="source-pages">${escapeHtml(pagesText)}</span></summary>${snippetsHtml}`;
             container.appendChild(wrapper);
           });
           return;
@@ -4181,6 +4111,15 @@
           container.appendChild(div);
         });
       }
+
+      // A citation in the answer opens the source it points to before the
+      // page jumps there; folded, it would land on a closed line.
+      document.addEventListener("click", (ev) => {
+        const link = ev.target.closest("a.citation-link");
+        if (!link) return;
+        const target = document.getElementById((link.getAttribute("href") || "").slice(1));
+        if (target && target.tagName === "DETAILS") target.open = true;
+      });
 
       const thinkingIntervals = new Map();
 
@@ -5670,7 +5609,6 @@
           chatConversationId = Number(conversationId);
           answerEl.innerHTML = "";
           sourcesEl.innerHTML = "";
-          referenceMentionsEl.innerHTML = "";
           await refreshChatHistory();
           await refreshChatConversations();
         } catch (err) {
@@ -5709,7 +5647,6 @@
         chatConversationId = null;
         answerEl.innerHTML = "";
         sourcesEl.innerHTML = "";
-        referenceMentionsEl.innerHTML = "";
         chatHistoryEl.innerHTML = `<div class="small">${escapeHtml(t("noMessages"))}</div>`;
         chatStatus.innerHTML = "";
       }
@@ -8876,7 +8813,6 @@
           startUsageLive();
           answerEl.innerHTML = "";
           sourcesEl.innerHTML = "";
-          referenceMentionsEl.innerHTML = "";
           // The question joins the thread straight away, as in the sparring,
           // rather than only once the answer is back.
           if (!chatConversationId) chatHistoryEl.innerHTML = "";
@@ -8913,7 +8849,6 @@
           };
           await refreshChatConversations();
           await refreshUsage();
-          renderReferenceMentions(referenceMentionsEl, data);
           document.getElementById("question").value = "";
           if (data.conversation_id) {
             await refreshChatHistory();
@@ -9534,7 +9469,7 @@
         });
       }
 
-      for (const id of ["sources", "referenceMentions"]) {
+      for (const id of ["sources"]) {
         document.getElementById(id).addEventListener("click", (ev) => {
           const btn = ev.target.closest("[data-action='show-in-text']");
           if (!btn) return;
