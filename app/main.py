@@ -5,6 +5,7 @@ import hmac
 import json
 import logging
 import os
+import re
 import shutil
 import time
 
@@ -195,6 +196,7 @@ from .db import (
 from .ingest import detect_scan_mode, ingest_document, place_in_plan, process_ingest_job
 from . import moodle_import
 from .pdf_highlight import HighlightError, render_highlighted_page
+from . import draft_reader
 from . import gpu_health
 from . import opening_hours as hours
 from . import usage as usage_meter
@@ -1922,6 +1924,55 @@ def student_documents(instance_id: int = Depends(require_student_auth)) -> dict[
     return {"instance_id": instance_id, "documents": docs}
 
 
+# How long a draft read from a file may be: room for the student's own
+# question too, inside the 8,000 characters a chat message may have.
+DRAFT_MAX_CHARS = 7000
+# A draft read from a file travels inside the student's message, after this
+# line; the frontend writes it. What comes after it is the student's text, not
+# their request, and is not what the keyword guards are for.
+_DRAFT_MARKER = re.compile(r"\n\n--- (?:Udkast|Draft): [^\n]{1,200} ---\n")
+
+
+def _dk_number(n: int) -> str:
+    return f"{n:,}".replace(",", ".")
+
+
+def _students_own_words(message: str) -> str:
+    """The student's question without a draft attached to it."""
+    return _DRAFT_MARKER.split(message or "", maxsplit=1)[0]
+
+
+@app.post("/student/draft")
+def student_draft(
+    file: UploadFile = File(...),
+    ui_language: Optional[str] = Form(default=None),
+    instance_id: int = Depends(require_student_auth),
+) -> dict[str, object]:
+    """A student's draft, read from .docx or .pdf and handed back as text for
+    the chat. The file is read in memory and dropped: it is not saved, not
+    read in as course material, and not searchable by anyone."""
+    language = "en" if (ui_language or "").lower().startswith("en") else "da"
+    data = file.file.read(draft_reader.MAX_DRAFT_BYTES + 1)
+    try:
+        text = draft_reader.read_draft(file.filename or "", data, language=language)
+    except draft_reader.DraftError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from None
+    finally:
+        file.file.close()
+    if len(text) > DRAFT_MAX_CHARS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                f"The text is {len(text):,} characters; the chat can take {DRAFT_MAX_CHARS:,} (about two pages). "
+                "Cut it down to the part you want feedback on."
+                if language == "en"
+                else f"Teksten er {_dk_number(len(text))} tegn, og chatten kan tage {_dk_number(DRAFT_MAX_CHARS)} "
+                "(cirka to sider). Skær ned til den del, du vil have feedback på."
+            ),
+        )
+    return {"filename": Path(file.filename or "").name, "text": text, "chars": len(text)}
+
+
 @app.get("/student/highlight")
 def student_highlight(
     document_id: int,
@@ -2258,7 +2309,7 @@ def student_chat(
         intent = str(intent_info["intent"])
         auto_source_count = is_auto_source_count(req.k)
         requested_sources = resolve_requested_sources(req.k, intent)
-        student_policy = _student_query_policy(req.message)
+        student_policy = _student_query_policy(_students_own_words(req.message))
         if student_policy != "ok":
             contexts = []
             sources = []
@@ -2377,8 +2428,9 @@ def student_chat(
         if conversation_id is None or get_student_conversation(conn, instance_id, conversation_id) is None:
             # A missing or foreign conversation opens a new thread rather than
             # discarding the answer the student just waited for.
+            # Named after the question, not the draft attached to it.
             conversation_id = create_student_conversation(
-                conn, instance_id, req.message, role_id=int(role["id"]) if role else None
+                conn, instance_id, _students_own_words(req.message), role_id=int(role["id"]) if role else None
             )
         insert_student_chat_message(conn, instance_id, "user", req.message, conversation_id)
         insert_student_chat_message(conn, instance_id, "assistant", str(answer), conversation_id)

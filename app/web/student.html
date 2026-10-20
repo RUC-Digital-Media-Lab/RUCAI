@@ -174,6 +174,16 @@
       .student-compose { margin-top: 12px; border-top: 1px dashed #d8d3cb; padding-top: 10px; }
       .student-compose .row { margin-top: 8px; }
       .student-compose textarea { min-height: 96px; }
+      .student-compose textarea.drag-over { outline: 2px dashed #0f8b8d; outline-offset: 2px; }
+      /* A draft read from a file: shown as a chip until it is sent with the question. */
+      .draft-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
+      .draft-btn { cursor: pointer; font-size: 13px; color: #0a6f71; border: 1px dashed rgba(15, 139, 141, 0.5); border-radius: 10px; padding: 6px 10px; background: #fff; }
+      .draft-btn:hover { background: rgba(15, 139, 141, 0.06); }
+      .draft-chip { display: inline-flex; gap: 8px; align-items: center; font-size: 13px; background: rgba(15, 139, 141, 0.08); border-radius: 999px; padding: 4px 6px 4px 12px; }
+      .draft-chip button { border: 0; background: transparent; color: #555; font-size: 16px; line-height: 1; padding: 2px 6px; cursor: pointer; min-height: 0; }
+      details.draft-in-history { margin-top: 6px; font-size: 13px; }
+      details.draft-in-history summary { cursor: pointer; color: #0a6f71; }
+      details.draft-in-history .draft-text { white-space: pre-wrap; margin-top: 4px; padding: 8px 10px; background: rgba(24, 24, 20, 0.04); border-radius: 8px; }
       @media (min-width: 961px) {
         .student-compose .actions { justify-content: flex-end; }
         }
@@ -262,6 +272,10 @@
               <div id="studentHoursBanner" class="hours-banner hidden" role="status"></div>
               <div class="row">
                 <textarea id="studentQuestion" maxlength="8000" placeholder="Stil et spørgsmål til materialet..."></textarea>
+              </div>
+              <div id="studentDraftRow" class="draft-row">
+                <label class="draft-btn"><input type="file" id="studentDraftFile" accept=".docx,.pdf" hidden /><span id="studentDraftBtnText">+ Indsæt udkast fra fil (.docx eller .pdf)</span></label>
+                <span id="studentDraftChip" class="draft-chip hidden"></span>
               </div>
               <div class="row actions">
                 <button id="studentAskBtn">Spørg</button>
@@ -405,6 +419,15 @@
           thinking: "Tænker",
           queuePosition: "Du er nr. {n} i køen. Mange spørger lige nu, og dit spørgsmål bliver besvaret, så snart det er din tur",
           writeQuestion: "Skriv et spørgsmål.",
+          draftButton: "+ Indsæt udkast fra fil (.docx eller .pdf)",
+          draftLabel: "Udkast",
+          draftReading: "Læser filen …",
+          draftChars: "{n} tegn",
+          draftRemove: "Fjern udkastet",
+          draftHint: "Udkastet sendes med dit næste spørgsmål. Skriv gerne, hvad du vil have feedback på.",
+          draftDefaultQuestion: "Giv mig feedback på mit udkast.",
+          draftTooLong: "Dit spørgsmål og udkastet fylder tilsammen for meget. Skær ned i spørgsmålet eller i udkastet.",
+          draftNotSaved: "Filen gemmes ikke – kun teksten kommer med i samtalen.",
           autoAnswerLang: "Auto (UI-sprog)",
         },
         en: {
@@ -480,6 +503,15 @@
           thinking: "Thinking",
           queuePosition: "You are number {n} in the queue. Many are asking right now, and your question is answered as soon as it is your turn",
           writeQuestion: "Enter a question.",
+          draftButton: "+ Insert draft from file (.docx or .pdf)",
+          draftLabel: "Draft",
+          draftReading: "Reading the file …",
+          draftChars: "{n} characters",
+          draftRemove: "Remove the draft",
+          draftHint: "The draft is sent with your next question. Say what you want feedback on, if you like.",
+          draftDefaultQuestion: "Please give me feedback on my draft.",
+          draftTooLong: "Your question and the draft are too long together. Shorten the question or the draft.",
+          draftNotSaved: "The file is not saved – only its text goes into the conversation.",
           autoAnswerLang: "Auto (UI language)",
         },
       };
@@ -523,6 +555,8 @@
         };
         t("studentLoginTitle", "title");
         t("studentLoginBtn", "login");
+        t("studentDraftBtnText", "draftButton");
+        renderDraftChip();
         renderGateNote();
         t("studentLogoutBtn", "logout");
         if (PORTAL) instanceTitle.textContent = PORTAL.name;
@@ -1288,6 +1322,13 @@
         });
       });
 
+      function userMessageHtml(content) {
+        const m = String(content || "").match(/^([\s\S]*?)\n\n--- (Udkast|Draft): ([^\n]{1,200}) ---\n([\s\S]*)$/);
+        if (!m) return escapeHtml(content);
+        const chars = st("draftChars").replace("{n}", m[4].length.toLocaleString(studentUiLang === "en" ? "en-US" : "da-DK"));
+        return `${escapeHtml(m[1])}<details class="draft-in-history"><summary>${escapeHtml(m[2])}: ${escapeHtml(m[3])} · ${escapeHtml(chars)}</summary><div class="draft-text">${escapeHtml(m[4])}</div></details>`;
+      }
+
       async function refreshStudentDocuments() {
         try {
           const data = await api(PORTAL ? "/student/library" : "/student/documents");
@@ -1321,7 +1362,7 @@
           studentChatHistoryEl.innerHTML = items.map((m) => `
             <div class="history-item">
               <div class="history-role">${escapeHtml(m.role === "assistant" ? "RUCAI" : st("you"))}</div>
-              <div>${m.role === "assistant" ? markdownToHtml(m.content) : escapeHtml(m.content)}</div>
+              <div>${m.role === "assistant" ? markdownToHtml(m.content) : userMessageHtml(m.content)}</div>
               <div class="history-time">${escapeHtml(new Date(m.created_at).toLocaleString(studentUiLang === "en" ? "en-US" : "da-DK"))}</div>
             </div>
           `).join("");
@@ -1459,6 +1500,77 @@
         studentChatHistoryEl.innerHTML = "";
       });
 
+      // ---- a draft from a file ----------------------------------------------
+      // Read by the server and handed back as text; the file is not kept.
+      // Sent after a marker line the server knows, so its keyword guards look
+      // at the student's question and not at the words of their draft.
+      let studentDraft = null;
+      const MAX_MESSAGE = 8000;
+      function draftBlock(d) {
+        const name = String(d.filename || "fil").replace(/[\r\n]+/g, " ").slice(0, 120);
+        return `\n\n--- ${st("draftLabel")}: ${name} ---\n${d.text}`;
+      }
+      function renderDraftChip(note) {
+        const chip = document.getElementById("studentDraftChip");
+        if (!chip) return;
+        if (note) {
+          chip.innerHTML = escapeHtml(note);
+          chip.classList.remove("hidden");
+          return;
+        }
+        if (!studentDraft) {
+          chip.classList.add("hidden");
+          chip.innerHTML = "";
+          return;
+        }
+        const chars = st("draftChars").replace("{n}", Number(studentDraft.chars).toLocaleString(studentUiLang === "en" ? "en-US" : "da-DK"));
+        chip.innerHTML = `<span title="${escapeHtml(st("draftNotSaved"))}">${escapeHtml(st("draftLabel"))}: ${escapeHtml(studentDraft.filename)} · ${escapeHtml(chars)}</span>`
+          + `<button type="button" id="studentDraftRemove" aria-label="${escapeHtml(st("draftRemove"))}" title="${escapeHtml(st("draftRemove"))}">×</button>`;
+        chip.classList.remove("hidden");
+      }
+      async function readDraftFile(file) {
+        if (!file) return;
+        renderDraftChip(st("draftReading"));
+        const form = new FormData();
+        form.append("file", file);
+        form.append("ui_language", studentUiLang);
+        try {
+          studentDraft = await api("/student/draft", { method: "POST", body: form });
+          renderDraftChip();
+          studentState.innerHTML = `<span class="small">${escapeHtml(st("draftHint"))}</span>`;
+          document.getElementById("studentQuestion").focus();
+        } catch (err) {
+          studentDraft = null;
+          renderDraftChip();
+          studentState.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
+        }
+      }
+      document.getElementById("studentDraftFile").addEventListener("change", (ev) => {
+        readDraftFile(ev.target.files && ev.target.files[0]);
+        ev.target.value = "";
+      });
+      document.getElementById("studentDraftChip").addEventListener("click", (ev) => {
+        if (!ev.target.closest("#studentDraftRemove")) return;
+        studentDraft = null;
+        renderDraftChip();
+        studentState.innerHTML = "";
+      });
+      // Dropped on the question box, a file is read in the same way.
+      (() => {
+        const box = document.getElementById("studentQuestion");
+        box.addEventListener("dragover", (ev) => {
+          if ([...(ev.dataTransfer?.types || [])].includes("Files")) { ev.preventDefault(); box.classList.add("drag-over"); }
+        });
+        box.addEventListener("dragleave", () => box.classList.remove("drag-over"));
+        box.addEventListener("drop", (ev) => {
+          if (!ev.dataTransfer || !ev.dataTransfer.files.length) return;
+          ev.preventDefault();
+          box.classList.remove("drag-over");
+          readDraftFile(ev.dataTransfer.files[0]);
+        });
+      })();
+      if (PORTAL) document.getElementById("studentDraftRow").classList.add("hidden");
+
       document.getElementById("studentAskBtn").addEventListener("click", async () => {
         const studentAskBtn = document.getElementById("studentAskBtn");
         if (windowClosed) {
@@ -1467,7 +1579,12 @@
         }
         const busyTimer = startBusyButton(studentAskBtn, st("working"));
         try {
-          const message = document.getElementById("studentQuestion").value.trim();
+          const typed = document.getElementById("studentQuestion").value.trim();
+          const message = studentDraft ? (typed || st("draftDefaultQuestion")) + draftBlock(studentDraft) : typed;
+          if (message.length > MAX_MESSAGE) {
+            studentState.innerHTML = `<span class="err">${escapeHtml(st("draftTooLong"))}</span>`;
+            return;
+          }
           // No chooser: the server picks how many sources each question needs.
           const selectedK = "auto";
           const k = selectedK === "auto" ? "auto" : Number(selectedK);
@@ -1515,6 +1632,8 @@
           await refreshStudentConversations();
           refreshStudentUsage();
           document.getElementById("studentQuestion").value = "";
+          studentDraft = null;
+          renderDraftChip();
           await refreshStudentChatHistory();
         } catch (err) {
           stopThinking(studentState);
