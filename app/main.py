@@ -2260,7 +2260,9 @@ def student_chat(
     language = _effective_language(req.ui_language, req.answer_language)
     # In auto mode, prefer the language detected from the student's message.
     if req.answer_language is None:
-        detected = _detect_message_language(req.message)
+        # The student's own words: an English question about a Danish draft
+        # is answered in English.
+        detected = _detect_message_language(_students_own_words(req.message))
         if detected in {"da", "en"}:
             language = detected
     with get_connection(settings) as conn:
@@ -2382,16 +2384,23 @@ def student_chat(
                 )
                 contexts = filter_reference_noise(contexts)
                 contexts = filter_contexts_for_explicit_doc_mention(req.message, contexts)
-            raw_reference_contexts = search_instance_chunks(
-                req.message,
-                settings,
-                min(max(requested_sources * 2, 4), 12),
-                instance_id,
-                include_reference_chunks=True,
-                library_id=library_id,
-                library_only=library_only,
-            )
-            reference_mentions = _student_reference_mentions(raw_reference_contexts, limit=8)
+            # "Literature the texts refer to" answers a question about a topic.
+            # Searched with a whole draft it turned up the opening of some
+            # reference list ("References Achen, C. H. ...") that matched
+            # nothing in particular, under feedback that never used it.
+            if _DRAFT_MARKER.search(req.message):
+                reference_mentions = []
+            else:
+                raw_reference_contexts = search_instance_chunks(
+                    req.message,
+                    settings,
+                    min(max(requested_sources * 2, 4), 12),
+                    instance_id,
+                    include_reference_chunks=True,
+                    library_id=library_id,
+                    library_only=library_only,
+                )
+                reference_mentions = _student_reference_mentions(raw_reference_contexts, limit=8)
             sources = build_grouped_sources(
                 contexts, max_snippets_per_source=_NAMED_PASSAGES if named_contexts else 3
             )

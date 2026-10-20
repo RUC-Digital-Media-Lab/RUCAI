@@ -97,3 +97,55 @@ def test_words_in_the_draft_do_not_trip_the_guards_meant_for_the_question():
 def test_a_conversation_is_named_after_the_question_not_the_draft():
     message = "Giv mig feedback på mit udkast.\n\n--- Udkast: opgave.docx ---\nFeedback er vigtigt …"
     assert main._students_own_words(message) == "Giv mig feedback på mit udkast."
+
+
+def _window(client, monkeypatch, searched):
+    from app.auth import hash_password
+
+    instance = {"id": 89, "name": "Workshop", "instance_code": "DRAFT234", "password_hash": hash_password("pw1234"),
+                "is_active": True, "effective_system_prompt_snapshot": "You help students."}
+    monkeypatch.setattr(main, "get_bot_instance_by_code", lambda _c, _code: instance)
+    monkeypatch.setattr(main, "get_bot_instance_by_id", lambda _c, _id: instance)
+    monkeypatch.setattr(main, "_window_slots", lambda conn, iid: [])
+    monkeypatch.setattr(main, "list_instance_roles", lambda *a, **k: [])
+    monkeypatch.setattr(main, "create_student_conversation", lambda *a, **k: 1)
+    monkeypatch.setattr(main, "insert_student_chat_message", lambda *a, **k: None)
+    monkeypatch.setattr(main, "get_student_conversation", lambda *a, **k: None)
+    monkeypatch.setattr(main, "instance_documents", lambda settings, iid: [(1, ["text.pdf"])])
+    passage = {"filename": "text.pdf", "document_id": 1, "page_start": 3, "chunk_index": 3,
+               "content": "A passage.", "origin": "course", "chunk_role": "content"}
+    monkeypatch.setattr(main, "search_instance_chunks",
+                        lambda *a, **k: searched.append(k.get("include_reference_chunks", False)) or [passage])
+    prompts = []
+    monkeypatch.setattr(main, "chat_with_config", lambda messages, s, c: prompts.append(messages) or "Feedback [1]")
+    client.post("/student/login", json={"instance_code": "DRAFT234", "password": "pw1234"})
+    return prompts
+
+
+DANISH_DRAFT = ("\n\n--- Draft: opgave.docx ---\nPrivilegier og digital indignation. Jeg vil undersøge, hvordan "
+                "det er, at folk deler og reagerer på det, de ser, og hvad det betyder for den offentlige debat.")
+
+
+def test_with_a_draft_no_reference_lists_are_searched_or_shown(client, monkeypatch):
+    """Searched with a whole draft, the reference lists gave the opening of
+    some list ("References Achen, C. H. ...") under feedback that never used it."""
+    searched = []
+    _window(client, monkeypatch, searched)
+    resp = client.post("/student/chat", json={"message": "How can the texts help me?" + DANISH_DRAFT})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["reference_mentions"] == []
+    assert True not in searched, "the reference lists were not searched at all"
+
+
+def test_a_question_without_a_draft_still_gets_the_reference_lists(client, monkeypatch):
+    searched = []
+    _window(client, monkeypatch, searched)
+    client.post("/student/chat", json={"message": "What is disinformation?"})
+    assert True in searched
+
+
+def test_an_english_question_about_a_danish_draft_is_answered_in_english(client, monkeypatch):
+    prompts = _window(client, monkeypatch, [])
+    client.post("/student/chat", json={"message": "How can the texts help me understand my idea?" + DANISH_DRAFT})
+    rendered = main._render_messages(prompts[0])
+    assert "Answer in English" in rendered or "in English" in rendered, rendered[-600:]
