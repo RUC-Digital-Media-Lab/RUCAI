@@ -84,6 +84,10 @@
       .highlight-view img { width: 100%; max-width: 700px; border: 1px solid #ddd8cf; border-radius: 8px; background: #fff; }
       .highlight-tools { display: flex; gap: 6px; margin-bottom: 6px; }
       .reference-help { color: #6b6c62; margin: 2px 0 6px; }
+      /* Folded away: works the texts cite are a lead to follow, not part of the answer. */
+      details.reference-block { margin-top: 10px; }
+      details.reference-block > summary { cursor: pointer; }
+      .reference-entry .cited-in { color: #6b6c62; margin-top: 2px; }
       .text-context { max-width: 720px; margin-top: 6px; padding: 10px 14px; border: 1px solid rgba(24, 24, 20, 0.12);
         border-radius: 10px; background: #fff; line-height: 1.55; font-size: 14px; }
       .text-context p { margin: 6px 0; }
@@ -251,11 +255,11 @@
             <div id="studentState" class="small"></div>
             <div id="studentAnswer" class="answer"></div>
             <div id="studentSources"></div>
-            <div id="studentReferenceMentionsBlock" class="hidden">
-              <div class="small"><strong id="studentReferenceMentionsTitle">Litteratur, som teksterne henviser til</strong></div>
+            <details id="studentReferenceMentionsBlock" class="reference-block hidden">
+              <summary class="small"><strong id="studentReferenceMentionsTitle">Litteratur, som teksterne henviser til</strong> <span id="studentReferenceMentionsCount"></span></summary>
               <div class="small reference-help" id="studentReferenceMentionsHelp"></div>
               <div id="studentReferenceMentions"></div>
-            </div>
+            </details>
             <!-- The window's bots: one is named, several are a choice. -->
             <div id="studentRoleBar" class="role-bar hidden"></div>
             <div class="small"><strong id="studentHistoryTitle">Samtalehistorik</strong></div>
@@ -367,7 +371,8 @@
           logout: "Log ud",
           history: "Samtalehistorik",
           referenceMentions: "Litteratur, som teksterne henviser til",
-          referenceMentionsHelp: "Uddrag fra teksternes egne litteraturlister, der passer til dit spørgsmål. Værkerne ligger ikke i chatvinduet, så KI'en har ikke læst dem og bruger dem ikke i svaret – men de kan være værd at slå op.",
+          referenceMentionsHelp: "Værker, som teksterne henviser til, og som passer til dit spørgsmål. De ligger ikke i chatvinduet, så KI'en har ikke læst dem og bruger dem ikke i svaret – men de kan være værd at slå op.",
+          citedIn: "Nævnt i",
           noReferenceMentions: "Ingen nævnte eksterne kilder fundet.",
           askPlaceholder: "Stil et spørgsmål til materialet...",
           noConversations: "Ingen tidligere samtaler.",
@@ -451,7 +456,8 @@
           logout: "Log out",
           history: "Chat history",
           referenceMentions: "Literature the texts refer to",
-          referenceMentionsHelp: "Excerpts from the texts' own reference lists that match your question. These works are not in the chat window, so the AI has not read them and does not use them in its answer – but they may be worth looking up.",
+          referenceMentionsHelp: "Works the texts refer to that match your question. They are not in the chat window, so the AI has not read them and does not use them in its answer – but they may be worth looking up.",
+          citedIn: "Cited in",
           noReferenceMentions: "No external references mentioned in retrieved text.",
           askPlaceholder: "Ask a question about the material...",
           noConversations: "No earlier conversations.",
@@ -852,22 +858,27 @@
         container.innerHTML = "";
         const mentions = Array.isArray(data?.reference_mentions) ? data.reference_mentions : [];
         const block = document.getElementById("studentReferenceMentionsBlock");
-        if (block) block.classList.toggle("hidden", !mentions.length);
+        if (block) {
+          block.classList.toggle("hidden", !mentions.length);
+          block.open = false;  // closed again with every new answer
+        }
+        const count = document.getElementById("studentReferenceMentionsCount");
+        if (count) count.textContent = mentions.length ? `(${mentions.length})` : "";
         if (!mentions.length) return;
         mentions.forEach((m) => {
           const div = document.createElement("div");
-          div.className = "source";
+          div.className = "source reference-entry";
           const filename = escapeHtml(cleanDisplayFilename(String(m.filename || "Ukendt kilde")));
           const page = escapeHtml(String(m.page_start ?? "?"));
-          const full = String(m.content || "");
-          const short = full.length > 260 ? `${full.slice(0, 260)}...` : full;
+          // One entry of a reference list, the work itself, already cut to size.
+          const short = String(m.content || "");
           const canShow = m.document_id != null && m.page_start != null && m.chunk_index != null;
           const showBtn = canShow
             ? `<button class="show-in-text-btn" data-action="show-in-text" data-doc="${escapeHtml(String(m.document_id))}" data-page="${escapeHtml(String(m.page_start))}" data-chunk="${escapeHtml(String(m.chunk_index))}">${escapeHtml(st("showInText"))}</button>`
             : "";
           div.innerHTML = `
-            <div class="small">${filename} · ${escapeHtml(studentUiLang === "en" ? "page" : "side")} ${page}</div>
             <div>${escapeHtml(short)}</div>
+            <div class="small cited-in">${escapeHtml(st("citedIn"))} ${filename} · ${escapeHtml(studentUiLang === "en" ? "page" : "side")} ${page}</div>
             ${showBtn}
             <div class="highlight-view"></div>
           `;

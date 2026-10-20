@@ -3,7 +3,7 @@ import unicodedata
 from typing import Any, Dict, List, Optional, Tuple
 
 from .config import Settings
-from .content_roles import looks_like_reference_text
+from .content_roles import FUNCTION_WORDS, looks_like_reference_text, split_reference_entries
 from .llm import generate_answer
 from .prompts import compose_system_prompt, DEFAULT_EDITABLE_INSTRUCTIONS, recent_turns
 from .search import (
@@ -794,23 +794,71 @@ def _citations_from_contexts(contexts: List[Dict[str, object]]) -> List[Dict[str
     return citations
 
 
-def _reference_mentions_from_contexts(contexts: List[Dict[str, object]], limit: int = 6) -> List[Dict[str, object]]:
-    grouped = build_grouped_sources(contexts, max_snippets_per_source=2)
+# Words that say what kind of question it is, not what it is about: an entry
+# matching "what" or "text" has matched nothing.
+_QUESTION_WORDS = frozenset("""
+what does about which would could should there their these those explain describe mean means
+text texts tekst teksten teksterne tekster hvad hvordan hvilke hvilken hvorfor siger skriver
+forklar betyder eksempel example examples help hjælp idea idée opgave assignment curriculum pensum
+matter matters important vigtig vigtigt understand forstå forstår
+""".split())
+
+
+def _subject_terms(text: str) -> set[str]:
+    """The words a question is about, cut to six letters so that "democracy"
+    meets "democratic" and "disinformation" its plural."""
+    out = set()
+    for w in re.findall(r"[^\W\d_]{4,}", str(text or "")):
+        w = w.lower()
+        if w not in FUNCTION_WORDS and w not in _QUESTION_WORDS:
+            out.add(w[:6])
+    return out
+
+
+def reference_mentions_for_query(
+    query: str,
+    contexts: List[Dict[str, object]],
+    limit: int = 6,
+    per_document: int = 3,
+) -> List[Dict[str, object]]:
+    """The works a question's texts cite that match the question, one entry
+    each: "Allcott, H., & Gentzkow, M. (2017). Social media and fake news ...".
+
+    It used to show the first 250 characters of a matching passage of a
+    reference list, which was whatever entries opened it -- "References
+    Achen, C. H. ..." -- and looked like a citation in the answer. An entry
+    is shown only if it shares a word with the question; none, no list.
+    """
+    wanted = _subject_terms(query)
+    if not wanted:
+        return []
+    scored = []
+    for order, ctx in enumerate(contexts):
+        for entry in split_reference_entries(str(ctx.get("content") or "")):
+            score = len(wanted & _subject_terms(entry))
+            if score:
+                scored.append((-score, order, entry, ctx))
+    scored.sort(key=lambda x: (x[0], x[1]))
     out: List[Dict[str, object]] = []
-    for source in grouped:
-        for snippet in source.get("snippets") or []:
-            if len(out) >= max(1, limit):
-                return out
-            out.append(
-                {
-                    "ref": source.get("ref"),
-                    "filename": _display_filename(str(source.get("filename") or "")),
-                    "page_start": snippet.get("page_start"),
-                    "content": snippet.get("content"),
-                    "document_id": snippet.get("document_id"),
-                    "chunk_index": snippet.get("chunk_index"),
-                }
-            )
+    seen: set = set()
+    per_doc: Dict[object, int] = {}
+    for _, _, entry, ctx in scored:
+        # The same work cited by two texts, spaced and punctuated each its own way.
+        key = re.sub(r"\W+", "", entry.lower())[:80]
+        doc = ctx.get("document_id") or ctx.get("filename")
+        if key in seen or per_doc.get(doc, 0) >= per_document:
+            continue
+        seen.add(key)
+        per_doc[doc] = per_doc.get(doc, 0) + 1
+        out.append({
+            "filename": _display_filename(str(ctx.get("filename") or "")),
+            "page_start": ctx.get("page_start"),
+            "content": entry,
+            "document_id": ctx.get("document_id"),
+            "chunk_index": ctx.get("chunk_index"),
+        })
+        if len(out) >= limit:
+            break
     return out
 
 
@@ -993,7 +1041,7 @@ def chat_response(
         include_reference_chunks=True,
         document_ids=scope,
     )
-    reference_mentions = _reference_mentions_from_contexts(reference_raw, limit=8)
+    reference_mentions = reference_mentions_for_query(query, reference_raw)
     source_count = len(grouped_sources)
     chunk_count = len(contexts)
     required_min_refs = 0

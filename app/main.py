@@ -60,6 +60,7 @@ from .chat import (
     is_overview_question,
     named_documents,
     query_document_tokens,
+    reference_mentions_for_query,
     resolve_requested_sources,
     select_source_first_contexts,
 )
@@ -2400,7 +2401,7 @@ def student_chat(
                     library_id=library_id,
                     library_only=library_only,
                 )
-                reference_mentions = _student_reference_mentions(raw_reference_contexts, limit=8)
+                reference_mentions = reference_mentions_for_query(req.message, raw_reference_contexts)
             sources = build_grouped_sources(
                 contexts, max_snippets_per_source=_NAMED_PASSAGES if named_contexts else 3
             )
@@ -3591,26 +3592,6 @@ def _build_student_prompt(
     return _render_messages(
         _build_student_messages(query, sources, system_prompt, history, language=language, study_mode=study_mode)
     )
-
-
-def _student_reference_mentions(contexts: List[dict[str, object]], limit: int = 8) -> List[dict[str, object]]:
-    grouped = build_grouped_sources(contexts, max_snippets_per_source=2)
-    out: List[dict[str, object]] = []
-    for source in grouped:
-        for snippet in source.get("snippets") or []:
-            if len(out) >= max(1, limit):
-                return out
-            out.append(
-                {
-                    "ref": source.get("ref"),
-                    "filename": source.get("filename"),
-                    "page_start": snippet.get("page_start"),
-                    "content": snippet.get("content"),
-                    "document_id": snippet.get("document_id"),
-                    "chunk_index": snippet.get("chunk_index"),
-                }
-            )
-    return out
 
 
 _TEACHER_FACING_MARKERS = {

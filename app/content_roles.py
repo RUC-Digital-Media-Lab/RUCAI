@@ -186,6 +186,46 @@ def reference_list_start(text: str) -> Optional[int]:
     return None
 
 
+# Where one entry of a list ends and the next begins: a surname, a comma and
+# initials or a first name. An entry can end in a full stop, a bracket or a
+# DOI ("... 211-236. doi: 10.1257/jep.31.2.211 Altheide, D. L."), so any space
+# will do -- except the ones inside an author list: "C. H., & Bartels, L. M."
+# and "Swire, B., and Lazer, D." stay in their entry.
+_PARTICLE = r"(?:(?:[Vv]an|[Vv]on|[Dd]e|[Dd]er|[Dd]en|[Dd]u|[Ll]a|[Ll]e)\s)?"  # "Van Dijck, J."
+_ENTRY_START = re.compile(
+    r"(?:^|(?<=\s))(?<![,&;]\s)(?<!\band\s)(?<!\bog\s)" + _PARTICLE + r"(?:"
+    + _SURNAME + r"\s?,\s+(?:(?:[A-ZÆØÅ]\s?\.\s*-?\s*){1,3}"
+    # A full first name only with the year right after it, "Hjarvard, Stig
+    # (2008)": a title's "Social Media, Political Polarization" is not an entry.
+    r"|[A-ZÆØÅ][a-zæøåé]+(?:\s[A-ZÆØÅ]\.)?\s*\(\s?(?:1[89]|20)\d{2})"
+    # Vancouver, "Ahmed W, Vidal-Alaball J, ...", and capitals, "BANKS M. (2007)".
+    r"|" + _SURNAME + r"\s[A-Z]{1,3},\s"
+    r"|[A-ZÆØÅ]{2,}[\w'’\-]*\s(?:[A-Z]\.\s?){1,3}"
+    r")"
+)
+_MAX_ENTRY_CHARS = 400
+
+
+def split_reference_entries(text: str) -> list[str]:
+    """The single entries of a reference-list passage, each one work.
+
+    A passage of a list is a run of a dozen entries; shown as it stands, its
+    first 250 characters are whatever entries happen to open it -- often
+    "References Achen, C. H. ..." -- not the one that matched the question.
+    """
+    text = " ".join(str(text or "").split())
+    heading = _REFERENCE_HEADING.search(text)
+    if heading and heading.start() < 40:
+        text = text[heading.end():]
+    starts = [m.start() for m in _ENTRY_START.finditer(text)]
+    entries = []
+    for a, b in zip(starts, starts[1:] + [len(text)]):
+        entry = text[a:b].strip()
+        if len(entry) >= 25 and re.search(_YEAR, entry):
+            entries.append(entry if len(entry) <= _MAX_ENTRY_CHARS else entry[:_MAX_ENTRY_CHARS].rsplit(" ", 1)[0] + " …")
+    return entries
+
+
 def is_reference_heading(paragraph: str) -> bool:
     """A paragraph that is only a reference-list heading ("References",
     "Litteratur:"), as a Word document gives it."""

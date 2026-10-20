@@ -347,6 +347,10 @@
       }
       .show-in-text-btn { padding: 5px 10px; font-size: 12px; margin-top: 6px; }
       .reference-help { color: var(--muted); margin: 2px 0 6px; }
+      /* Folded away: works the texts cite are a lead to follow, not part of the answer. */
+      details.reference-block { margin-top: 10px; }
+      details.reference-block > summary { cursor: pointer; }
+      .reference-entry .cited-in { color: var(--muted); margin-top: 2px; }
       .text-context { max-width: 720px; margin-top: 6px; padding: 10px 14px; border: 1px solid rgba(24, 24, 20, 0.12);
         border-radius: 10px; background: #fff; line-height: 1.55; font-size: 14px; }
       .text-context p { margin: 6px 0; }
@@ -1527,11 +1531,11 @@
             <div id="chatHistory" class="history chat-thread"></div>
             <div id="answer" class="answer hidden"></div>
             <div id="sources"></div>
-            <div id="referenceMentionsBlock" class="hidden">
-              <div class="small"><strong id="referenceMentionsTitle">Litteratur, som teksterne henviser til</strong></div>
+            <details id="referenceMentionsBlock" class="reference-block hidden">
+              <summary class="small"><strong id="referenceMentionsTitle">Litteratur, som teksterne henviser til</strong> <span id="referenceMentionsCount"></span></summary>
               <div class="small reference-help" id="referenceMentionsHelp"></div>
               <div id="referenceMentions"></div>
-            </div>
+            </details>
             <div id="chatStatus" class="small"></div>
             <!-- Which texts the next question is asked of. With two blocks of
                  four texts each it was not clear whether the chat drew on one
@@ -2700,7 +2704,8 @@
           saveModelBtn: "Skift model",
           chatHistoryTitle: "Samtalehistorik",
           referenceMentionsTitle: "Litteratur, som teksterne henviser til",
-          referenceMentionsHelp: "Uddrag fra pensumteksternes egne litteraturlister, der passer til dit spørgsmål. Værkerne er ikke lagt op, så KI'en har ikke læst dem og bruger dem ikke i svaret – men de kan være værd at slå op.",
+          referenceMentionsHelp: "Værker, som pensumteksterne henviser til, og som passer til dit spørgsmål. De er ikke lagt op, så KI'en har ikke læst dem og bruger dem ikke i svaret – men de kan være værd at slå op.",
+          citedIn: "Nævnt i",
           noReferenceMentions: "Ingen nævnte eksterne kilder fundet.",
           chatHistorySub: "(for aktivt kursus)",
           questionPlaceholder: "Spørg ind til pensum, teksterne eller øvelserne...",
@@ -3380,7 +3385,8 @@
           saveModelBtn: "Change model",
           chatHistoryTitle: "Chat history",
           referenceMentionsTitle: "Literature the texts refer to",
-          referenceMentionsHelp: "Excerpts from the readings' own reference lists that match your question. These works are not uploaded, so the AI has not read them and does not use them in its answer – but they may be worth looking up.",
+          referenceMentionsHelp: "Works the readings refer to that match your question. They are not uploaded, so the AI has not read them and does not use them in its answer – but they may be worth looking up.",
+          citedIn: "Cited in",
           noReferenceMentions: "No external references mentioned in retrieved text.",
           chatHistorySub: "(for active course)",
           questionPlaceholder: "Ask about curriculum, texts, or exercises...",
@@ -4096,22 +4102,27 @@
         container.innerHTML = "";
         const mentions = Array.isArray(data?.reference_mentions) ? data.reference_mentions : [];
         const block = document.getElementById("referenceMentionsBlock");
-        if (block) block.classList.toggle("hidden", !mentions.length);
+        if (block) {
+          block.classList.toggle("hidden", !mentions.length);
+          block.open = false;  // closed again with every new answer
+        }
+        const count = document.getElementById("referenceMentionsCount");
+        if (count) count.textContent = mentions.length ? `(${mentions.length})` : "";
         if (!mentions.length) return;
         mentions.forEach((m) => {
           const div = document.createElement("div");
-          div.className = "source small";
+          div.className = "source small reference-entry";
           const filename = escapeHtml(cleanDisplayFilename(String(m.filename || "Ukendt kilde")));
           const page = escapeHtml(String(m.page_start ?? "?"));
-          const full = String(m.content || "");
-          const short = full.length > 240 ? `${full.slice(0, 240)}...` : full;
+          // One entry of a reference list, the work itself, already cut to size.
+          const short = String(m.content || "");
           const canShow = m.document_id != null && m.page_start != null && m.chunk_index != null;
           const showBtn = canShow
             ? `<button class="show-in-text-btn" data-action="show-in-text" data-doc="${escapeHtml(String(m.document_id))}" data-page="${escapeHtml(String(m.page_start))}" data-chunk="${escapeHtml(String(m.chunk_index))}">${escapeHtml(t("showInText"))}</button>`
             : "";
           div.innerHTML = `
-            <strong>${filename}</strong> · s. ${page}<br>
             ${escapeHtml(short)}
+            <div class="cited-in">${escapeHtml(t("citedIn"))} ${filename} · ${escapeHtml(uiLang === "en" ? "p." : "s.")} ${page}</div>
             ${showBtn}
             <div class="highlight-view"></div>
           `;
