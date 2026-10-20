@@ -97,7 +97,11 @@ def unreadable_reason(content: str) -> Optional[str]:
 
 # ---- reference lists ---------------------------------------------------------
 
-_YEAR = r"\(?(?:1[89]\d{2}|20\d{2})[a-z]?\)?"
+# OCR often leaves a space inside the bracket, "( 2017)": Guess & Lyons (2021)
+# printed its whole list that way, and the pages that open mid-list -- no
+# heading to go by -- were read as running text and quoted as sources.
+# "(n. d.)" is an entry too, for a work without a date.
+_YEAR = r"\(?\s?(?:(?:1[89]\d{2}|20\d{2})[a-z]?|n\.\s?d\.)\s?\)?"
 _SURNAME = r"[A-ZÆØÅ][\w'’\-]+"
 # The styles met in the course texts, OCR spacing included:
 # "Holsti, O. R. (1969)", "Andersen, L.B. & A.S. Binderkrantz (2011)",
@@ -106,11 +110,11 @@ _ENTRY_INITIALS = re.compile(
     _SURNAME + r"\s?,\s+(?:[A-ZÆØÅ]\s?\.\s*-?\s*){1,3}[^()]{0,100}?" + _YEAR
 )
 # "Hjarvard, Stig (2008)": a full first name directly followed by the year.
-_ENTRY_FULL_NAME = re.compile(_SURNAME + r",\s+[A-ZÆØÅ][a-zæøåé]+\s*\((?:1[89]\d{2}|20\d{2})")
+_ENTRY_FULL_NAME = re.compile(_SURNAME + r",\s+[A-ZÆØÅ][a-zæøåé]+\s*\(\s?(?:1[89]\d{2}|20\d{2})")
 # Vancouver, "Mursid R, Saragih AH, Hartono R (2022)", and capitals,
 # "OAKLEY K. (2011)".
-_ENTRY_VANCOUVER = re.compile(_SURNAME + r"\s+[A-Z]{1,3},[^()]{0,80}?\((?:1[89]\d{2}|20\d{2})\)")
-_ENTRY_CAPITALS = re.compile(r"\b[A-ZÆØÅ]{2,}[\w'’\-]*,?\s+(?:[A-Z]\.\s*){1,3}\s*\((?:1[89]\d{2}|20\d{2})")
+_ENTRY_VANCOUVER = re.compile(_SURNAME + r"\s+[A-Z]{1,3},[^()]{0,80}?\(\s?(?:1[89]\d{2}|20\d{2})\s?\)")
+_ENTRY_CAPITALS = re.compile(r"\b[A-ZÆØÅ]{2,}[\w'’\-]*,?\s+(?:[A-Z]\.\s*){1,3}\s*\(\s?(?:1[89]\d{2}|20\d{2})")
 _REFERENCE_HEADING = re.compile(
     r"\b(?:Litteratur|LITTERATUR|Litteraturliste|LITTERATURLISTE|Referencer|REFERENCER|"
     r"Referenceliste|Kildeliste|KILDELISTE|References|REFERENCES|Bibliography|BIBLIOGRAPHY|"
