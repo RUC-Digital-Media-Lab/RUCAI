@@ -1871,7 +1871,7 @@ def summarise_usage(
         "seconds": 0.0,
     }
     for provider, inp, out, cost, count, seconds in rows:
-        key = "remote" if provider == "openrouter" else "local"
+        key = "remote" if provider in ("openrouter", "sdu") else "local"
         totals[f"{key}_tokens"] += int(inp) + int(out)
         if key == "remote":
             totals["remote_cost_usd"] += float(cost)

@@ -67,7 +67,7 @@ from .db import (
 )
 from .embeddings import embed_text
 from .ingest import ingest_document
-from .llm import LlmConfig, chat_with_config
+from .llm import LlmConfig, chat_with_config, default_llm_config
 from .prompts import recent_turns
 from .search import search_chunks, spread_document_chunks
 
@@ -833,8 +833,10 @@ def _index(rec_id: str, user: str) -> Dict[str, Any]:
 # ---- analysis and chat ------------------------------------------------------------
 
 def _local() -> LlmConfig:
-    # Interviews hold personal data: always the server's own model.
-    return LlmConfig(provider="ollama", model=load_settings().chat_model)
+    # Interviews hold personal data: the server's own model, unless
+    # LLM_PROVIDER_INTERVIEWTEST is set to "sdu" -- a decision of its own,
+    # never inherited from the rest of RUCAI.
+    return default_llm_config(load_settings(), "interviewtest")
 
 
 def _transcript_text(data: Dict[str, Any], max_chars: int = 60000) -> tuple[str, bool]:

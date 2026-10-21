@@ -2511,6 +2511,7 @@
           llmSettingsSub: "Vælg, hvilken KI-model du bruger til chat, sparring, øvelser og feedback. Valget gælder kun dig – andre undervisere vælger selv. Standard er modellen på Digital Media Labs server, og de studerendes chatvinduer kører altid dér.",
           llmProviderLabel: "Udbyder",
           llmProviderOllamaLabel: "På Digital Media Labs server",
+          llmProviderSduLabel: "På SDU's AI-server (Danmark)",
           llmProviderOpenrouterLabel: "Via OpenRouter (ekstern udbyder)",
           llmOllamaModelLabel: "Lokal model",
           llmOpenrouterModelLabel: "Model",
@@ -3188,6 +3189,7 @@
           llmSettingsSub: "Choose which AI model you use for chat, sparring, exercises and feedback. The choice applies to you only – other teachers choose for themselves. The default is the model on Digital Media Lab's server, and the students' chat windows always run there.",
           llmProviderLabel: "Provider",
           llmProviderOllamaLabel: "On the Digital Media Lab server",
+          llmProviderSduLabel: "On SDU's AI server (Denmark)",
           llmProviderOpenrouterLabel: "Via OpenRouter (external provider)",
           llmOllamaModelLabel: "Local model",
           llmOpenrouterModelLabel: "Model",
@@ -3918,6 +3920,12 @@
             if (!parts.length || parts.some((ref) => !allowedRefs.has(String(ref)))) return match;
             const linked = parts.map((ref) => `<a class="citation-link" href="#${citationPrefix}-${ref}" title="${escapeHtml(uiLang === "en" ? "Show cited passage" : "Vis citeret tekstuddrag")}">${ref}</a>`).join(", ");
             return `[${linked}]`;
+          })
+          // "[1, p13, p10]" or "[2, s. 4]": a model on SDU's server cites pages
+          // too. The source is linked and the pages stay as written.
+          .replace(/\[(\d+)((?:\s*[,;]\s*(?:pp?\.?|s\.|side|page)\s*\d+(?:\s*[-–]\s*\d+)?)+)\]/g, (match, ref, pages) => {
+            if (!allowedRefs.has(String(ref))) return match;
+            return `[<a class="citation-link" href="#${citationPrefix}-${ref}" title="${escapeHtml(uiLang === "en" ? "Show cited passage" : "Vis citeret tekstuddrag")}">${ref}</a>${pages}]`;
           });
         for (const raw of lines) {
           const line = raw.trim();
@@ -5997,8 +6005,10 @@
           document.getElementById("llmEmbeddingNote").textContent = data.embedding_note || "";
           const activeEl = document.getElementById("llmActiveState");
           if (activeEl) {
-            const providerName = provider === "openrouter" ? t("llmProviderOpenrouterLabel") : t("llmProviderOllamaLabel");
-            activeEl.innerHTML = `<strong>${escapeHtml(t("llmActiveLabel"))}</strong> ${escapeHtml(providerName)} · ${escapeHtml(data.chat_model || "-")}`;
+            const active = data.active || { provider, model: data.chat_model };
+            const providerName = active.provider === "openrouter" ? t("llmProviderOpenrouterLabel")
+              : active.provider === "sdu" ? t("llmProviderSduLabel") : t("llmProviderOllamaLabel");
+            activeEl.innerHTML = `<strong>${escapeHtml(t("llmActiveLabel"))}</strong> ${escapeHtml(providerName)} · ${escapeHtml(active.model || "-")}`;
           }
           applyLlmProviderVisibility();
         } catch (err) {

@@ -66,7 +66,7 @@ from .db import (
 from .embeddings import embed_text
 from .ingest import ingest_document
 from .interviewtest import _cookie_secure, _norm
-from .llm import LlmConfig, chat_with_config
+from .llm import LlmConfig, chat_with_config, default_llm_config
 from .prompts import recent_turns
 from .search import search_chunks, spread_document_chunks
 
@@ -659,8 +659,9 @@ def describe_picture(path: Path, caption: str) -> str:
 
 
 def _local() -> LlmConfig:
-    # Articles and pictures are read by the server's own model, never a hosted one.
-    return LlmConfig(provider="ollama", model=load_settings().chat_model)
+    # Articles and pictures are read by the server's own model, unless
+    # LLM_PROVIDER_ARTIKELTEST is set to "sdu" -- a decision of its own.
+    return default_llm_config(load_settings(), "artikeltest")
 
 
 # ---- reading an article in -------------------------------------------------------------

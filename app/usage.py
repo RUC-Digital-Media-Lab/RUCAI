@@ -121,7 +121,8 @@ def record(
             usage = _sessions.setdefault(who, Usage())
             usage.requests += 1
             usage.seconds += max(0.0, float(seconds or 0.0))
-            if provider == "openrouter":
+            # Only generation on our own GPU has a measured electricity figure.
+            if provider in ("openrouter", "sdu"):
                 usage.remote_input_tokens += max(0, int(input_tokens))
                 usage.remote_output_tokens += max(0, int(output_tokens))
                 usage.remote_cost_usd += max(0.0, float(cost_usd or 0.0))

@@ -212,6 +212,8 @@ from .llm import (
     generate_with_config,
     chat_with_config,
     resolve_llm_config,
+    configured_provider,
+    sdu_llm_config,
 )
 from .secrets_store import SecretsError, decrypt_secret, encrypt_secret, mask_secret
 from .prompts import (
@@ -963,7 +965,15 @@ def _llm_settings_payload(settings, username: Optional[str] = None) -> dict[str,
     provider = str((stored or {}).get("provider") or "ollama")
     chat_model = str((stored or {}).get("chat_model") or "")
     hint = str((stored or {}).get("api_key_hint") or "")
+    # What actually answers, which may be SDU's model when the teacher has
+    # not chosen one of their own -- the stored choice alone said "Gemma".
+    try:
+        effective = resolve_llm_config(settings, username=username or "")
+        active = {"provider": effective.provider, "model": effective.model}
+    except Exception:
+        active = {"provider": provider, "model": chat_model or str(settings.chat_model or "")}
     return {
+        "active": active,
         "provider": provider,
         "chat_model": chat_model or (settings.chat_model if provider == "ollama" else ""),
         "has_api_key": bool((stored or {}).get("api_key_encrypted")),
@@ -1907,7 +1917,9 @@ def student_instance(
             "chunk_count": item["chunk_count"],
             "source_course_id": item.get("source_course_id"),
             "model": config.model,
-            "model_is_local": config.provider != "openrouter",
+            "model_is_local": config.provider == "ollama",
+            # Where it runs, for the line under the chat: our server, SDU's, or OpenRouter.
+            "model_host": config.provider,
             **hours.status(slots),
             "preview": is_preview_token(_bearer_token(authorization)),
             # Names and lines only; the prompts stay on the server.
@@ -2124,7 +2136,16 @@ def _student_llm_config(settings, owner: Optional[str] = None) -> LlmConfig:
     wait. Measured against the same question, the local model took 13s
     consistently while the hosted one ranged from 19s to over ten minutes.
     STUDENT_CHAT_MODEL overrides both and pins one model for students.
+
+    SDU's AI service is the exception to "own hardware": it runs in Denmark on
+    SDU's supercomputer and answers a class at once without a queue (25
+    questions at the same time, all under 5 s). LLM_PROVIDER_STUDENT (or
+    LLM_PROVIDER) set to "sdu" puts the students there.
     """
+    if configured_provider("student") == "sdu":
+        config = sdu_llm_config()
+        if config:
+            return config
     pinned = os.getenv("STUDENT_CHAT_MODEL", "").strip()
     if pinned:
         return LlmConfig(provider="ollama", model=pinned)
