@@ -65,7 +65,7 @@ from .db import (
 )
 from .embeddings import embed_text
 from .ingest import ingest_document
-from .interviewtest import _cookie_secure, _norm
+from .interviewtest import _cookie_secure, _norm, quote_found
 from .llm import LlmConfig, chat_with_config, default_llm_config
 from .prompts import recent_turns
 from .search import search_chunks, spread_document_chunks
@@ -1092,7 +1092,7 @@ def check_quotes(answer: str, source: str) -> Tuple[List[str], int]:
     quotes there were to check."""
     body = _norm(source)
     found = [next(g for g in m.groups() if g) for m in QUOTE.finditer(answer)]
-    missing = [q for q in found if _norm(q) and _norm(q) not in body]
+    missing = [q for q in found if _norm(q) and not quote_found(q, body)]
     return missing, len(found)
 
 class AnalyseRequest(BaseModel):

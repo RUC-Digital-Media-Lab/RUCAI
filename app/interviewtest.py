@@ -855,12 +855,30 @@ def _norm(s: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[^\wæøå]+", " ", s)).strip()
 
 
+# Where a quote leaves words out: "…", "...", "[…]" or "(...)".
+ELLIPSIS = re.compile(r"[\[(]?(?:…|\.{3})[\])]?")
+
+
+def quote_found(quote: str, body: str) -> bool:
+    """Word for word in the normalised body -- a quote that marks what it
+    leaves out with an ellipsis counts when each part is there, in order."""
+    at = 0
+    for part in (_norm(p) for p in ELLIPSIS.split(quote)):
+        if not part:
+            continue
+        i = body.find(part, at)
+        if i < 0:
+            return False
+        at = i + len(part)
+    return True
+
+
 def check_quotes(answer: str, transcript: str) -> List[str]:
     """Quotes in »...« that are not word for word in the transcript."""
     body = _norm(transcript)
     missing = []
     for q in re.findall(r"»([^«]{8,400})«", answer):
-        if _norm(q) and _norm(q) not in body:
+        if _norm(q) and not quote_found(q, body):
             missing.append(q)
     return missing
 

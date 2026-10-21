@@ -541,3 +541,12 @@ def test_after_transcription_the_cuts_are_looked_for_before_a_mov_becomes_an_mp3
     monkeypatch.setattr(it, "make_playable", lambda rec: order.append(("mp3", rec["audio"])))
     it._run_transcription("abc", tmp_path / "abc.mov", 0)
     assert order == [("splices", "abc.mov", True), ("mp3", "abc.mov")]
+
+
+def test_a_quote_that_marks_what_it_leaves_out_counts_when_each_part_is_there():
+    """»Deres rødkalkede landejendom … stod i vejen« was flagged although both
+    parts are in the source; the parts must still come in the source's order."""
+    transcript = "[01:55] Ministeren: Det er en konkret vurdering i hvert enkelt tilfælde, og der er også muligheder for krisecentre"
+    answer = ("Han siger »Det er en konkret vurdering … der er også muligheder« og »en konkret vurdering [...] krisecentre«, "
+              "men ikke »der er også muligheder … Det er en konkret vurdering«.")
+    assert it.check_quotes(answer, transcript) == ["der er også muligheder … Det er en konkret vurdering"]

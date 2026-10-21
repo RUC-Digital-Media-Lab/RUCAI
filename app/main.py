@@ -844,44 +844,29 @@ def _normalize_language(language: Optional[str]) -> Literal["da", "en"]:
     return "en" if language == "en" else "da"
 
 
+# Words only one of the two languages uses. Not "i" (Danish "in", English
+# "I"), "to", "for", "give" or "et" ("et al."): both languages have them, and
+# "Do I use the texts correctly?" was once read as Danish on "i" alone.
+_DA_MARKERS = frozenset(
+    "hvad hvordan hvorfor hvilke hvilken hvem hvornår siger er ikke og på med jeg du kan mig mit min mine "
+    "det der til af om har skal vil tekst teksten teksterne pensum forklar giv".split()
+)
+_EN_MARKERS = frozenset(
+    "what how why which who whom is are not and in with the of do does did can could you your me my about "
+    "according text texts curriculum please explain".split()
+)
+
+
 def _detect_message_language(message: str) -> Optional[Literal["da", "en"]]:
-    text = " " + " ".join((message or "").lower().split()) + " "
-    if not text.strip():
+    words = set(re.findall(r"[a-zæøå]+", (message or "").lower()))
+    if not words:
         return None
-
-    # Strong Danish signals first.
-    if any(ch in text for ch in ["æ", "ø", "å"]):
-        return "da"
-
-    da_markers = [
-        " hvad ",
-        " hvordan ",
-        " hvorfor ",
-        " siger ",
-        " er ",
-        " ikke ",
-        " og ",
-        " i ",
-        " på ",
-        " med ",
-        " tekst ",
-        " teksten ",
-        " pensum ",
-    ]
-    en_markers = [
-        " what ",
-        " how ",
-        " why ",
-        " is ",
-        " not ",
-        " and ",
-        " in ",
-        " with ",
-        " text ",
-        " curriculum ",
-    ]
-    da_hits = sum(1 for m in da_markers if m in text)
-    en_hits = sum(1 for m in en_markers if m in text)
+    da_hits = len(words & _DA_MARKERS)
+    en_hits = len(words & _EN_MARKERS)
+    # æ, ø and å weigh, but a Danish name in an English question does not
+    # make the question Danish.
+    if any(ch in w for w in words for ch in "æøå"):
+        da_hits += 2
     # Short-question fallback: choose strongest side even with one clear marker.
     if da_hits >= 1 and en_hits == 0:
         return "da"
