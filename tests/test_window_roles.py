@@ -78,14 +78,15 @@ def _student(client, monkeypatch, conversation=None, conversation_role=None):
     monkeypatch.setattr(main, "get_bot_instance_by_id", lambda _c, iid: window)
     monkeypatch.setattr(main, "list_instance_roles", lambda _c, _iid: [{"id": 1, "name": "FriendoGPT", "description": ""}, {"id": 2, "name": "SkepticGPT", "description": ""}])
     monkeypatch.setattr(main, "get_instance_role", lambda _c, _iid, rid: ROLES.get(rid))
-    monkeypatch.setattr(main, "get_student_conversation", lambda _c, _iid, cid: conversation)
-    monkeypatch.setattr(main, "get_student_conversation_role", lambda _c, _iid, cid: conversation_role)
+    monkeypatch.setattr(main, "get_student_conversation", lambda _c, _iid, cid, owner_key=None: conversation)
+    monkeypatch.setattr(main, "get_student_conversation_role", lambda _c, _iid, cid, owner_key=None: conversation_role)
     monkeypatch.setattr(main, "search_instance_chunks", lambda *_a, **_k: [
         {"filename": "doc.pdf", "page_start": 1, "chunk_index": 0, "content": "Tekst"}
     ])
+    monkeypatch.setattr(main, "instance_text_labels", lambda *_a, **_k: {"doc.pdf": ""})
     monkeypatch.setattr(main, "insert_student_chat_message", lambda *_a, **_k: None)
     made = {}
-    monkeypatch.setattr(main, "create_student_conversation", lambda _c, _iid, _t, role_id=None: made.update(role_id=role_id) or 5)
+    monkeypatch.setattr(main, "create_student_conversation", lambda _c, _iid, _t, role_id=None, owner_key=None: made.update(role_id=role_id) or 5)
     seen = {}
     monkeypatch.setattr(
         main, "chat_with_config",
@@ -135,7 +136,7 @@ def test_the_bot_remembers_this_conversation_and_only_its_last_twenty(client: Te
     client.post("/student/chat", headers=headers, json={"message": "Næste", "conversation_id": 9})
     messages = seen["messages"]
     # As chat APIs take a conversation: the instructions, the turns, the question.
-    assert messages[0] == {"role": "system", "content": "FRIENDO-PROMPT"}
+    assert messages[0]["role"] == "system" and messages[0]["content"].startswith("FRIENDO-PROMPT")
     turns = messages[1:-1]
     assert [t["content"] for t in turns] == [f"besked-{i:02d}" for i in range(10, 30)]
     assert [t["role"] for t in turns] == ["user", "assistant"] * 10

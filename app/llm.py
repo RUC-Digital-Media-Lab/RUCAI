@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+from contextvars import ContextVar
 import os
 import time
 from dataclasses import dataclass
@@ -14,10 +15,6 @@ from . import usage as usage_meter
 from .config import Settings
 
 
-OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-
-# Curated shortlist shown in the teacher UI. Prices are per million tokens and
-# are only labels for the dropdown; OpenRouter remains the source of truth.
 # Curated rather than discovered: a machine may have thirty models pulled on
 # it, but a teacher choosing between them has no way to tell which are any
 # good. Only models we have actually evaluated belong in the menu.
@@ -27,24 +24,13 @@ OLLAMA_RECOMMENDED_MODELS: list[dict[str, str]] = [
         # Says whose hardware rather than "local": the model runs on Digital
         # Media Lab's server, not on the teacher's machine, and that is the
         # claim that carries the privacy meaning.
-        "label": "Gemma 4 12B (god all-round model, kører på Digital Media Labs server)",
+        "label": "Gemma 4 12B (reservemodel på Digital Media Labs server)",
     },
     # Gemma 4 26B MoE was here until 2026-09-25. It measured faster (158 tok/s
     # against 86) and cited more sources, but the students are pinned to the
     # 12B and the GPU holds only one of them: a teacher on the 26B made every
     # switch between the two reload a model, and its Danish prose read worse.
     # Two local choices that looked alike only confused people.
-]
-
-OPENROUTER_RECOMMENDED_MODELS: list[dict[str, str]] = [
-    # Prices verified against OpenRouter's /models endpoint 2026-08-19. They
-    # drift, and a stale hint here is worse than none: the previous figures
-    # made Pro look three times cheaper than it is.
-    {
-        "id": "deepseek/deepseek-v4-flash-0731",
-        "label": "DeepSeek V4 Flash (high-end model, kører via API-kald til OpenRouter)",
-        "price_hint": "~$0.14 / $0.28 pr. mio. tokens",
-    },
 ]
 
 # gemma4:12b-it-qat is deliberately absent. It is the fastest local build we
@@ -56,18 +42,18 @@ OPENROUTER_RECOMMENDED_MODELS: list[dict[str, str]] = [
 # teaching use, however tempting the throughput looks.
 
 
-# SDU's AI service on UCloud: models run on the Bitten AI supercomputer in
-# Sønderborg, under Danish law, behind an OpenAI-compatible API. Measured
-# 2026-10-21 against the student prompt Gemma 4 12B took 14-25 s over: GLM-5.3-
-# Flash answered in 3-7.5 s, first word after 0.3 s, and 25 questions at once
-# all came back in under 5 s. One key for the whole server, kept in .env.
+# SDU's OpenAI-compatible service. DeepSeek passed the local adapter tests
+# on 2026-10-21, including images and 25 concurrent short source questions.
+# One server-managed key, kept in .env; enabling SDU is an explicit choice.
 SDU_DEFAULT_BASE_URL = "https://ai.cloud.sdu.dk/v1"
-SDU_DEFAULT_MODEL = "zai-org/GLM-5.3-Flash"
+SDU_DEFAULT_MODEL = "deepseek-ai/DeepSeek-V4.1-Flash-1017"
 
-VALID_PROVIDERS = {"ollama", "openrouter", "sdu"}
+# OpenRouter was a third provider until 2026-10-23, when it was taken out:
+# it sent course texts and conversations to providers outside Denmark.
+VALID_PROVIDERS = {"ollama", "sdu"}
 # Generation that does not happen on our own GPU: counted as remote in the
 # usage bar, with no electricity figure measured for it.
-REMOTE_PROVIDERS = {"openrouter", "sdu"}
+REMOTE_PROVIDERS = {"sdu"}
 
 
 logger = logging.getLogger("rucai.llm")
@@ -88,29 +74,6 @@ class EmptyAnswer(LlmError):
     Separate from LlmError so it can be retried rather than surfaced: a
     reasoning model occasionally spends a turn thinking and writes nothing.
     """
-
-
-def sanitize_api_key(raw: str) -> str:
-    """Clean a pasted key and reject values HTTP headers cannot carry.
-
-    Copying from a browser easily picks up surrounding text, newlines, or
-    zero-width characters; without this an invalid key raised a 500 from
-    httpx deep inside the request instead of a readable message.
-    """
-    key = (raw or "").strip()
-    for ch in ("\r", "\n", "\t", "\u200b", "\u200c", "\u200d", "\ufeff"):
-        key = key.replace(ch, "")
-    key = key.strip()
-    if not key:
-        raise LlmError("API-nøglen er tom.")
-    if not key.isascii() or not key.isprintable():
-        offenders = sorted({ch for ch in key if not ch.isascii() or not ch.isprintable()})
-        shown = " ".join(repr(ch) for ch in offenders[:5])
-        raise LlmError(
-            f"API-nøglen indeholder ugyldige tegn ({shown}). "
-            "Kopiér nøglen igen fra openrouter.ai/keys — den må kun indeholde almindelige bogstaver og tal."
-        )
-    return key
 
 
 @dataclass(frozen=True)
@@ -197,18 +160,6 @@ def default_llm_config(settings: Settings, purpose: str = "teacher") -> LlmConfi
     return LlmConfig(provider="ollama", model=settings.chat_model)
 
 
-def _openrouter_timeout_seconds() -> int:
-    # Shorter than the local ceiling: a remote model that has not answered in
-    # three minutes is stuck, not busy, and the teacher is better served by a
-    # clear error than by a spinner that never ends.
-    raw = os.getenv("OPENROUTER_TIMEOUT_SECONDS", "180").strip()
-    try:
-        value = int(raw)
-    except ValueError:
-        return 180
-    return value if value > 0 else 180
-
-
 def _offered_ollama_models(settings: Settings) -> set[str]:
     offered = {m["id"] for m in OLLAMA_RECOMMENDED_MODELS}
     offered.update(x.strip() for x in os.getenv("CHAT_MODEL_OPTIONS", "").split(",") if x.strip())
@@ -226,7 +177,6 @@ def resolve_llm_config(settings: Settings, username: Optional[str] = None) -> Ll
     """
     # Imported lazily to avoid a circular import (db -> config -> llm).
     from .db import get_connection, get_llm_settings
-    from .secrets_store import SecretsError, decrypt_secret
 
     who = username if username is not None else (usage_meter.current_user.get() or None)
     stored = None
@@ -241,8 +191,6 @@ def resolve_llm_config(settings: Settings, username: Optional[str] = None) -> Ll
         return default_llm_config(settings, "teacher")
 
     provider = str(stored.get("provider") or "ollama").strip().lower()
-    if provider not in VALID_PROVIDERS:
-        provider = "ollama"
     model = str(stored.get("chat_model") or "").strip()
 
     if provider == "sdu":
@@ -260,18 +208,9 @@ def resolve_llm_config(settings: Settings, username: Optional[str] = None) -> Ll
         # No model of one's own chosen: the server's default, which may be SDU's.
         return LlmConfig(provider="ollama", model=model) if model else default_llm_config(settings, "teacher")
 
-    encrypted = stored.get("api_key_encrypted")
-    if not encrypted:
-        raise LlmError(
-            "OpenRouter is selected but no API key is stored. Add a key under AI-model settings."
-        )
-    try:
-        api_key = decrypt_secret(str(encrypted))
-    except SecretsError as exc:
-        raise LlmError(str(exc)) from exc
-    if not model:
-        model = OPENROUTER_RECOMMENDED_MODELS[0]["id"]
-    return LlmConfig(provider="openrouter", model=model, api_key=api_key)
+    # Anything else -- an OpenRouter choice from before it was removed -- is
+    # no choice at all: the server's default answers.
+    return default_llm_config(settings, "teacher")
 
 
 def list_installed_ollama_models(settings: Settings) -> list[str]:
@@ -341,7 +280,7 @@ def _generate_ollama(
                     if resp.status_code == 404:
                         raise LlmError(
                             f"Modellen '{model}' findes ikke i Ollama. "
-                            "Vælg en lokal model, eller skift udbyder til OpenRouter."
+                            "Vælg en anden model under Indstillinger → KI-model."
                         )
                     if resp.status_code >= 400:
                         resp.read()
@@ -392,43 +331,6 @@ def _generate_ollama(
             "eller hæv CHAT_NUM_CTX."
         )
     return response.strip()
-
-
-def _openrouter_headers(api_key: str) -> Dict[str, str]:
-    headers = {
-        "Authorization": f"Bearer {api_key}",
-        "Content-Type": "application/json",
-    }
-    # Optional attribution headers used by OpenRouter's dashboard.
-    referer = os.getenv("PUBLIC_BASE_URL", "").strip()
-    if referer:
-        headers["HTTP-Referer"] = referer
-    headers["X-Title"] = os.getenv("OPENROUTER_APP_TITLE", "RUCAI").strip() or "RUCAI"
-    return headers
-
-
-def _openrouter_provider_sort() -> Optional[str]:
-    """Which hosts OpenRouter should prefer for a model. DeepSeek is served by
-    several, at very different speeds; 'throughput' asks for the fastest.
-    Set OPENROUTER_PROVIDER_SORT to 'price', 'latency' or 'none'."""
-    value = os.getenv("OPENROUTER_PROVIDER_SORT", "throughput").strip().lower()
-    return value if value in ("throughput", "price", "latency") else None
-
-
-def _openrouter_error(resp: httpx.Response, model: str) -> LlmError:
-    if resp.status_code == 401:
-        return LlmError("OpenRouter rejected the API key (401). Check the key under AI-model settings.")
-    if resp.status_code == 402:
-        return LlmError("OpenRouter reports insufficient credit (402). Top up the account balance.")
-    if resp.status_code == 429:
-        return LlmError("OpenRouter rate limit reached (429). Wait a moment and try again.")
-    detail = ""
-    try:
-        body = resp.json()
-        detail = str(body.get("error", {}).get("message") or "")[:300]
-    except Exception:
-        detail = resp.text[:200]
-    return LlmError(f"OpenRouter error {resp.status_code}: {detail}")
 
 
 def _image_mime(b64: str) -> str:
@@ -524,13 +426,18 @@ def _stream_chat_completion(
         raise RemoteUnavailable(f"Kunne ikke nå {label}: {exc.__class__.__name__}") from exc
     finally:
         usage_meter.end(who)
-    usage_meter.record(
-        usage_provider,
-        int(usage.get("prompt_tokens") or 0),
-        int(usage.get("completion_tokens") or len(pieces)),
-        float(usage.get("cost") or 0.0),
-        seconds=time.monotonic() - started,
-    )
+    if usage_provider == "sdu" and any(usage.get(k) is None for k in ("prompt_tokens", "completion_tokens")):
+        # Stream chunks are not tokens. Never turn missing SDU usage into a
+        # fabricated token count or an energy estimate based on chunk count.
+        logger.warning("SDU returned no complete token usage; token accounting omitted for this response")
+    else:
+        usage_meter.record(
+            usage_provider,
+            int(usage.get("prompt_tokens") or 0),
+            int(usage.get("completion_tokens", 0)) if usage_provider == "sdu" else int(usage.get("completion_tokens") or len(pieces)),
+            float(usage.get("cost") or 0.0),
+            seconds=time.monotonic() - started,
+        )
     content = "".join(pieces)
     if not content.strip():
         # Running out of room is a configuration problem, not a hiccup: asking
@@ -548,41 +455,6 @@ def _stream_chat_completion(
         logger.info("Empty answer from %s (finish_reason=%r, reasoning=%s)", model, finish, saw_reasoning)
         raise EmptyAnswer(f"Modellen '{model}' svarede uden indhold.")
     return content.strip()
-
-
-def _generate_openrouter(
-    prompt: str,
-    model: str,
-    api_key: str,
-    max_tokens: Optional[int] = None,
-    messages: Optional[List[Dict[str, str]]] = None,
-) -> str:
-    api_key = sanitize_api_key(api_key)
-    payload: Dict[str, object] = {
-        "model": model,
-        "messages": messages or [{"role": "user", "content": prompt}],
-        # Streamed, so the teacher sees the answer as it is written instead
-        # of a spinner for the minute or more a hosted model can take; the
-        # text is still assembled here and returned whole.
-        "stream": True,
-        "usage": {"include": True},
-    }
-    sort = _openrouter_provider_sort()
-    if sort:
-        payload["provider"] = {"sort": sort}
-    if not _thinking_on():
-        # DeepSeek V4 Flash on rucai.dk: one question spent 6,073 output tokens
-        # and 269s, nearly all of it hidden reasoning, and the teacher saw only
-        # a spinner. Without reasoning the same RUCAI prompt answered in ~23s.
-        # Same switch as the local models: CHAT_THINKING=on brings it back.
-        payload["reasoning"] = {"enabled": False}
-    if max_tokens:
-        payload["max_tokens"] = max_tokens
-    return _stream_chat_completion(
-        label="OpenRouter", url=f"{OPENROUTER_BASE_URL}/chat/completions", headers=_openrouter_headers(api_key),
-        payload=payload, model=model, ceiling=_openrouter_timeout_seconds(), usage_provider="openrouter",
-        reasoning_key="reasoning", error=_openrouter_error,
-    )
 
 
 def _sdu_error(resp: httpx.Response, model: str) -> LlmError:
@@ -614,9 +486,8 @@ def _generate_sdu(
         "stream_options": {"include_usage": True},
     }
     if not _thinking_on():
-        # GLM-5.3-Flash cannot switch reasoning off, and its default is "max":
-        # 539 output tokens for a two-sentence answer, against 110 on "low",
-        # which gave the same answer with no reasoning shown at all.
+        # Keep reasoning short for interactive chats. CHAT_THINKING=on
+        # leaves reasoning at the provider's default instead.
         payload["reasoning_effort"] = os.getenv("SDU_AI_REASONING_EFFORT", "low").strip() or "low"
     if max_tokens:
         payload["max_tokens"] = max_tokens
@@ -632,18 +503,36 @@ def _sdu_fallback_on() -> bool:
     return os.getenv("SDU_AI_FALLBACK", "on").strip().lower() not in {"off", "0", "false"}
 
 
+# Who answered this request, for the page to say so when SDU was down and the
+# local model stood in. The middleware puts a fresh dict here per request; a
+# dict and not a value, because sync endpoints run in a worker thread whose
+# changes to a ContextVar never reach the middleware -- changes to the dict do.
+answer_source: ContextVar[Optional[Dict[str, str]]] = ContextVar("rucai_answer_source", default=None)
+
+
+def _note_answer_source(source: str) -> None:
+    box = answer_source.get()
+    # One fallback in a request is enough for the page to say so.
+    if box is not None and box.get("source") != "fallback":
+        box["source"] = source
+
+
 def generate_with_config(
     prompt: str,
     settings: Settings,
     config: LlmConfig,
     max_tokens: Optional[int] = None,
     messages: Optional[List[Dict[str, str]]] = None,
+    *,
+    allow_fallback: bool = True,
 ) -> str:
     if config.provider == "sdu":
         try:
             for attempt in (1, 2):
                 try:
-                    return _generate_sdu(prompt, config.model, str(config.api_key or ""), max_tokens, messages=messages)
+                    answer = _generate_sdu(prompt, config.model, str(config.api_key or ""), max_tokens, messages=messages)
+                    _note_answer_source("sdu")
+                    return answer
                 except EmptyAnswer:
                     if attempt == 2:
                         raise RemoteUnavailable(f"Modellen '{config.model}' svarede ikke to gange i træk.")
@@ -651,33 +540,16 @@ def generate_with_config(
         except RemoteUnavailable as exc:
             # While Gemma is still on the server, a class must not stop because
             # SDU is down, busy or out of credits: the local model answers.
-            if not _sdu_fallback_on():
+            if not allow_fallback or not _sdu_fallback_on():
                 raise
             logger.warning("SDU unavailable (%s); answering with the local model %s", exc, settings.chat_model)
+            _note_answer_source("fallback")
             if messages:
                 return _generate_ollama(prompt, settings, settings.chat_model, max_tokens, messages=messages)
             return _generate_ollama(prompt, settings, settings.chat_model, max_tokens)
-    if config.provider != "openrouter":
-        if messages:
-            return _generate_ollama(prompt, settings, config.model, max_tokens, messages=messages)
-        return _generate_ollama(prompt, settings, config.model, max_tokens)
-    if not config.api_key:
-        raise LlmError("Missing OpenRouter API key.")
-    for attempt in (1, 2):
-        try:
-            if messages:
-                return _generate_openrouter(prompt, config.model, config.api_key, max_tokens, messages=messages)
-            return _generate_openrouter(prompt, config.model, config.api_key, max_tokens)
-        except EmptyAnswer:
-            # Asking again is cheap, and a turn that produced only reasoning is
-            # not a state the model stays stuck in.
-            if attempt == 2:
-                raise LlmError(
-                    f"Modellen '{config.model}' svarede ikke to gange i træk. "
-                    "Prøv igen, eller skift model under Indstillinger."
-                )
-            logger.info("Empty answer from %s; retrying once", config.model)
-    raise LlmError("unreachable")
+    if messages:
+        return _generate_ollama(prompt, settings, config.model, max_tokens, messages=messages)
+    return _generate_ollama(prompt, settings, config.model, max_tokens)
 
 
 def chat_with_config(

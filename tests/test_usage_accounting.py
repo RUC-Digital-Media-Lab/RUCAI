@@ -181,14 +181,28 @@ def test_runtime_and_phone_equivalent_accumulate():
     assert round(d["phone_charges"] * 100) == 22
 
 
-def test_the_phone_charge_assumption_is_stated_in_the_interface():
-    """An equivalent whose basis is hidden is a rhetorical device, not a
-    measurement."""
+def test_the_bar_shows_one_average_as_a_share_of_a_phone_charge():
+    """A range from the least to the most efficient benchmark run spans
+    fourteen times; a teacher asked for one figure, said to be an average."""
     from pathlib import Path
 
-    html = Path("app/web/teacher.html").read_text(encoding="utf-8")
-    assert "15 Wh" in html
-    assert "usagePhoneNote" in html
+    for page, words in (("teacher", "gennemsnitsværdier"), ("student", "gennemsnitsværdier")):
+        html = Path(f"app/web/{page}.html").read_text(encoding="utf-8")
+        assert 'href="https://ml.energy/leaderboard/"' in html
+        assert "average_phone_charges" in html, "the figure combines the local model and SDU"
+        assert words in html and "The figures are averages" in html
+        assert "u.phone_charges" not in html, "not the old local-only figure"
+
+
+def test_the_average_adds_sdus_benchmark_mean_to_the_local_measurement():
+    from app.usage import SDU_REFERENCE_RUNS_J_PER_OUTPUT_TOKEN, energy_summary
+
+    assert len(SDU_REFERENCE_RUNS_J_PER_OUTPUT_TOKEN) == 11
+    mean = sum(SDU_REFERENCE_RUNS_J_PER_OUTPUT_TOKEN) / 11
+    e = energy_summary(1.5, 3600)
+    assert e["average_wh"] == round(1.5 + mean, 4)
+    assert e["average_phone_charges"] == round((1.5 + mean) / 15, 4)
+    assert energy_summary(0, 0) == {"average_wh": 0.0, "average_phone_charges": 0.0}
 
 
 def test_two_generations_add_their_seconds_together():

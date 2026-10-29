@@ -630,6 +630,35 @@ def instance_documents(settings: Settings, instance_id: int) -> List[Tuple[int, 
             return [(int(r[0]), [str(r[1])]) for r in cur.fetchall()]
 
 
+def instance_text_labels(settings: Settings, instance_id: int) -> Dict[str, str]:
+    """Each text in a window by file name, with what identifies it: the
+    reference when one is known, otherwise how the text opens. A file name
+    alone does not say that "Phenomenology.pdf" is the Adams & van Manen
+    entry a student cites."""
+    with get_connection(settings) as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT DISTINCT ON (c.source_document_id)
+                    c.filename, COALESCE(d.ref_authors, ''), COALESCE(d.ref_year, ''),
+                    COALESCE(d.ref_title, ''), c.content
+                FROM bot_instance_chunks c
+                LEFT JOIN documents d ON d.id = c.source_document_id
+                WHERE c.instance_id = %s AND c.source_document_id IS NOT NULL
+                ORDER BY c.source_document_id, c.page_start NULLS LAST, c.chunk_index NULLS LAST
+                """,
+                (instance_id,),
+            )
+            rows = cur.fetchall()
+    labels: Dict[str, str] = {}
+    for filename, authors, year, title, content in rows:
+        name = re.sub(r"^\d{8}-\d{6}-", "", str(filename))
+        ref = " ".join(p for p in (str(authors).strip(), f"({year})" if str(year).strip() else "", str(title).strip()) if p)
+        opening = " ".join(str(content or "").split())[:200]
+        labels[name] = ref or (f'opens: "{opening}"' if opening else "")
+    return labels
+
+
 def _spread_rows(rows: List[Dict[str, Any]], document_ids: List[int], total: int) -> List[Dict[str, Any]]:
     by_doc: Dict[int, List[Dict[str, Any]]] = {}
     for row in rows:

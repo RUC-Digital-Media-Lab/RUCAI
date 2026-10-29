@@ -74,8 +74,6 @@
     .pick label { display: flex; gap: 8px; align-items: baseline; }
     .answer { margin-top: 12px; line-height: 1.6; }
     .answer h3, .answer h4 { margin: 14px 0 4px; }
-    .answer table { border-collapse: collapse; margin: 8px 0; font-size: 14px; }
-    .answer td, .answer th { border: 1px solid var(--border); padding: 4px 8px; vertical-align: top; }
     a.unit-link { color: var(--accent-dark); font-family: ui-monospace, Menlo, monospace; text-decoration: none; background: rgba(15, 139, 141, 0.08); border-radius: 4px; padding: 0 3px; cursor: pointer; }
     .scope { display: inline-flex; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; margin-top: 10px; }
     .scope label { padding: 7px 14px; font-size: 14px; cursor: pointer; border-right: 1px solid var(--border); background: #fff; }
@@ -83,6 +81,24 @@
     .scope input { position: absolute; opacity: 0; pointer-events: none; }
     .scope label:has(input:checked) { background: var(--accent); color: #fff; font-weight: 600; }
     .chat { max-height: 480px; overflow-y: auto; margin-top: 10px; }
+    /* Tables in answers; a wide one scrolls sideways instead of widening the page. */
+    .md-table-wrap { overflow-x: auto; margin: 8px 0; }
+    .md-table { border-collapse: collapse; font-size: 14px; line-height: 1.45; min-width: 60%; }
+    .md-table th, .md-table td { border: 1px solid var(--border); padding: 6px 9px; text-align: left; vertical-align: top; min-width: 9ch; word-break: normal; overflow-wrap: break-word; }
+    .md-table thead th { background: rgba(15, 139, 141, 0.08); font-weight: 600; }
+    .md-table tbody tr:nth-child(even) td { background: rgba(0, 0, 0, 0.018); }
+    /* Quotes, rules and lists in answers. */
+    .md-quote { margin: 8px 0; padding: 6px 12px; border-left: 3px solid rgba(15, 139, 141, 0.45); background: rgba(15, 139, 141, 0.05); border-radius: 0 6px 6px 0; }
+    .md-rule { border: 0; border-top: 1px solid var(--border); margin: 12px 0; }
+    .md-list { margin: 4px 0; padding-left: 22px; }
+    .md-list .md-list { margin: 2px 0; }
+    .md-list li > p { margin: 2px 0; }
+    /* Copy an answer with its formatting, so a table pastes into Word as a table. */
+    .copy-btn { display: inline-block; margin-top: 6px; font-size: 12px; line-height: 1.4; padding: 2px 9px; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: #6b6b66; cursor: pointer; }
+    .copy-btn:hover { color: #0b6b6d; border-color: rgba(15, 139, 141, 0.5); }
+    .copy-btn.done { color: #1f7a45; border-color: rgba(31, 122, 69, 0.5); }
+    /* A grip in the bottom-right corner: drag it to make the box taller. */
+    .chat, .units { resize: vertical; }
     .msg { margin: 10px 0; }
     .msg.you { text-align: right; }
     .msg .bubble { display: inline-block; text-align: left; max-width: 85%; padding: 8px 12px; border-radius: 12px; background: #f1f0ea; }
@@ -268,40 +284,194 @@
     // parts the answer points to become links to them.
     // A mark without an article number belongs to the article whose section
     // it stands in ("Artikel A2" ...); [¶12, 13] and [¶24-¶31] go to the first.
+    // The corner grip: dragging sets the box's height, and its max-height has
+    // to step aside first or the drag stops where the box stopped growing.
+    document.addEventListener("pointerdown", (ev) => {
+      const box = ev.target instanceof Element ? ev.target.closest(".chat, .units") : null;
+      if (!box) return;
+      const r = box.getBoundingClientRect();
+      if (ev.clientX < r.right - 18 || ev.clientY < r.bottom - 18) return;
+      box.style.height = `${r.height}px`;
+      box.style.maxHeight = "none";
+    });
+
+    // A copy button on every finished answer. It copies the answer with its
+    // formatting -- a table arrives in Word or Excel as a table -- and as
+    // plain text for anything that takes only that.
+    const COPY_TARGETS = "#analysis, .msg:not(.you) > .bubble:not(#liveBubble)";
+    const copyText = (key) => ({ copy: "Kopiér", done: "Kopieret ✓" })[key];
+    function addCopyButtons() {
+      document.querySelectorAll(COPY_TARGETS).forEach((el) => {
+        if (el.querySelector(":scope > .copy-btn")) return;
+        if ((el.textContent || "").trim().length < 40) return;
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "copy-btn";
+        button.textContent = copyText("copy");
+        el.appendChild(button);
+      });
+    }
+    let copyQueued = false;
+    new MutationObserver(() => {
+      if (copyQueued) return;
+      copyQueued = true;
+      requestAnimationFrame(() => { copyQueued = false; addCopyButtons(); });
+    }).observe(document.body, { childList: true, subtree: true });
+    document.addEventListener("click", async (ev) => {
+      const button = ev.target instanceof Element ? ev.target.closest(".copy-btn") : null;
+      if (!button) return;
+      const clone = button.parentElement.cloneNode(true);
+      clone.querySelectorAll(".copy-btn, button, script, style").forEach((n) => n.remove());
+      // A sources box copies as its lines, without the folded-away passages.
+      clone.querySelectorAll("details").forEach((d) => {
+        const p = document.createElement("p");
+        p.textContent = (d.querySelector("summary") || d).textContent.trim();
+        d.replaceWith(p);
+      });
+      clone.querySelectorAll("a").forEach((a) => {
+        if (!/^https?:/.test(a.getAttribute("href") || "")) a.replaceWith(document.createTextNode(a.textContent));
+      });
+      // Word drops stylesheet borders; inline ones survive the paste.
+      clone.querySelectorAll("table").forEach((t) => t.setAttribute("style", "border-collapse:collapse"));
+      clone.querySelectorAll("th, td").forEach((c) => c.setAttribute("style", "border:1px solid #999;padding:4px 6px;vertical-align:top;text-align:left"));
+      const holder = document.createElement("div");
+      holder.style.cssText = "position:fixed;left:-10000px;top:0;width:800px";
+      holder.appendChild(clone);
+      document.body.appendChild(holder);
+      const html = clone.innerHTML;
+      // The plain text keeps the numbers and bullets innerText leaves out.
+      clone.querySelectorAll("li").forEach((li) => {
+        const list = li.parentElement;
+        const mark = list && list.tagName === "OL"
+          ? `${(Number(list.getAttribute("start")) || 1) + [...list.children].indexOf(li)}. `
+          : "• ";
+        li.insertBefore(document.createTextNode(mark), li.firstChild);
+      });
+      const text = holder.innerText.trim();
+      let ok = false;
+      try {
+        await navigator.clipboard.write([new ClipboardItem({
+          "text/html": new Blob([html], { type: "text/html" }),
+          "text/plain": new Blob([text], { type: "text/plain" }),
+        })]);
+        ok = true;
+      } catch (err) {
+        // Older browsers: copy the selected rendering, which keeps formatting too.
+        const range = document.createRange();
+        range.selectNodeContents(clone);
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+        try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+        sel.removeAllRanges();
+      }
+      holder.remove();
+      if (!ok) return;
+      button.textContent = copyText("done");
+      button.classList.add("done");
+      setTimeout(() => { button.textContent = copyText("copy"); button.classList.remove("done"); }, 1600);
+    });
+
+    // Tables as models write them: "| a | b |" rows with a "|---|" divider
+    // under the header, sometimes with blank lines between the rows.
+    const isTableRow = (l) => /^\|.*\|$/.test(l.trim());
+    const isTableDivider = (l) => /^\|(\s*:?-+:?\s*\|)+$/.test(l.trim());
+    function tableAt(lines, i) {
+      if (!isTableRow(lines[i])) return null;
+      const rows = [];
+      let j = i;
+      while (j < lines.length) {
+        if (isTableRow(lines[j])) { rows.push(lines[j].trim()); j++; continue; }
+        if (!lines[j].trim() && j + 1 < lines.length && isTableRow(lines[j + 1])) { j++; continue; }
+        break;
+      }
+      return rows.length >= 2 ? { rows, end: j } : null;
+    }
+    function renderTable(rows, fmt) {
+      const cells = (l) => l.slice(1, -1).replace(/\\\|/g, "\u0000").split("|").map((c) => c.trim().replace(/\u0000/g, "|"));
+      const hasHead = isTableDivider(rows[1]);
+      const body = rows.filter((r) => !isTableDivider(r));
+      const head = hasHead ? body.shift() : null;
+      const width = Math.max(...(head ? [head] : []).concat(body).map((r) => cells(r).length));
+      const cell = (t) => fmt(t).replace(/&lt;br\s*\/?&gt;/gi, "<br>");
+      const tr = (r, tag) => "<tr>" + Array.from({ length: width }, (_, k) => `<${tag}>${cell(cells(r)[k] || "")}</${tag}>`).join("") + "</tr>";
+      return `<div class="md-table-wrap"><table class="md-table">${head ? `<thead>${tr(head, "th")}</thead>` : ""}<tbody>${body.map((r) => tr(r, "td")).join("")}</tbody></table></div>`;
+    }
     function md(text) {
       const lines = String(text || "").split("\n");
       let html = "";
-      let list = false;
-      let table = false;
       let section = "";
-      for (const raw of lines) {
+      const fmt = (raw) => esc(raw)
+        .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+        .replace(/\[(?:A(\d+)[ ,]+)?(O|R|[¶§]\d+|B\d+)((?:\s*[,–-]\s*(?:[¶§]|B)?\d+)*)\]/g,
+          (m, a, u) => `<a class="unit-link" data-unit="${u.replace("§", "¶")}" data-art="${a || section}">${m}</a>`)
+        .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
+        .replace(/(^|[\s(])(https?:\/\/[^\s<]+?)(?=[.,;:!?)»”]*(?:\s|$|<|&quot;|&#39;))/g, '$1<a href="$2" target="_blank" rel="noopener noreferrer">$2</a>');
+      // Lists (numbered and bulleted, nested by indentation), quotes,
+      // rules and headings, as the models write them.
+      const LIST = /^(\s*)([-*+]|(\d+)[.)])\s+(.*)$/;
+      const lists = [];
+      let quote = [];
+      const indentOf = (s) => String(s).replace(/\t/g, "    ").match(/^ */)[0].length;
+      const closeLists = () => { while (lists.length) html += `</li></${lists.pop().type}>`; };
+      const flushQuote = () => {
+        if (quote.length) html += `<blockquote class="md-quote">${quote.map(fmt).join("<br>")}</blockquote>`;
+        quote = [];
+      };
+      const nextText = (from) => {
+        for (let k = from; k < lines.length; k++) if (lines[k].trim()) return lines[k];
+        return "";
+      };
+      for (let i = 0; i < lines.length; i++) {
+        const raw = lines[i];
+        const line = raw.trim();
         const heading = raw.match(/^\s*#{1,4}.*?\bA(\d+)\b/) || raw.match(/^\s*(?:#{1,4}\s*)?\**Artikel\s+A?(\d+)/i);
         if (heading) section = heading[1];
-        let line = esc(raw)
-          .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
-          .replace(/\[(?:A(\d+)[ ,]+)?(O|R|[¶§]\d+|B\d+)((?:\s*[,–-]\s*(?:[¶§]|B)?\d+)*)\]/g,
-            (m, a, u) => `<a class="unit-link" data-unit="${u.replace("§", "¶")}" data-art="${a || section}">${m}</a>`);
-        if (/^\s*\|.*\|\s*$/.test(raw)) {
-          if (/^\s*\|[\s:|-]+\|\s*$/.test(raw)) continue;
-          if (list) { html += "</ul>"; list = false; }
-          if (!table) { html += "<table>"; table = true; }
-          html += "<tr>" + line.trim().replace(/^\||\|$/g, "").split("|").map((c) => `<td>${c.trim()}</td>`).join("") + "</tr>";
+        const table = tableAt(lines, i);
+        if (table) {
+          flushQuote();
+          closeLists();
+          html += renderTable(table.rows, fmt);
+          i = table.end - 1;
           continue;
         }
-        if (table) { html += "</table>"; table = false; }
-        const item = line.match(/^\s*(?:[-*]|\d+\.)\s+(.*)$/);
+        if (!line) {
+          flushQuote();
+          const next = nextText(i + 1);
+          if (lists.length && !(LIST.test(next) || indentOf(next) >= 2)) closeLists();
+          continue;
+        }
+        const quoted = line.match(/^>\s?(.*)$/);
+        if (quoted) { closeLists(); quote.push(quoted[1]); continue; }
+        flushQuote();
+        const item = raw.match(LIST);
         if (item) {
-          if (!list) { html += "<ul>"; list = true; }
-          html += `<li>${item[1]}</li>`;
+          const indent = indentOf(item[1]);
+          const type = item[3] ? "ol" : "ul";
+          while (lists.length && indent < lists[lists.length - 1].indent) html += `</li></${lists.pop().type}>`;
+          const top = lists[lists.length - 1];
+          if (!top || indent >= top.indent + 2) {
+            const start = item[3] && Number(item[3]) > 1 ? ` start="${Number(item[3])}"` : "";
+            html += `<${type} class="md-list"${start}>`;
+            lists.push({ type, indent });
+          } else if (top.type !== type) {
+            html += `</li></${top.type}><${type} class="md-list">`;
+            top.type = type;
+          } else {
+            html += "</li>";
+          }
+          html += `<li>${fmt(item[4])}`;
           continue;
         }
-        if (list) { html += "</ul>"; list = false; }
+        if (lists.length && indentOf(raw) >= 2) { html += `<p>${fmt(line)}</p>`; continue; }
+        closeLists();
+        if (/^(-{3,}|\*{3,}|_{3,})$/.test(line)) { html += '<hr class="md-rule">'; continue; }
         const h = line.match(/^(#{1,4})\s+(.*)$/);
-        if (h) html += `<h${Math.min(4, h[1].length + 2)}>${h[2]}</h${Math.min(4, h[1].length + 2)}>`;
-        else if (line.trim()) html += `<p>${line}</p>`;
+        if (h) html += `<h${Math.min(4, h[1].length + 2)}>${fmt(h[2])}</h${Math.min(4, h[1].length + 2)}>`;
+        else html += `<p>${fmt(line)}</p>`;
       }
-      if (list) html += "</ul>";
-      if (table) html += "</table>";
+      flushQuote();
+      closeLists();
       return html;
     }
 

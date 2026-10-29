@@ -1,8 +1,8 @@
 """Token and energy accounting for a login session.
 
 The counts are measured, not estimated: Ollama reports prompt_eval_count and
-eval_count, OpenRouter reports a usage block. Only the energy figure is an
-estimate, and only for local generation.
+eval_count, hosted providers report a usage block. Energy figures are
+estimates; SDU uses a separately labelled benchmark proxy, never Gemma's factor.
 """
 
 from __future__ import annotations
@@ -28,6 +28,46 @@ WH_PER_TOKEN_LOCAL = 70.583 / 70545
 # between 12 and 20 Wh -- and stated in the interface as the assumption it is.
 WH_PER_PHONE_CHARGE = 15.0
 
+# ML.ENERGY v3, lm-arena-chat, DeepSeek V3.1 FP8 on 8 B200 GPUs:
+# min/max of all 11 published configurations (max_num_seqs 8..3072).
+# GPU energy is normalized by OUTPUT tokens, including the benchmark's
+# prefill workload. Do not also multiply input tokens or scale by GPU count.
+# This is a reference scenario for V4.1 at SDU, NOT a measured SDU footprint
+# or a confidence interval. See docs/model-tests/sdu-energy-method-2026-10-21.md.
+# All 11 runs, J per output token. The interface shows their average: a range
+# from the least to the most efficient run spans fourteen times, and a teacher
+# asked for one figure to hold on to. It is stated as an average.
+SDU_REFERENCE_RUNS_J_PER_OUTPUT_TOKEN = (
+    8.565539030815744, 6.066418282288274, 4.389352963025634, 2.9196806888839,
+    1.9363851610857714, 1.3090927025194032, 0.9634798672299785, 0.904697738474797,
+    0.7720661413385848, 0.630142091962096, 0.6063442759413469,
+)
+SDU_REFERENCE_J_PER_OUTPUT_TOKEN = (min(SDU_REFERENCE_RUNS_J_PER_OUTPUT_TOKEN), max(SDU_REFERENCE_RUNS_J_PER_OUTPUT_TOKEN))
+SDU_AVERAGE_J_PER_OUTPUT_TOKEN = sum(SDU_REFERENCE_RUNS_J_PER_OUTPUT_TOKEN) / len(SDU_REFERENCE_RUNS_J_PER_OUTPUT_TOKEN)
+SDU_ENERGY_SOURCE = "https://ml.energy/leaderboard/"
+
+
+def sdu_energy_estimate(output_tokens: int) -> Optional[dict[str, object]]:
+    if output_tokens <= 0:
+        return None
+    low, high = SDU_REFERENCE_J_PER_OUTPUT_TOKEN
+    return {
+        "low_wh": output_tokens * low / 3600,
+        "high_wh": output_tokens * high / 3600,
+        "average_wh": output_tokens * SDU_AVERAGE_J_PER_OUTPUT_TOKEN / 3600,
+        "method": "deepseek-v3.1-b200-chat-reference-v1",
+        "scope": "gpu_only",
+        "measured_at_sdu": False,
+        "source_url": SDU_ENERGY_SOURCE,
+    }
+
+def energy_summary(local_wh: float, sdu_output_tokens: int) -> dict[str, float]:
+    """One figure for the bar: what the local model measured plus SDU's
+    average estimate, and how much of a phone charge that is."""
+    wh = float(local_wh) + max(0, int(sdu_output_tokens)) * SDU_AVERAGE_J_PER_OUTPUT_TOKEN / 3600
+    return {"average_wh": round(wh, 4), "average_phone_charges": round(wh / WH_PER_PHONE_CHARGE, 4)}
+
+
 logger = logging.getLogger("rucai.usage")
 
 
@@ -50,6 +90,9 @@ class Usage:
     local_output_tokens: int = 0
     remote_input_tokens: int = 0
     remote_output_tokens: int = 0
+    # SDU remains a subset of remote; OpenRouter must not inherit its proxy.
+    sdu_input_tokens: int = 0
+    sdu_output_tokens: int = 0
     remote_cost_usd: float = 0.0
     requests: int = 0
     seconds: float = 0.0
@@ -80,6 +123,10 @@ class Usage:
             "total_tokens": self.total_tokens,
             "local_tokens": self.local_tokens,
             "remote_tokens": self.remote_tokens,
+            "sdu_input_tokens": self.sdu_input_tokens,
+            "sdu_output_tokens": self.sdu_output_tokens,
+            "sdu_tokens": self.sdu_input_tokens + self.sdu_output_tokens,
+            "sdu_energy_estimate": sdu_energy_estimate(self.sdu_output_tokens),
             "local_wh": round(self.local_wh, 4),
             "local_kwh": round(self.local_wh / 1000, 7),
             "remote_cost_usd": round(self.remote_cost_usd, 6),
@@ -87,6 +134,7 @@ class Usage:
             "phone_charges": round(self.phone_charges, 4),
             "wh_per_token": WH_PER_TOKEN_LOCAL,
             "wh_per_phone_charge": WH_PER_PHONE_CHARGE,
+            **energy_summary(self.local_wh, self.sdu_output_tokens),
         }
 
 
@@ -126,6 +174,9 @@ def record(
                 usage.remote_input_tokens += max(0, int(input_tokens))
                 usage.remote_output_tokens += max(0, int(output_tokens))
                 usage.remote_cost_usd += max(0.0, float(cost_usd or 0.0))
+                if provider == "sdu":
+                    usage.sdu_input_tokens += max(0, int(input_tokens))
+                    usage.sdu_output_tokens += max(0, int(output_tokens))
             else:
                 usage.local_input_tokens += max(0, int(input_tokens))
                 usage.local_output_tokens += max(0, int(output_tokens))

@@ -47,3 +47,20 @@ def test_a_teachers_own_words_are_kept_in_the_language_they_wrote_them_in():
 def test_danish_stays_danish():
     prompt = compose_system_prompt(to_student_editable_instructions("", language="da"), "", "", audience="student", language="da")
     assert "Studiekontekst" in prompt and "(ikke angivet)" in prompt
+
+
+def test_a_danish_question_is_asked_for_in_danish_even_in_an_english_window():
+    """DeepSeek followed an English window's "Write in English" over a Danish
+    question; the turn now names Danish as plainly as it names English."""
+    import app.main as main
+    from app.chat import build_prompt
+
+    messages = main._build_student_messages(
+        "Hvad er et ekkokammer?", [], "You are RUCAI.\nWrite in English in a clear, supportive study-oriented tone.", [],
+        language="da",
+    )
+    assert "Skriv svaret på dansk" in messages[-1]["content"]
+    english = main._build_student_messages("What is an echo chamber?", [], "Du er RUCAI.", [], language="en")
+    assert "Write the answer in English" in english[-1]["content"]
+    teacher = build_prompt("Hvad er et ekkokammer?", [], "Write in English.", [], language="da")
+    assert "Skriv svaret på dansk" in teacher

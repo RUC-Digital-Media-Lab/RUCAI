@@ -123,8 +123,11 @@ def test_a_student_window_can_ask(client: TestClient, monkeypatch):
         "id": 88, "name": "Hold A", "instance_code": "ABC234XY",
         "password_hash": hashed, "is_active": True,
     })
-    client.post("/student/login", json={"instance_code": "ABC234XY", "password": "pw1234"})
+    login = client.post("/student/login", json={"instance_code": "ABC234XY", "password": "pw1234"})
+    assert login.status_code == 200
     _ollama_reports(monkeypatch, [_model("gemma4:12b", 9_000, 0)])
-    resp = client.get("/student/runtime/health")
+    # Production enforces HTTPS cookies; this HTTP test uses the supported
+    # bearer token so its result is independent of the server's .env.
+    resp = client.get("/student/runtime/health", headers={"Authorization": f"Bearer {login.json()['token']}"})
     assert resp.status_code == 200
     assert resp.json()["degraded"] is True

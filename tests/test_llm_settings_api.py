@@ -18,7 +18,7 @@ REAL_KEY = "sk-or-v1-abcdef0123456789abcdef0123456789"
 
 
 class _StreamFromPost:
-    """OpenRouter answers RUCAI as a stream of server-sent events now. The
+    """SDU's service answers RUCAI as a stream of server-sent events. The
     tests below describe a reply as one JSON object, as the API returns it
     unstreamed; this turns that object into the events it would arrive as."""
 
@@ -101,7 +101,6 @@ def test_llm_settings_requires_auth(client: TestClient):
     assert client.get("/settings/llm").status_code == 401
     assert client.put("/settings/llm", json={"provider": "ollama"}).status_code == 401
     assert client.post("/settings/llm/test").status_code == 401
-    assert client.delete("/settings/llm/key").status_code == 401
 
 
 def test_get_settings_defaults_to_ollama(client: TestClient, auth_headers, monkeypatch):
@@ -111,70 +110,7 @@ def test_get_settings_defaults_to_ollama(client: TestClient, auth_headers, monke
     assert resp.status_code == 200
     body = resp.json()
     assert body["provider"] == "ollama"
-    assert body["has_api_key"] is False
-    assert any(m["id"] == "deepseek/deepseek-v4-flash-0731" for m in body["openrouter_models"])
-
-
-def test_save_openrouter_key_encrypts_and_never_returns_it(client: TestClient, auth_headers, monkeypatch):
-    saved = {}
-
-    def fake_upsert(conn, provider, chat_model, updated_by, api_key_encrypted=None, api_key_hint=None, replace_key=False):
-        saved.update(
-            provider=provider,
-            chat_model=chat_model,
-            api_key_encrypted=api_key_encrypted,
-            api_key_hint=api_key_hint,
-            replace_key=replace_key,
-        )
-        return {"provider": provider, "chat_model": chat_model, "api_key_hint": api_key_hint}
-
-    monkeypatch.setattr(main, "get_llm_settings", lambda conn, username=None: None)
-    monkeypatch.setattr(main, "upsert_llm_settings", fake_upsert)
-
-    resp = client.put(
-        "/settings/llm",
-        json={"provider": "openrouter", "chat_model": "deepseek/deepseek-v4-flash-0731", "api_key": REAL_KEY},
-        headers=auth_headers,
-    )
-    assert resp.status_code == 200
-
-    # Stored ciphertext must not contain the raw key, and the response must not leak it.
-    assert saved["replace_key"] is True
-    assert REAL_KEY not in saved["api_key_encrypted"]
-    assert decrypt_secret(saved["api_key_encrypted"]) == REAL_KEY
-    assert REAL_KEY not in resp.text
-    assert saved["api_key_hint"] == mask_secret(REAL_KEY)
-
-
-def test_openrouter_without_key_is_rejected(client: TestClient, auth_headers, monkeypatch):
-    monkeypatch.setattr(main, "get_llm_settings", lambda conn, username=None: None)
-    monkeypatch.setattr(main, "upsert_llm_settings", lambda *a, **k: {})
-
-    resp = client.put("/settings/llm", json={"provider": "openrouter"}, headers=auth_headers)
-    assert resp.status_code == 400
-    assert "api-nøgle" in resp.json()["detail"].lower()
-
-
-def test_saving_model_only_keeps_existing_key(client: TestClient, auth_headers, monkeypatch):
-    saved = {}
-
-    def fake_upsert(conn, provider, chat_model, updated_by, api_key_encrypted=None, api_key_hint=None, replace_key=False):
-        saved.update(replace_key=replace_key, chat_model=chat_model)
-        return {}
-
-    monkeypatch.setattr(
-        main, "get_llm_settings", lambda conn, username=None: {"provider": "openrouter", "api_key_encrypted": "existing-token"}
-    )
-    monkeypatch.setattr(main, "upsert_llm_settings", fake_upsert)
-
-    resp = client.put(
-        "/settings/llm",
-        json={"provider": "openrouter", "chat_model": "deepseek/deepseek-v4-pro"},
-        headers=auth_headers,
-    )
-    assert resp.status_code == 200
-    assert saved["replace_key"] is False
-    assert saved["chat_model"] == "deepseek/deepseek-v4-pro"
+    assert "openrouter_models" not in body and "has_api_key" not in body, "OpenRouter is gone"
 
 
 def _settings() -> Settings:
@@ -206,109 +142,6 @@ def test_resolve_config_falls_back_to_ollama_when_db_unavailable(monkeypatch):
     config = llm.resolve_llm_config(_settings())
     assert config.provider == "ollama"
     assert config.model == "gemma4:12b"
-
-
-def test_openrouter_dispatch_sends_bearer_and_parses_content(monkeypatch):
-    captured = {}
-
-    class FakeResponse:
-        status_code = 200
-
-        def json(self):
-            return {"choices": [{"message": {"content": "  Hello from DeepSeek  "}}]}
-
-    class FakeClient(_StreamFromPost):
-        def __init__(self, *a, **k):
-            pass
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *a):
-            return False
-
-        def post(self, url, json=None, headers=None):
-            captured["url"] = url
-            captured["json"] = json
-            captured["headers"] = headers
-            return FakeResponse()
-
-    monkeypatch.setattr(llm.httpx, "Client", FakeClient)
-    out = llm._generate_openrouter("Hi", "deepseek/deepseek-v4-flash-0731", REAL_KEY)
-
-    assert out == "Hello from DeepSeek"
-    assert captured["url"].endswith("/chat/completions")
-    assert captured["headers"]["Authorization"] == f"Bearer {REAL_KEY}"
-    assert captured["json"]["model"] == "deepseek/deepseek-v4-flash-0731"
-    assert captured["json"]["messages"][0]["content"] == "Hi"
-
-
-@pytest.mark.parametrize(
-    "code,fragment",
-    [(401, "rejected the API key"), (402, "insufficient credit"), (429, "rate limit")],
-)
-def test_openrouter_error_codes_map_to_readable_messages(monkeypatch, code, fragment):
-    class FakeResponse:
-        status_code = code
-
-        def json(self):
-            return {"error": {"message": "boom"}}
-
-        text = "boom"
-
-    class FakeClient(_StreamFromPost):
-        def __init__(self, *a, **k):
-            pass
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *a):
-            return False
-
-        def post(self, *a, **k):
-            return FakeResponse()
-
-    monkeypatch.setattr(llm.httpx, "Client", FakeClient)
-    with pytest.raises(llm.LlmError) as exc:
-        llm._generate_openrouter("Hi", "m", REAL_KEY)
-    assert fragment in str(exc.value)
-
-
-def test_test_endpoint_uses_draft_key_before_saving(client: TestClient, auth_headers, monkeypatch):
-    """The teacher must be able to validate a pasted key that is not stored yet."""
-    seen = {}
-
-    def fake_generate(prompt, settings, config):
-        seen["provider"] = config.provider
-        seen["model"] = config.model
-        seen["api_key"] = config.api_key
-        return "OK"
-
-    monkeypatch.setattr(main, "generate_with_config", fake_generate)
-    monkeypatch.setattr(main, "get_llm_settings", lambda conn, username=None: None)
-
-    resp = client.post(
-        "/settings/llm/test",
-        json={"provider": "openrouter", "chat_model": "deepseek/deepseek-v4-flash-0731", "api_key": REAL_KEY},
-        headers=auth_headers,
-    )
-    assert resp.status_code == 200
-    assert seen["provider"] == "openrouter"
-    assert seen["api_key"] == REAL_KEY
-    assert REAL_KEY not in resp.text
-
-
-def test_test_endpoint_without_draft_key_requires_stored_key(client: TestClient, auth_headers, monkeypatch):
-    monkeypatch.setattr(main, "get_llm_settings", lambda conn, username=None: None)
-
-    resp = client.post(
-        "/settings/llm/test",
-        json={"provider": "openrouter", "chat_model": "deepseek/deepseek-v4-flash-0731"},
-        headers=auth_headers,
-    )
-    assert resp.status_code == 400
-    assert "api-nøgle" in resp.json()["detail"].lower()
 
 
 def test_ollama_unknown_model_gives_actionable_error(monkeypatch):
@@ -350,46 +183,6 @@ def test_ollama_unknown_model_gives_actionable_error(monkeypatch):
     assert "Ollama" in str(exc.value)
 
 
-def test_sanitize_api_key_strips_paste_artifacts():
-    assert llm.sanitize_api_key("  sk-or-v1-abc\n") == "sk-or-v1-abc"
-    assert llm.sanitize_api_key("sk-or-v1-abc​") == "sk-or-v1-abc"
-
-
-def test_sanitize_api_key_rejects_non_ascii_with_readable_message():
-    """Regression: a Danish character in the key raised UnicodeEncodeError deep
-    inside httpx and surfaced as a 500 Internal Server Error."""
-    with pytest.raises(llm.LlmError) as exc:
-        llm.sanitize_api_key("sk-or-v1-påkode")
-    msg = str(exc.value)
-    assert "ugyldige tegn" in msg
-    assert "openrouter.ai/keys" in msg
-
-
-def test_save_rejects_non_ascii_key_with_400(client: TestClient, auth_headers, monkeypatch):
-    monkeypatch.setattr(main, "get_llm_settings", lambda conn, username=None: None)
-    monkeypatch.setattr(main, "upsert_llm_settings", lambda *a, **k: {})
-
-    resp = client.put(
-        "/settings/llm",
-        json={"provider": "openrouter", "chat_model": "deepseek/deepseek-v4-flash-0731", "api_key": "sk-or-v1-påkode"},
-        headers=auth_headers,
-    )
-    assert resp.status_code == 400
-    assert "ugyldige tegn" in resp.json()["detail"]
-
-
-def test_draft_test_rejects_non_ascii_key_with_400(client: TestClient, auth_headers, monkeypatch):
-    monkeypatch.setattr(main, "get_llm_settings", lambda conn, username=None: None)
-
-    resp = client.post(
-        "/settings/llm/test",
-        json={"provider": "openrouter", "chat_model": "m", "api_key": "sk-or-v1-påkode"},
-        headers=auth_headers,
-    )
-    assert resp.status_code == 400
-    assert "ugyldige tegn" in resp.json()["detail"]
-
-
 def test_truncated_reasoning_answer_explains_itself(monkeypatch):
     """A cap eaten by reasoning returns content=None; the error must say why."""
 
@@ -414,7 +207,7 @@ def test_truncated_reasoning_answer_explains_itself(monkeypatch):
 
     monkeypatch.setattr(llm.httpx, "Client", FakeClient)
     with pytest.raises(llm.LlmError) as exc:
-        llm._generate_openrouter("Hi", "deepseek/deepseek-v4-flash-0731", REAL_KEY, max_tokens=400)
+        llm._generate_sdu("Hi", "deepseek/deepseek-v4-flash-0731", REAL_KEY, max_tokens=400)
     message = str(exc.value)
     assert "svarlængde" in message
     assert "deepseek/deepseek-v4-flash-0731" in message
@@ -444,9 +237,9 @@ def test_max_tokens_is_only_sent_when_asked_for(monkeypatch):
             return FakeResponse()
 
     monkeypatch.setattr(llm.httpx, "Client", FakeClient)
-    llm._generate_openrouter("Hi", "m", REAL_KEY)
+    llm._generate_sdu("Hi", "m", REAL_KEY)
     assert "max_tokens" not in captured
-    llm._generate_openrouter("Hi", "m", REAL_KEY, max_tokens=1234)
+    llm._generate_sdu("Hi", "m", REAL_KEY, max_tokens=1234)
     assert captured["max_tokens"] == 1234
 
 
@@ -584,40 +377,6 @@ def test_a_stored_model_no_longer_offered_falls_back_to_the_default(monkeypatch)
     assert llm.resolve_llm_config(_settings()).model == "gemma4:12b"
 
 
-def test_reasoning_is_off_for_openrouter_unless_asked_for(monkeypatch):
-    """One DeepSeek question spent 6,073 tokens and 269s reasoning, with only a
-    spinner to show for it."""
-    sent = []
-
-    class FakeResponse:
-        status_code = 200
-
-        def json(self):
-            return {"choices": [{"message": {"content": "svar"}}]}
-
-    class FakeClient(_StreamFromPost):
-        def __init__(self, *a, **k):
-            pass
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *a):
-            return False
-
-        def post(self, url, json=None, headers=None):
-            sent.append(dict(json))
-            return FakeResponse()
-
-    monkeypatch.setattr(llm.httpx, "Client", FakeClient)
-    monkeypatch.delenv("CHAT_THINKING", raising=False)
-    llm._generate_openrouter("Hi", "deepseek/deepseek-v4-flash-0731", REAL_KEY)
-    assert sent[-1]["reasoning"] == {"enabled": False}
-    monkeypatch.setenv("CHAT_THINKING", "on")
-    llm._generate_openrouter("Hi", "deepseek/deepseek-v4-flash-0731", REAL_KEY)
-    assert "reasoning" not in sent[-1]
-
-
 def test_a_model_that_refuses_the_reasoning_switch_is_asked_again(monkeypatch):
     sent = []
 
@@ -641,12 +400,12 @@ def test_a_model_that_refuses_the_reasoning_switch_is_asked_again(monkeypatch):
 
         def post(self, url, json=None, headers=None):
             sent.append(dict(json))
-            return Resp(400 if "reasoning" in json else 200)
+            return Resp(400 if "reasoning_effort" in json else 200)
 
     monkeypatch.setattr(llm.httpx, "Client", FakeClient)
     monkeypatch.delenv("CHAT_THINKING", raising=False)
-    assert llm._generate_openrouter("Hi", "x/y", REAL_KEY) == "svar"
-    assert len(sent) == 2 and "reasoning" not in sent[1]
+    assert llm._generate_sdu("Hi", "x/y", REAL_KEY) == "svar"
+    assert len(sent) == 2 and "reasoning_effort" not in sent[1]
 
 
 def test_a_stuck_remote_model_gives_a_clear_error(monkeypatch):
@@ -665,7 +424,7 @@ def test_a_stuck_remote_model_gives_a_clear_error(monkeypatch):
 
     monkeypatch.setattr(llm.httpx, "Client", FakeClient)
     with pytest.raises(llm.LlmError) as exc:
-        llm._generate_openrouter("Hi", "x/y", REAL_KEY)
+        llm._generate_sdu("Hi", "x/y", REAL_KEY)
     assert "svarede ikke inden for" in str(exc.value)
 
 
@@ -675,52 +434,18 @@ def test_the_danish_mangling_quant_stays_out_of_the_menu():
     assert not any(
         m["id"] == "gemma4:12b-it-qat" for m in llm.OLLAMA_RECOMMENDED_MODELS
     )
-    assert len(llm.OPENROUTER_RECOMMENDED_MODELS) == 1
-    assert llm.OPENROUTER_RECOMMENDED_MODELS[0]["id"] == "deepseek/deepseek-v4-flash-0731"
 
 
 def test_the_labels_say_where_the_computation_happens():
     """Where a question is processed is the distinction that matters most, so
     every label names it rather than only describing quality."""
-    hosted = llm.OPENROUTER_RECOMMENDED_MODELS[0]["label"]
-    assert "OpenRouter" in hosted
     for model in llm.OLLAMA_RECOMMENDED_MODELS:
         assert "Digital Media Lab" in model["label"]
         # "lokalt" invites the reading that it runs on the teacher's machine.
         assert "lokal" not in model["label"].lower()
 
 
-def test_a_reasoning_turn_with_no_answer_is_retried(monkeypatch):
-    """DeepSeek occasionally spends a turn thinking and writes nothing. That is
-    a hiccup, not a failure -- asking again is cheap."""
-    calls = []
-
-    def fake_once(prompt, model, api_key, max_tokens=None):
-        calls.append(1)
-        if len(calls) == 1:
-            raise llm.EmptyAnswer("tænkte men skrev intet")
-        return "Et rigtigt svar"
-
-    monkeypatch.setattr(llm, "_generate_openrouter", fake_once)
-    config = llm.LlmConfig(provider="openrouter", model="deepseek/x", api_key=REAL_KEY)
-    assert llm.generate_with_config("Hej", _settings(), config) == "Et rigtigt svar"
-    assert len(calls) == 2
-
-
-def test_two_empty_turns_become_a_readable_error(monkeypatch):
-    def always_empty(prompt, model, api_key, max_tokens=None):
-        raise llm.EmptyAnswer("tænkte men skrev intet")
-
-    monkeypatch.setattr(llm, "_generate_openrouter", always_empty)
-    config = llm.LlmConfig(provider="openrouter", model="deepseek/x", api_key=REAL_KEY)
-    with pytest.raises(llm.LlmError) as exc:
-        llm.generate_with_config("Hej", _settings(), config)
-    message = str(exc.value)
-    assert "to gange" in message
-    assert "Indstillinger" in message
-
-
-def _fake_openrouter(monkeypatch, payload):
+def _fake_remote(monkeypatch, payload):
     class FakeResponse:
         status_code = 200
 
@@ -757,18 +482,18 @@ def test_every_shape_of_empty_answer_is_retryable(monkeypatch, choice):
     """Regression: the retry required finish_reason 'stop' AND a reasoning
     field. A student hit an empty answer matching neither and got the error on
     the first attempt instead of a second try."""
-    _fake_openrouter(monkeypatch, {"choices": [choice]})
+    _fake_remote(monkeypatch, {"choices": [choice]})
     with pytest.raises(llm.EmptyAnswer):
-        llm._generate_openrouter("Hi", "deepseek/x", REAL_KEY)
+        llm._generate_sdu("Hi", "deepseek/x", REAL_KEY)
 
 
 def test_running_out_of_room_is_reported_not_retried(monkeypatch):
     """Asking again would hit the same ceiling."""
-    _fake_openrouter(
+    _fake_remote(
         monkeypatch, {"choices": [{"message": {"content": None}, "finish_reason": "length"}]}
     )
     with pytest.raises(llm.LlmError) as exc:
-        llm._generate_openrouter("Hi", "deepseek/x", REAL_KEY)
+        llm._generate_sdu("Hi", "deepseek/x", REAL_KEY)
     assert not isinstance(exc.value, llm.EmptyAnswer)
     assert "svarlængde" in str(exc.value)
 
@@ -802,7 +527,7 @@ def test_an_empty_content_with_reasoning_raises_the_retryable_error(monkeypatch)
 
     monkeypatch.setattr(llm.httpx, "Client", FakeClient)
     with pytest.raises(llm.EmptyAnswer):
-        llm._generate_openrouter("Hi", "deepseek/x", REAL_KEY)
+        llm._generate_sdu("Hi", "deepseek/x", REAL_KEY)
 
 
 def test_llm_errors_reach_the_client_as_502_not_500(client, auth_headers, monkeypatch):
@@ -822,8 +547,8 @@ def test_llm_errors_reach_the_client_as_502_not_500(client, auth_headers, monkey
     assert "Modellen svarede ikke." in resp.json()["detail"]
 
 
-def _capture_openrouter(monkeypatch, events):
-    """A fake OpenRouter that sends the given server-sent events."""
+def _capture_remote(monkeypatch, events):
+    """A fake remote service that sends the given server-sent events."""
     captured = {}
 
     class Resp:
@@ -861,21 +586,6 @@ def _capture_openrouter(monkeypatch, events):
     return captured
 
 
-def test_openrouter_asks_for_the_fastest_hosts_and_streams(monkeypatch):
-    monkeypatch.delenv("OPENROUTER_PROVIDER_SORT", raising=False)
-    captured = _capture_openrouter(monkeypatch, [{"choices": [{"delta": {"content": "Hej"}}]}, "data: [DONE]"])
-    assert llm._generate_openrouter("Hi", "deepseek/x", REAL_KEY) == "Hej"
-    assert captured["json"]["provider"] == {"sort": "throughput"}
-    assert captured["json"]["stream"] is True
-
-
-def test_the_host_preference_can_be_switched_off(monkeypatch):
-    monkeypatch.setenv("OPENROUTER_PROVIDER_SORT", "none")
-    captured = _capture_openrouter(monkeypatch, [{"choices": [{"delta": {"content": "Hej"}}]}])
-    llm._generate_openrouter("Hi", "m", REAL_KEY)
-    assert "provider" not in captured["json"]
-
-
 def test_the_answer_so_far_is_shared_while_it_streams(monkeypatch):
     """The page shows the text as it is written; the usage record ends up
     with the provider's own token count and cost."""
@@ -886,23 +596,23 @@ def test_the_answer_so_far_is_shared_while_it_streams(monkeypatch):
     monkeypatch.setattr(usage_meter, "tick", lambda who, n, text=None: seen.append(text) or real_tick(who, n, text))
     recorded = {}
     monkeypatch.setattr(usage_meter, "record", lambda provider, i, o, cost=0.0, **k: recorded.update(i=i, o=o, cost=cost))
-    _capture_openrouter(monkeypatch, [
-        ": OPENROUTER PROCESSING",
+    _capture_remote(monkeypatch, [
+        ": PROCESSING",
         {"choices": [{"delta": {"content": "Reliabilitet "}}]},
         {"choices": [{"delta": {"content": "er gentagelighed."}, "finish_reason": "stop"}]},
         {"choices": [], "usage": {"prompt_tokens": 900, "completion_tokens": 7, "cost": 0.0004}},
         "data: [DONE]",
     ])
-    out = llm._generate_openrouter("Hi", "m", REAL_KEY)
+    out = llm._generate_sdu("Hi", "m", REAL_KEY)
     assert out == "Reliabilitet er gentagelighed."
     assert seen == ["Reliabilitet ", "Reliabilitet er gentagelighed."]
     assert recorded == {"i": 900, "o": 7, "cost": 0.0004}
 
 
 def test_an_error_inside_the_stream_is_reported(monkeypatch):
-    _capture_openrouter(monkeypatch, [{"error": {"message": "Provider overloaded"}}])
+    _capture_remote(monkeypatch, [{"error": {"message": "Provider overloaded"}}])
     with pytest.raises(llm.LlmError) as exc:
-        llm._generate_openrouter("Hi", "m", REAL_KEY)
+        llm._generate_sdu("Hi", "m", REAL_KEY)
     assert "Provider overloaded" in str(exc.value)
 
 
@@ -913,3 +623,31 @@ def test_the_live_poll_carries_the_text_so_far():
     usage_meter.tick("frede-live", 3, "Første ord")
     assert usage_meter.progress("frede-live")["text"] == "Første ord"
     usage_meter.end("frede-live")
+
+
+def test_openrouter_is_gone_from_the_platform():
+    """Taken out on 2026-10-23: no provider, no key, no endpoint."""
+    assert "openrouter" not in llm.VALID_PROVIDERS
+    assert not hasattr(llm, "_generate_openrouter") and not hasattr(llm, "OPENROUTER_RECOMMENDED_MODELS")
+    routes = {getattr(r, "path", "") for r in main.app.routes}
+    assert "/settings/llm/key" not in routes
+
+
+def test_a_stored_openrouter_choice_gets_the_servers_default(monkeypatch):
+    class Conn:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    monkeypatch.setattr("app.db.get_connection", lambda settings: Conn())
+    monkeypatch.setattr("app.db.get_llm_settings", lambda conn, who: {"provider": "openrouter", "chat_model": "deepseek/x"})
+    config = llm.resolve_llm_config(_settings(), username="t")
+    assert config.provider != "openrouter"
+    assert config == llm.default_llm_config(_settings(), "teacher")
+
+
+def test_choosing_openrouter_is_refused(client: TestClient, auth_headers):
+    r = client.put("/settings/llm", json={"provider": "openrouter", "chat_model": "deepseek/x"}, headers=auth_headers)
+    assert r.status_code == 422

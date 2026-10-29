@@ -194,13 +194,27 @@ def test_neither_student_base_prompt_pushes_ppl():
     assert "PPL" not in STUDENT_BASE_SYSTEM_PROMPT_EN
 
 
-def test_both_student_prompts_ask_for_a_short_answer():
-    """Over half a student answer's generation time went on reasoning for a
-    600-word reply nobody asked for."""
+def test_both_student_prompts_set_the_same_length():
+    """Up to 500 words in both languages: with 250 and "a short answer gets
+    read", DeepSeek's answers read as dry. Bots asking for less still win,
+    and nothing runs past 800."""
     from app.prompts import STUDENT_BASE_SYSTEM_PROMPT_DA, STUDENT_BASE_SYSTEM_PROMPT_EN
 
-    assert "250 ord" in STUDENT_BASE_SYSTEM_PROMPT_DA
-    assert "250 words" in STUDENT_BASE_SYSTEM_PROMPT_EN
+    assert "op til 500 ord" in STUDENT_BASE_SYSTEM_PROMPT_DA and "højst 800 ord" in STUDENT_BASE_SYSTEM_PROMPT_DA
+    assert "up to 500 words" in STUDENT_BASE_SYSTEM_PROMPT_EN and "800 words" in STUDENT_BASE_SYSTEM_PROMPT_EN
+    assert "250" not in STUDENT_BASE_SYSTEM_PROMPT_DA + STUDENT_BASE_SYSTEM_PROMPT_EN
+
+
+def test_a_default_saved_before_the_change_still_counts_as_the_default():
+    from app.prompts import _is_stock_default, compose_system_prompt
+
+    old = """Undervisningskontekst:
+- Fokusér på at hjælpe undervisere med planlægning, begrebsafklaring og øvelsesdesign.
+- Svar kort og præcist først, efterfulgt af konkrete forslag.
+"""
+    assert _is_stock_default(old)
+    prompt = compose_system_prompt(old, "Kursus", "", audience="teacher", language="da")
+    assert "Begynd med kernen" in prompt and "Svar kort og præcist først" not in prompt
 
 
 def test_a_supervision_window_gets_the_ppl_library_without_being_asked(

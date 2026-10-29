@@ -99,13 +99,14 @@ def test_student_login_and_chat_success(client: TestClient, monkeypatch):
             {"filename": "doc.pdf", "page_start": 1, "chunk_index": 0, "content": "Test content"}
         ],
     )
-    monkeypatch.setattr(main, "list_student_chat_messages_for_instance", lambda _conn, _iid, limit=20: [])
+    monkeypatch.setattr(main, "instance_text_labels", lambda _settings, _iid: {"doc.pdf": ""})
+    monkeypatch.setattr(main, "list_student_chat_messages_for_instance", lambda _conn, _iid, limit=20, owner_key=None: [])
     monkeypatch.setattr(
         main, "insert_student_chat_message", lambda _conn, _iid, _role, _content, conversation_id=None: None
     )
     # A student answer is now filed into a conversation before it is stored.
-    monkeypatch.setattr(main, "get_student_conversation", lambda _conn, _iid, _cid: None)
-    monkeypatch.setattr(main, "create_student_conversation", lambda _conn, _iid, _title, role_id=None: 1)
+    monkeypatch.setattr(main, "get_student_conversation", lambda _conn, _iid, _cid, owner_key=None: None)
+    monkeypatch.setattr(main, "create_student_conversation", lambda _conn, _iid, _title, role_id=None, owner_key=None: 1)
     # The student chat goes through generate_with_config: it pins the local
     # model rather than following the teacher's global provider choice.
     monkeypatch.setattr(main, "generate_answer", lambda _prompt, _settings: "Svar [1]")

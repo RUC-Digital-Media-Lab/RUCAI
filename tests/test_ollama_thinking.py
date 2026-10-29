@@ -100,12 +100,3 @@ def test_an_unrecognised_value_leaves_thinking_off(monkeypatch, settings):
     seen = _capture(monkeypatch)
     llm._generate_ollama("spørgsmål", settings, "gemma4:12b")
     assert seen["payload"]["think"] is False
-
-
-def test_the_flag_does_not_reach_openrouter(monkeypatch):
-    """`think` is an Ollama field; OpenRouter has its own `reasoning` switch,
-    driven by the same CHAT_THINKING setting."""
-    import inspect
-
-    source = inspect.getsource(llm._generate_openrouter)
-    assert '"think"' not in source
