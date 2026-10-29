@@ -56,6 +56,9 @@ def test_fields_are_16px_so_iphone_does_not_zoom():
         assert re.search(r"input, textarea, select \{ font-size: 16px; \}", block)
 
 
-def test_the_student_chat_comes_before_the_list_of_texts():
-    block = _media_block(STUDENT, "max-width: 700px")
-    assert ".student-sidebar { order: 2; }" in block
+def test_the_student_sidebar_is_a_drawer_on_phones():
+    """The chat fills the phone; conversations and texts slide in from the left."""
+    block = _media_block(STUDENT, "max-width: 820px")
+    assert "translateX(-105%)" in block, "the drawer starts off screen"
+    assert "body.side-open .chat-side" in block
+    assert 'id="sideOpenBtn"' in STUDENT

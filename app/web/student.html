@@ -50,6 +50,7 @@
       .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
       input, textarea { width: 100%; border: 1px solid #cfc8bc; border-radius: 8px; padding: 10px; font: inherit; }
       textarea { min-height: 100px; resize: vertical; }
+      button, select { font-family: inherit; }
       button { border: none; border-radius: 8px; padding: 10px 14px; cursor: pointer; background: #0f8b8d; color: #fff; font-weight: 600; }
       .warn { background: #d66b19; }
       button.busy { animation: busyPulse 1s ease-in-out infinite; }
@@ -66,6 +67,25 @@
       .answer li { margin-bottom: 6px; }
       .answer strong { font-weight: 700; }
       .history { max-height: 320px; overflow: auto; border-top: 1px dashed #d8d3cb; margin-top: 10px; padding-top: 8px; }
+      /* Tables in answers; a wide one scrolls sideways instead of widening the page. */
+      .md-table-wrap { overflow-x: auto; margin: 8px 0; }
+      .md-table { border-collapse: collapse; font-size: 14px; line-height: 1.45; min-width: 60%; }
+      .md-table th, .md-table td { border: 1px solid #ddd8cf; padding: 6px 9px; text-align: left; vertical-align: top; min-width: 9ch; word-break: normal; overflow-wrap: break-word; }
+      .md-table thead th { background: rgba(15, 139, 141, 0.08); font-weight: 600; }
+      .md-table tbody tr:nth-child(even) td { background: rgba(0, 0, 0, 0.018); }
+      /* Quotes, rules and lists in answers. */
+      .md-quote { margin: 8px 0; padding: 6px 12px; border-left: 3px solid rgba(15, 139, 141, 0.45); background: rgba(15, 139, 141, 0.05); border-radius: 0 6px 6px 0; }
+      .md-rule { border: 0; border-top: 1px solid #ddd8cf; margin: 12px 0; }
+      .md-list { margin: 4px 0; padding-left: 22px; }
+      .md-list .md-list { margin: 2px 0; }
+      .md-list li > p { margin: 2px 0; }
+      .md-heading { margin: 12px 0 4px; font-size: 15px; }
+      /* Copy an answer with its formatting, so a table pastes into Word as a table. */
+      .copy-btn { display: inline-block; margin-top: 6px; font-size: 12px; line-height: 1.4; padding: 2px 9px; border: 1px solid #ddd8cf; border-radius: 6px; background: transparent; color: #6b6b66; cursor: pointer; }
+      .copy-btn:hover { color: #0b6b6d; border-color: rgba(15, 139, 141, 0.5); }
+      .copy-btn.done { color: #1f7a45; border-color: rgba(31, 122, 69, 0.5); }
+      /* A grip in the bottom-right corner: drag it to make the box taller. */
+      .history { resize: vertical; }
       .history-item { margin-bottom: 8px; padding: 8px; border: 1px solid #ddd8cf; border-radius: 10px; background: #fff; }
       .history-role { font-weight: 700; font-size: 12px; color: #666; text-transform: uppercase; }
       .history-time { font-size: 11px; color: #777; margin-top: 4px; }
@@ -124,6 +144,26 @@
       .student-split-rail { border-left: 1px solid #ddd8cf; padding-left: 12px; min-width: 0; }
       .side-new { width: 100%; text-align: left; font-size: 13px; padding: 8px 10px; margin-bottom: 8px; background: #fff; color: #1f1f1d; border: 1px solid #ddd8cf; }
       .side-list { display: flex; flex-direction: column; gap: 2px; max-height: 320px; overflow: auto; }
+      .privacy-note { margin-top: 8px; color: #6b6b66; line-height: 1.4; }
+      /* Explanations behind a "?", as on the teacher's page: the text stays in
+         the page, hidden, and opens in a small popover. */
+      .help-text { display: none !important; }
+      .help-tip {
+        width: 22px; height: 22px; min-height: 0 !important; padding: 0; flex: none; align-self: center;
+        display: inline-grid; place-items: center; vertical-align: middle;
+        border: 1px solid #ddd8cf; border-radius: 50%; background: #fff; color: #6b6b66;
+        font: 700 12px/1 inherit; cursor: pointer;
+      }
+      .help-tip:hover, .help-tip[aria-expanded="true"] { color: #0b6b6d; border-color: #0f8b8d; }
+      .help-pop {
+        position: fixed; z-index: 3000; width: min(380px, calc(100vw - 24px));
+        max-height: min(60vh, 480px); overflow: auto; padding: 12px 14px;
+        background: #fff; border: 1px solid #ddd8cf; border-radius: 12px;
+        box-shadow: 0 16px 40px rgba(16, 22, 19, 0.18);
+        font-size: 13.5px; line-height: 1.5; color: #1f1f1d;
+      }
+      .help-pop[hidden] { display: none; }
+      .privacy-note .link-btn { display: block; margin-top: 4px; padding: 0; border: 0; background: none; color: #0b6b6d; text-decoration: underline; font-size: 12px; cursor: pointer; text-align: left; }
       .side-item { display: flex; align-items: center; gap: 4px; }
       .side-item button.open {
         flex: 1; text-align: left; font-size: 13px; padding: 7px 9px; border: 1px solid transparent;
@@ -141,6 +181,10 @@
         background: rgba(247,245,240,0.96); border-top: 1px solid #ddd8cf; color: #555;
       }
       .usage-bar strong { color: #1f1f1d; }
+      .usage-bar .usage-muted { color: #8a8a84; }
+      .energy-details { display: inline-block; margin-left: 8px; }
+      .energy-details summary { cursor: pointer; text-decoration: underline; }
+      .energy-details[open] > div { position: absolute; bottom: 100%; left: 12px; right: 12px; max-width: 650px; max-height: 50vh; overflow: auto; padding: 14px; background: #fff; color: #333; border: 1px solid #ccc; border-radius: 8px; box-shadow: 0 4px 18px #0002; }
       .model-note { font-size: 12px; color: #777; margin-top: 2px; }
       .role-bar { margin: 10px 0 12px; }
       .role-bar .role-current { font-size: 14px; }
@@ -150,7 +194,6 @@
       .role-choice.active { border: 2px solid #0f8b8d; padding: 6px 10px; background: rgba(15,139,141,0.06); }
       .role-choice strong { display: block; font-size: 14px; }
       .role-choice span { display: block; font-size: 12.5px; color: #666; line-height: 1.35; }
-      .role-hint { font-size: 12.5px; color: #666; margin-top: 4px; }
       .side-item .conv-role { display: block; font-size: 11.5px; color: #777; }
       .prompt-guide { margin-top: 12px; font-size: 14px; line-height: 1.55; }
       .prompt-guide summary { cursor: pointer; color: #0a6f71; font-weight: 600; }
@@ -194,6 +237,162 @@
         .student-compose .actions { justify-content: flex-end; }
         }
 
+      /* ---- the chat ------------------------------------------------------
+         Laid out like the chat services students know: conversations and
+         texts on the left, one thread in a reading column, the question box
+         at the bottom. A new question moves to the top of the screen and the
+         answer is read from there, top down. */
+      body.in-chat { height: 100vh; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+      body.in-chat .wrap { width: auto; margin: 0; padding: 0 !important; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+      body.in-chat #previewBanner { margin: 8px 12px !important; }
+      body.in-chat #studentCard { flex: 1; min-height: 0; }
+      .chat-app { height: 100%; display: grid; grid-template-columns: 272px minmax(0, 1fr); }
+      .chat-side {
+        display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow-y: auto;
+        padding: 14px 12px 12px; background: #eef3f0; border-right: 1px solid #dde5df;
+      }
+      .side-top { display: flex; align-items: center; gap: 10px; padding: 2px 4px 14px; }
+      .side-logo { width: 30px; height: 30px; border-radius: 8px; flex: none; }
+      .side-title { font-size: 15px; line-height: 1.25; overflow-wrap: anywhere; }
+      .chat-side .side-new {
+        background: #0f8b8d; color: #fff; border: 0; border-radius: 10px; padding: 9px 12px;
+        font-size: 14px; font-weight: 600; margin-bottom: 4px;
+      }
+      .chat-side .side-new:hover { background: #0b7476; }
+      .side-heading { margin: 14px 6px 4px; font-size: 11.5px; font-weight: 700; color: #6b6b66; text-transform: uppercase; letter-spacing: 0.05em; }
+      .chat-side .side-list { max-height: none; overflow: visible; }
+      .chat-side .side-item button.open { font-size: 13.5px; border-radius: 8px; }
+      .chat-side .side-item button.open.active { background: rgba(15, 139, 141, 0.14); color: #0a5d5f; }
+      .side-texts { margin: 14px 6px 0; font-size: 13.5px; }
+      .side-texts summary { cursor: pointer; font-size: 11.5px; font-weight: 700; color: #6b6b66; text-transform: uppercase; letter-spacing: 0.05em; }
+      .side-count { font-weight: 400; }
+      .side-texts .small { margin-top: 6px; }
+      .side-texts .doc-item { font-size: 13px; padding: 6px 9px; margin: 6px 0 0; border-radius: 8px; }
+      .side-foot { margin-top: auto; padding: 12px 6px 0; border-top: 1px solid #dde5df; position: relative; }
+      .side-foot .privacy-note { margin-top: 0; }
+      .side-foot-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
+      .side-foot button.lang-toggle-btn { padding: 6px 10px; min-width: 40px; }
+      button.side-logout { background: transparent; color: #8a4b12; border: 1px solid #e2cdb8; padding: 6px 12px; font-size: 13px; }
+      /* The energy bar: along the bottom, under the whole chat, and large
+         enough to be read -- what a question costs is part of the point. */
+      body.in-chat .usage-bar {
+        position: relative; flex: none; gap: 18px; padding: 13px 24px calc(13px + env(safe-area-inset-bottom));
+        font-size: 13.5px; line-height: 1.45; background: #f1efe8; border-top: 1px solid #ddd8cf; color: #4c4c47;
+      }
+      body.in-chat .usage-bar::before { content: "⚡"; font-size: 16px; }
+      body.in-chat .usage-bar strong { font-size: 14.5px; }
+      body.in-chat .energy-details { margin-left: 0; }
+      .side-scrim { display: none; }
+      .chat-main { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: #fbfaf7; }
+      .chat-top { display: none; }
+      .chat-scroll { position: relative; flex: 1; min-height: 0; overflow-y: auto; }
+      .chat-col { width: min(760px, calc(100% - 40px)); margin: 0 auto; }
+      .chat-empty { display: none; text-align: center; padding: 0 0 22px; }
+      .chat-empty h2 { font-size: 26px; font-weight: 500; margin: 0 0 8px; color: #24302b; }
+      .chat-empty p { margin: 0; color: #66665f; font-size: 15px; line-height: 1.5; }
+      .chat-empty .prompt-guide { text-align: left; max-width: 560px; margin: 14px auto 0; }
+      .chat-main.is-empty .chat-empty { display: block; }
+      /* The greeting sits just above the box, in the middle of the screen.
+         margin-top: auto, not justify-content: flex-end -- that pushes the
+         top of a long text (the guide, opened) out of reach of the scroll. */
+      .chat-main.is-empty .chat-scroll { flex: 1 1 0; display: flex; flex-direction: column; }
+      .chat-main.is-empty .chat-scroll > .chat-col { width: min(680px, calc(100% - 40px)); margin-top: auto; }
+      .chat-main.is-empty .composer-wrap { flex: 1 1 0; }
+      /* The guide open: it gets the screen, and the box goes to the bottom. */
+      .chat-main.is-empty.guide-open .chat-scroll > .chat-col { margin-top: 0; padding-top: 28px; }
+      .chat-main.is-empty.guide-open .composer-wrap { flex: 0 0 auto; }
+      .chat-main .role-bar { margin: 18px 0 0; font-size: 14px; }
+      .chat-main.is-empty .role-bar { text-align: center; }
+      .chat-main.is-empty .role-bar .role-choices { justify-content: center; }
+      .thread { padding: 26px 0 0; }
+      .thread:empty { display: none; }
+      .turn { padding-bottom: 30px; }
+      .q-row { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; margin-bottom: 22px; }
+      .q-time { font-size: 11.5px; color: #9a9a92; }
+      .q-bubble {
+        max-width: 78%; padding: 10px 16px; border: 1px solid #dcd6cb; border-radius: 14px;
+        background: #fff; font-size: 15.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere;
+      }
+      .q-bubble details { white-space: normal; }
+      .a-meta { display: flex; align-items: center; gap: 9px; color: #6b6b66; font-size: 13.5px; font-style: italic; margin-bottom: 12px; }
+      .a-icon { width: 22px; height: 22px; border-radius: 6px; flex: none; background: url("/logo/favicon-32.png") center / cover no-repeat; }
+      .a-block.pending .a-icon { animation: aPulse 1.2s ease-in-out infinite; }
+      @keyframes aPulse { 50% { opacity: 0.35; transform: scale(0.88); } }
+      .a-block .err { font-size: 14.5px; }
+      #pendingAnswer:empty { display: none; }
+      .ai-answer { font-size: 16px; line-height: 1.7; color: #22221f; overflow-wrap: break-word; }
+      .ai-answer p { margin: 0 0 14px; }
+      .ai-answer .md-heading { font-size: 18px; margin: 22px 0 8px; }
+      .ai-answer .md-list { margin: 4px 0 14px; }
+      .ai-answer .md-list li { margin-bottom: 6px; }
+      .a-sources { margin-top: 6px; padding: 10px 14px; border-radius: 12px; background: #f2f0e9; }
+      .a-sources:empty { display: none; }
+      .a-sources > .small:first-child { margin-top: 0; }
+      .a-sources .source { border-top: 0; margin-top: 6px; padding-top: 0; }
+      .a-actions { display: flex; gap: 6px; margin-top: 10px; }
+      .a-actions .copy-btn { margin-top: 0; }
+      .composer-wrap { padding: 6px 0 12px; }
+      .composer {
+        border: 1px solid #d6d0c4; border-radius: 22px; background: #fff;
+        padding: 10px 10px 8px 16px; box-shadow: 0 6px 24px rgba(16, 22, 19, 0.07);
+      }
+      .composer:focus-within { border-color: rgba(15, 139, 141, 0.7); }
+      .composer textarea {
+        display: block; border: 0; padding: 4px 0; min-height: 28px; max-height: 220px; resize: none;
+        outline: none; font-size: 15.5px; line-height: 1.5; background: transparent; border-radius: 0;
+        overflow-y: hidden;
+      }
+      .composer textarea.drag-over { outline: 2px dashed #0f8b8d; outline-offset: 4px; }
+      .composer .draft-row { margin: 0 0 6px; }
+      .composer .draft-row:not(:has(.draft-chip:not(.hidden))) { display: none; }
+      .composer-bar { display: flex; align-items: center; gap: 4px; margin-top: 4px; }
+      .comp-grow { flex: 1; }
+      .comp-icon {
+        width: 34px; height: 34px; border-radius: 50%; display: inline-grid; place-items: center; flex: none;
+        background: #eef3f0; color: #0a6f71; font-size: 18px; font-weight: 600; cursor: pointer;
+      }
+      .comp-icon:hover { background: #e1ece7; }
+      .comp-menu { position: relative; }
+      button.comp-menu-btn {
+        background: transparent; color: #44443f; border: 0; font-weight: 500; font-size: 13.5px;
+        padding: 7px 10px; border-radius: 999px; white-space: nowrap;
+      }
+      button.comp-menu-btn:hover { background: rgba(24, 24, 20, 0.05); }
+      button.comp-menu-btn.on { background: rgba(15, 139, 141, 0.1); color: #0a6f71; }
+      .comp-pop {
+        position: absolute; bottom: calc(100% + 8px); left: 0; z-index: 50; width: 270px; padding: 6px;
+        background: #fff; border: 1px solid #ddd8cf; border-radius: 12px; box-shadow: 0 12px 32px rgba(16, 22, 19, 0.16);
+      }
+      .comp-pop .source-modes { display: grid; gap: 2px; margin: 0; }
+      .comp-pop .mode-chip { text-align: left; border: 0; border-radius: 8px; padding: 8px 10px; background: transparent; color: #1f1f1d; font-weight: 500; }
+      .comp-pop .mode-chip:hover { background: rgba(24, 24, 20, 0.05); }
+      .comp-pop .mode-chip.active { background: rgba(15, 139, 141, 0.1); color: #0a6f71; }
+      .pop-note { font-size: 12px; color: #77776f; padding: 6px 10px 4px; line-height: 1.4; }
+      button.comp-send { width: 36px; height: 36px; padding: 0; border-radius: 50%; display: inline-grid; place-items: center; flex: none; }
+      button.comp-send svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+      button.comp-send.busy { animation: none; opacity: 0.55; }
+      .composer-foot { text-align: center; font-size: 12px; color: #8a8a84; margin-top: 8px; line-height: 1.45; }
+      .composer-foot .model-note { display: block; margin: 0; font-size: 11.5px; color: #9a9a92; }
+      .composer-state { margin: 0 0 6px; }
+      .composer-state:empty { display: none; }
+      .composer-wrap .hours-banner { margin-bottom: 8px; }
+      .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+      @media (max-width: 820px) {
+        .chat-app { grid-template-columns: minmax(0, 1fr); }
+        .chat-side {
+          position: fixed; top: 0; bottom: 0; left: 0; width: min(300px, 86vw); z-index: 500;
+          transform: translateX(-105%); transition: transform 0.2s ease; box-shadow: 0 0 40px rgba(0, 0, 0, 0.18);
+        }
+        body.side-open .chat-side { transform: none; }
+        body.side-open .side-scrim { display: block; position: fixed; inset: 0; z-index: 499; background: rgba(16, 22, 19, 0.3); }
+        .chat-top { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid #e6e1d8; background: #fbfaf7; }
+        button.menu-btn { background: transparent; color: #1f1f1d; border: 1px solid #ddd8cf; padding: 6px 12px; font-size: 14px; }
+        .chat-top-title { font-weight: 600; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .chat-col, .chat-main.is-empty .chat-scroll > .chat-col { width: calc(100% - 32px); }
+        .q-bubble { max-width: 88%; }
+        .chat-empty h2 { font-size: 22px; }
+      }
+
       /* ---- phones --------------------------------------------------------
          Students ask from their phones more than anyone. The chat comes first;
          the list of texts moves below it; the header wraps instead of
@@ -201,8 +400,6 @@
       @media (max-width: 700px) {
         .wrap { width: auto; margin: 0; padding: calc(12px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom)); }
         body.with-usage-bar .wrap { padding-bottom: calc(56px + env(safe-area-inset-bottom)); }
-        .student-layout { display: flex; flex-direction: column; }
-        .student-sidebar { order: 2; }
         .student-head { flex-wrap: wrap; row-gap: 10px; }
         .student-head h3 { flex: 1 1 100%; font-size: 19px; line-height: 1.3; }
         #studentLogoutBtn { margin-left: auto; white-space: nowrap; }
@@ -211,13 +408,15 @@
         input, textarea, select { font-size: 16px; }
         button { min-height: 40px; }
         .mode-chip { min-height: 36px; }
-        .student-compose .actions button { width: 100%; }
         .usage-bar { padding: 6px 12px calc(6px + env(safe-area-inset-bottom)); font-size: 12px; }
+        body.in-chat .usage-bar { gap: 10px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); font-size: 12.5px; flex-wrap: wrap; }
+        body.in-chat .usage-bar strong { font-size: 13.5px; }
       }
     </style>
   </head>
   <body>
     <div id="gpuNotice" class="gpu-notice hidden" role="status" aria-live="polite"></div>
+    <div id="fallbackNotice" class="gpu-notice hidden" role="status" aria-live="polite"></div>
     <div class="wrap">
       <section id="loginCard" class="card gate-card">
         <img class="gate-logo" src="/logo/RUCAI_logo_mark.png" alt="RUCAI" />
@@ -238,80 +437,106 @@
       </section>
 
       <section id="studentCard" class="hidden">
-        <div class="student-layout">
-          <aside class="card student-sidebar">
-            <h3 style="margin-top:0;">Materialer</h3>
-            <div class="small">Tekster i dette chatvindue.</div>
-            <div id="studentDocs" style="margin-top:10px;"></div>
+        <div class="chat-app">
+          <div class="side-scrim" id="sideScrim"></div>
+          <aside class="chat-side" id="chatSide">
+            <div class="side-top">
+              <img class="side-logo" src="/logo/icon-192.png" alt="" />
+              <strong id="instanceTitle" class="side-title">Chatvindue</strong>
+            </div>
+            <button type="button" id="studentNewConversationBtn" class="side-new">＋ Ny samtale</button>
+            <div class="side-heading" id="studentHistoryTitle">Samtaler</div>
+            <div id="studentConversations" class="side-list"></div>
+            <details class="side-texts" id="sideTexts">
+              <summary><span id="materialsTitle">Tekster</span> <span id="docsCount" class="side-count"></span></summary>
+              <div class="small" id="materialsSub">Tekster i dette chatvindue.</div>
+              <div id="studentDocs"></div>
+            </details>
+            <div class="side-foot">
+              <div class="small privacy-note"><span id="studentPrivacyShort">Dine samtaler er private.</span> <button type="button" class="help-tip" data-help="studentPrivacyNote">?</button><span id="studentPrivacyNote" class="help-text">Dine samtaler er private: kun du kan se dem, i denne browser. Hverken medstuderende eller din underviser kan læse dem. Skifter du browser eller computer, følger din chathistorik ikke med.</span>
+                <button type="button" id="studentForgetBtn" class="link-btn">Delt computer? Slet mine samtaler og log ud</button></div>
+              <div class="side-foot-row">
+                <div class="lang-toggle" role="group" aria-label="Language toggle">
+                  <button id="studentUiLangDaBtn" type="button" class="lang-toggle-btn">DA</button>
+                  <button id="studentUiLangEnBtn" type="button" class="lang-toggle-btn">EN</button>
+                </div>
+                <button id="studentLogoutBtn" class="side-logout">Log ud</button>
+              </div>
+            </div>
           </aside>
-          <section class="card">
-            <div class="student-head">
-              <h3 id="instanceTitle">Chatvindue</h3>
-              <div class="lang-toggle" role="group" aria-label="Language toggle">
-                <button id="studentUiLangDaBtn" type="button" class="lang-toggle-btn">DA</button>
-                <button id="studentUiLangEnBtn" type="button" class="lang-toggle-btn">EN</button>
-              </div>
-              <button id="studentLogoutBtn" class="warn">Log ud</button>
-            </div>
-            <div id="studentModelNote" class="model-note"></div>
-            <div id="studentState" class="small"></div>
-            <div id="studentAnswer" class="answer"></div>
-            <div id="studentSources"></div>
-            <!-- The window's bots: one is named, several are a choice. -->
-            <div id="studentRoleBar" class="role-bar hidden"></div>
-            <div class="small"><strong id="studentHistoryTitle">Samtalehistorik</strong></div>
-            <div class="student-split">
-              <div class="student-split-main">
-                <div id="studentChatHistory" class="history"></div>
-              </div>
-              <aside class="student-split-rail">
-                <button type="button" id="studentNewConversationBtn" class="side-new">＋ Ny samtale</button>
-                <div id="studentConversations" class="side-list"></div>
-              </aside>
-            </div>
-            <div class="student-compose">
-              <div id="studentHoursBanner" class="hours-banner hidden" role="status"></div>
-              <div class="row">
-                <textarea id="studentQuestion" maxlength="8000" placeholder="Stil et spørgsmål til materialet..."></textarea>
-              </div>
-              <div id="studentDraftRow" class="draft-row">
-                <label class="draft-btn"><input type="file" id="studentDraftFile" accept=".docx,.pdf" hidden /><span id="studentDraftBtnText">+ Indsæt udkast fra fil (.docx eller .pdf)</span></label>
-                <span id="studentDraftChip" class="draft-chip hidden"></span>
-              </div>
-              <div class="row actions">
-                <button id="studentAskBtn">Spørg</button>
-              </div>
-              <div id="studentSourcesWrap" class="hidden">
-                <div class="source-modes" role="group">
-                  <button type="button" class="mode-chip active" data-sources="course" id="studentSourcesCourse">Pensum</button>
-                  <button type="button" class="mode-chip" data-sources="both" id="studentSourcesBoth">Pensum + PPL</button>
-                  <button type="button" class="mode-chip" data-sources="ppl" id="studentSourcesPpl">Kun PPL</button>
+          <main class="chat-main is-empty" id="chatMain">
+            <header class="chat-top">
+              <button type="button" class="menu-btn" id="sideOpenBtn" aria-controls="chatSide" aria-expanded="false">☰</button>
+              <span class="chat-top-title" id="chatTopTitle"></span>
+            </header>
+            <div class="chat-scroll" id="chatScroll">
+              <div class="chat-col">
+                <div class="chat-empty" id="chatEmpty">
+                  <h2 id="emptyTitle"></h2>
+                  <p id="emptySub"></p>
+                  <details id="studentPromptGuide" class="prompt-guide">
+                    <summary id="studentPromptGuideSummary">Sådan får du bedre svar</summary>
+                    <div id="studentPromptGuideBody"></div>
+                  </details>
                 </div>
-                <div id="studentSourcesHint" class="small">Vælg hvad svaret må bygge på. "Kun PPL" svarer alene ud fra litteraturen om problemorienteret projektlæring.</div>
+                <!-- The window's bots: one is named, several are a choice. -->
+                <div id="studentRoleBar" class="role-bar hidden"></div>
+                <div id="studentChatHistory" class="thread" aria-live="polite"></div>
               </div>
-              <!-- How the student wants to be taught, not what the answer may
-                   draw on. Unset by default: most questions want an answer. -->
-              <div id="studentStudyWrap">
-                <div class="source-modes" role="group" aria-label="Sådan skal du svare">
-                  <button type="button" class="mode-chip" data-study="hint" id="studyHint">Giv et hint</button>
-                  <button type="button" class="mode-chip" data-study="smaller" id="studySmaller">Mindre skridt</button>
-                  <button type="button" class="mode-chip" data-study="harder" id="studyHarder">Gør det sværere</button>
-                  <button type="button" class="mode-chip" data-study="ask" id="studyAsk">Spørg mig i stedet</button>
-                </div>
-                <div id="studentStudyHint" class="small">Valgfrit. Styrer hvordan du bliver hjulpet — ikke hvad svaret bygger på. Klik igen for at slå fra.</div>
-              </div>
-              <details id="studentPromptGuide" class="prompt-guide">
-                <summary id="studentPromptGuideSummary">Sådan får du bedre svar</summary>
-                <div id="studentPromptGuideBody"></div>
-              </details>
             </div>
-          </section>
+            <div class="composer-wrap">
+              <div class="chat-col">
+                <div id="studentHoursBanner" class="hours-banner hidden" role="status"></div>
+                <div id="studentState" class="small composer-state"></div>
+                <div class="composer">
+                  <div id="studentDraftRow" class="draft-row"><span id="studentDraftChip" class="draft-chip hidden"></span></div>
+                  <textarea id="studentQuestion" rows="1" maxlength="8000" placeholder="Stil et spørgsmål til materialet..."></textarea>
+                  <div class="composer-bar">
+                    <label class="comp-icon" id="studentDraftLabel"><input type="file" id="studentDraftFile" accept=".docx,.pdf" hidden /><span aria-hidden="true">＋</span><span id="studentDraftBtnText" class="sr-only">+ Indsæt udkast fra fil (.docx eller .pdf)</span></label>
+                    <!-- How the student wants to be taught, not what the answer may
+                         draw on. Unset by default: most questions want an answer. -->
+                    <div id="studentStudyWrap" class="comp-menu">
+                      <button type="button" class="comp-menu-btn" id="studyMenuBtn" data-menu-toggle aria-expanded="false"><span id="studyMenuLabel">Almindeligt svar</span> ▾</button>
+                      <div class="comp-pop hidden">
+                        <div class="source-modes" role="group" aria-label="Sådan skal du svare">
+                          <button type="button" class="mode-chip active" data-study="" id="studyNone">Almindeligt svar</button>
+                          <button type="button" class="mode-chip" data-study="hint" id="studyHint">Giv et hint</button>
+                          <button type="button" class="mode-chip" data-study="smaller" id="studySmaller">Mindre skridt</button>
+                          <button type="button" class="mode-chip" data-study="harder" id="studyHarder">Gør det sværere</button>
+                          <button type="button" class="mode-chip" data-study="ask" id="studyAsk">Spørg mig i stedet</button>
+                        </div>
+                        <div class="pop-note" id="studentStudyHint">Valgfrit. Styrer hvordan du bliver hjulpet — ikke hvad svaret bygger på.</div>
+                      </div>
+                    </div>
+                    <div id="studentSourcesWrap" class="comp-menu hidden">
+                      <button type="button" class="comp-menu-btn" id="sourcesMenuBtn" data-menu-toggle aria-expanded="false"><span id="sourcesMenuLabel">Pensum</span> ▾</button>
+                      <div class="comp-pop hidden">
+                        <div class="source-modes" role="group">
+                          <button type="button" class="mode-chip active" data-sources="course" id="studentSourcesCourse">Pensum</button>
+                          <button type="button" class="mode-chip" data-sources="both" id="studentSourcesBoth">Pensum + PPL</button>
+                          <button type="button" class="mode-chip" data-sources="ppl" id="studentSourcesPpl">Kun PPL</button>
+                        </div>
+                        <div class="pop-note" id="studentSourcesHint">Vælg hvad svaret må bygge på. "Kun PPL" svarer alene ud fra litteraturen om problemorienteret projektlæring.</div>
+                      </div>
+                    </div>
+                    <span class="comp-grow"></span>
+                    <button id="studentAskBtn" class="comp-send" aria-label="Send"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 19V5M5 12l7-7 7 7" /></svg></button>
+                  </div>
+                </div>
+                <div class="composer-foot"><span id="composerDisclaimer"></span><span id="studentModelNote" class="model-note"></span></div>
+              </div>
+            </div>
+          </main>
         </div>
+        <!-- The answer and its sources are drawn in the thread; these two
+             stay for the code that still clears them. -->
+        <div class="hidden"><div id="studentAnswer" class="answer"></div><div id="studentSources"></div></div>
       </section>
     </div>
 
     <div id="studentUsageBar" class="usage-bar hidden">
       <span id="studentUsageSummary"></span>
+      <details id="studentEnergyDetails" class="energy-details"><summary id="studentEnergyHelp">Om overslaget</summary><div id="studentEnergyExplanation"></div></details>
     </div>
 
     <script>
@@ -330,6 +555,8 @@
       const loginState = document.getElementById("loginState");
       const studentState = document.getElementById("studentState");
       const instanceTitle = document.getElementById("instanceTitle");
+      // The window's own name, once the server has said it.
+      let windowName = "";
       const answerEl = document.getElementById("studentAnswer");
       const sourcesEl = document.getElementById("studentSources");
       const studentChatHistoryEl = document.getElementById("studentChatHistory");
@@ -370,10 +597,16 @@
           noConversations: "Ingen tidligere samtaler.",
           untitled: "Uden titel",
           deleteConversation: "Slet samtale",
+          newConversation: "＋ Ny samtale",
+          fallbackNotice: "Bemærk: DeepSeek-modellen hos SDU er desværre utilgængelig lige nu, så svarene kommer fra reservemodellen Gemma 4 12B på Digital Media Labs server. Svarene kan være langsommere end normalt.",
+          privacyShort: "Dine samtaler er private.",
+          helpTipLabel: "Forklaring",
+          privacyNote: "Dine samtaler er private: kun du kan se dem, i denne browser. Hverken medstuderende eller din underviser kan læse dem. Skifter du browser eller computer, følger din chathistorik ikke med.",
+          forgetDevice: "Delt computer? Slet mine samtaler og log ud",
+          forgetConfirm: "Slet alle dine samtaler i dette chatvindue og log ud? Det kan ikke fortrydes. Gør det, når du har brugt en computer, som andre også bruger.",
+          studyModesLabel: "Sådan skal du svare",
           tokensThisSession: "tokens i denne session",
           electricity: "strøm",
-          ofAPhoneCharge: "af en mobilopladning",
-          phoneCharges: "mobilopladninger",
           sourcesCourse: "Pensum",
           idleLoggedOut: "Du blev logget ud, fordi der ikke var aktivitet i 30 minutter. Log ind igen for at fortsætte.",
           hoursPreviewClosed: "Forhåndsvisning: vinduet er lukket for de studerende lige nu og åbner {moment}. Du kan stadig afprøve det.",
@@ -388,13 +621,38 @@
           studySmaller: "Mindre skridt",
           studyHarder: "Gør det sværere",
           studyAsk: "Spørg mig i stedet",
-          studyHintText: "Valgfrit. Styrer hvordan du bliver hjulpet — ikke hvad svaret bygger på. Klik igen for at slå fra.",
-          answeredBy: "Svar genereres af",
+          studyHintText: "Valgfrit. Styrer hvordan du bliver hjulpet — ikke hvad svaret bygger på. Gælder dit næste spørgsmål.",
+          answeredBy: "Valgt model:",
           modelLocal: "kører på Digital Media Labs server",
-          modelHosted: "kører via OpenRouter",
-          modelSdu: "kører på SDU's AI-server i Danmark",
+          usageRemoteNoEnergy: "strøm hos ekstern udbyder måles ikke",
+          usageLocalEstimate: "lokalt overslag",
+          usageEnergyPending: "Energioverslag vises efter et svar",
+          usageBarSession: "Din session svarer til {x}",
+          usageAverageTag: "gennemsnit",
+          usageChargeUnder: "under 1 % af en mobilopladning",
+          usageChargePct: "ca. {n} % af en mobilopladning",
+          usageChargeOne: "ca. 1 mobilopladning",
+          usageChargeMany: "ca. {n} mobilopladninger",
+          usageAverageNote: "Tallene er gennemsnitsværdier, og en mobilopladning regnes som 15 Wh. Svar fra Digital Media Labs server er målt på maskinen. For svar fra SDU bruges gennemsnittet af 11 offentlige målinger af en lignende model (DeepSeek V3.1 på 8 B200-GPU'er, ML.ENERGY): ca. 0,73 Wh pr. 1.000 tokens, modellen skriver. Det er et overslag, ikke en måling hos SDU.",
+          usageEnergySource: "Kilde og benchmark",
+          usageSduScope: "Kun GPU-strøm under benchmarkens drift. Inputbehandling indgår i benchmarkens forbrug, men er ikke særskilt tilpasset vores pensumuddrag. CPU, RAM, køling, netværk, vores server, tomgang og træning er ikke med. Der beregnes ingen mobilopladninger for SDU.",
+          usageSduMethod: "SDU-overslaget bruger de faktiske outputtokens og et referenceinterval på ca. 0,17–2,38 Wh pr. 1.000 outputtokens fra ML.ENERGY: DeepSeek V3.1 på 8 B200-GPU’er, 11 konfigurationer. Det er en sammenligning med en anden model og driftssituation, ikke en måling af DeepSeek V4.1 hos SDU. Intervallet viser variationen i benchmarken; SDU’s faktiske forbrug kan ligge udenfor.",
+          usageSduEstimate: "SDU GPU (benchmark)",
+          modelSdu: "kører på SDU's AI-server i Danmark. Spørgsmål, samtalehistorik og tekstuddrag behandles dér",
           ask: "Spørg",
           noMessages: "Ingen beskeder endnu.",
+          emptyTitle: "Hvad vil du gerne blive klogere på?",
+          emptySub: "Jeg svarer ud fra teksterne i dette chatvindue og viser, hvor svaret kommer fra.",
+          disclaimer: "RUCAI svarer ud fra kursets tekster og kan tage fejl. Tjek kilderne.",
+          studyMenuDefault: "Almindeligt svar",
+          answerFromOneShort: "Bygger på 1 tekst",
+          answerFromManyShort: "Bygger på {n} tekster",
+          answerNoSources: "Fandt ingen tekster at bygge på",
+          answerSeconds: "{s} s",
+          conversationsHeading: "Samtaler",
+          textsHeading: "Tekster",
+          send: "Send",
+          menu: "Menu",
           noDocs: "Ingen tekster i dette chatvindue.",
           noCode: "Invitationslink mangler kode.",
           fillPassword: "Udfyld password.",
@@ -415,6 +673,8 @@
           chunkLabel: "tekstuddrag",
           working: "Arbejder",
           thinking: "Tænker",
+          writing: "Skriver",
+          retry: "Spørg igen",
           queuePosition: "Du er nr. {n} i køen. Mange spørger lige nu, og dit spørgsmål bliver besvaret, så snart det er din tur",
           writeQuestion: "Skriv et spørgsmål.",
           draftButton: "+ Indsæt udkast fra fil (.docx eller .pdf)",
@@ -453,10 +713,16 @@
           noConversations: "No earlier conversations.",
           untitled: "Untitled",
           deleteConversation: "Delete conversation",
+          newConversation: "＋ New conversation",
+          fallbackNotice: "Note: the DeepSeek model at SDU is unfortunately unavailable right now, so answers come from the fallback model Gemma 4 12B on Digital Media Lab's server. Answers may be slower than usual.",
+          privacyShort: "Your conversations are private.",
+          helpTipLabel: "Explanation",
+          privacyNote: "Your conversations are private: only you can see them, in this browser. Neither classmates nor your teacher can read them. If you switch browser or computer, your chat history does not follow you.",
+          forgetDevice: "Shared computer? Delete my conversations and sign out",
+          forgetConfirm: "Delete all your conversations in this chat window and sign out? This cannot be undone. Do it when you have used a computer that others use too.",
+          studyModesLabel: "How to answer",
           tokensThisSession: "tokens this session",
           electricity: "electricity",
-          ofAPhoneCharge: "of a phone charge",
-          phoneCharges: "phone charges",
           sourcesCourse: "Syllabus",
           idleLoggedOut: "You were signed out after 30 minutes without activity. Sign in again to continue.",
           hoursPreviewClosed: "Preview: this window is closed to students right now and opens {moment}. You can still try it.",
@@ -471,13 +737,38 @@
           studySmaller: "Smaller steps",
           studyHarder: "Make it harder",
           studyAsk: "Ask me instead",
-          studyHintText: "Optional. Steers how you are helped — not what the answer draws on. Click again to turn it off.",
-          answeredBy: "Answers are generated by",
+          studyHintText: "Optional. Steers how you are helped — not what the answer draws on. Applies to your next question.",
+          answeredBy: "Selected model:",
           modelLocal: "running on the Digital Media Lab server",
-          modelHosted: "running via OpenRouter",
-          modelSdu: "running on SDU's AI server in Denmark",
+          usageRemoteNoEnergy: "energy at external provider is not measured",
+          usageLocalEstimate: "local estimate",
+          usageEnergyPending: "Energy estimate appears after a reply",
+          usageBarSession: "Your session used {x}",
+          usageAverageTag: "average",
+          usageChargeUnder: "less than 1% of a phone charge",
+          usageChargePct: "about {n}% of a phone charge",
+          usageChargeOne: "about 1 phone charge",
+          usageChargeMany: "about {n} phone charges",
+          usageAverageNote: "The figures are averages, and a phone charge is taken as 15 Wh. Answers from the Digital Media Lab server are measured on the machine. For answers from SDU, the average of 11 public measurements of a similar model is used (DeepSeek V3.1 on 8 B200 GPUs, ML.ENERGY): about 0.73 Wh per 1,000 tokens the model writes. It is an estimate, not a measurement at SDU.",
+          usageEnergySource: "Source and benchmark",
+          usageSduScope: "GPU electricity during the benchmark only. Input processing is included in its energy, but is not separately adjusted for our course excerpts. CPU, RAM, cooling, network, our server, idle time and training are excluded. No phone-charge equivalents are calculated for SDU.",
+          usageSduMethod: "The SDU estimate uses actual output tokens and a reference range of about 0.17–2.38 Wh per 1,000 output tokens from ML.ENERGY: DeepSeek V3.1 on 8 B200 GPUs, 11 configurations. It is a comparison with a different model and serving setup, not a measurement of DeepSeek V4.1 at SDU. The range describes the benchmark variation; actual SDU energy may fall outside it.",
+          usageSduEstimate: "SDU GPU (benchmark)",
+          modelSdu: "running on SDU's AI server in Denmark. Questions, conversation history and excerpts are processed there",
           ask: "Ask",
           noMessages: "No messages yet.",
+          emptyTitle: "What would you like to understand better?",
+          emptySub: "I answer from the texts in this chat window and show where each answer comes from.",
+          disclaimer: "RUCAI answers from the course texts and can make mistakes. Check the sources.",
+          studyMenuDefault: "Regular answer",
+          answerFromOneShort: "Draws on 1 text",
+          answerFromManyShort: "Draws on {n} texts",
+          answerNoSources: "Found no texts to draw on",
+          answerSeconds: "{s} s",
+          conversationsHeading: "Conversations",
+          textsHeading: "Texts",
+          send: "Send",
+          menu: "Menu",
           noDocs: "No texts in this chat window.",
           noCode: "Invitation link is missing code.",
           fillPassword: "Enter password.",
@@ -498,6 +789,8 @@
           chunkLabel: "text excerpts",
           working: "Working",
           thinking: "Thinking",
+          writing: "Writing",
+          retry: "Ask again",
           queuePosition: "You are number {n} in the queue. Many are asking right now, and your question is answered as soon as it is your turn",
           writeQuestion: "Enter a question.",
           draftButton: "+ Insert draft from file (.docx or .pdf)",
@@ -540,6 +833,8 @@
         document.documentElement.lang = studentUiLang;
         const gpuNote = document.getElementById("gpuNotice");
         if (gpuNote && !gpuNote.classList.contains("hidden")) gpuNote.textContent = st("gpuSlowNotice");
+        const fallbackNote = document.getElementById("fallbackNotice");
+        if (fallbackNote) fallbackNote.textContent = st("fallbackNotice");
         // Re-word the opening-hours banner in the new language from what the
         // server last said, rather than asking it again.
         if (lastOpenState && typeof applyOpenState === "function") applyOpenState(lastOpenState);
@@ -557,8 +852,18 @@
         renderDraftChip();
         renderGateNote();
         t("studentLogoutBtn", "logout");
+        t("studentNewConversationBtn", "newConversation");
+        t("studentPrivacyNote", "privacyNote");
+        t("studentPrivacyShort", "privacyShort");
+        document.querySelectorAll(".help-tip").forEach((b) => {
+          b.title = st("helpTipLabel");
+          b.setAttribute("aria-label", st("helpTipLabel"));
+        });
+        t("studentForgetBtn", "forgetDevice");
+        const studyGroup = document.querySelector("#studentStudyWrap .source-modes");
+        if (studyGroup) studyGroup.setAttribute("aria-label", st("studyModesLabel"));
         if (PORTAL) instanceTitle.textContent = PORTAL.name;
-        else t("instanceTitle", "chatWindow");
+        else instanceTitle.textContent = windowName || st("chatWindow");
         const ip = document.getElementById("instancePassword");
         if (ip) ip.placeholder = st("passwordPlaceholder");
         const eye = document.getElementById("studentPwEye");
@@ -570,12 +875,19 @@
         if (pu) pu.placeholder = st("usernamePlaceholder");
         const sq = document.getElementById("studentQuestion");
         if (sq) sq.placeholder = st(PORTAL ? "portalAskPlaceholder" : "askPlaceholder");
-        const histStrong = document.getElementById("studentHistoryTitle");
-        if (histStrong) histStrong.textContent = st("history");
-        const materialsH3 = document.querySelector(".student-sidebar h3");
-        if (materialsH3) materialsH3.textContent = st("materials");
-        const materialsSub = document.querySelector(".student-sidebar .small");
-        if (materialsSub) materialsSub.textContent = st(PORTAL ? "portalMaterialsSub" : "materialsSub");
+        t("studentHistoryTitle", "conversationsHeading");
+        t("materialsTitle", "textsHeading");
+        t("materialsSub", PORTAL ? "portalMaterialsSub" : "materialsSub");
+        t("emptyTitle", "emptyTitle");
+        t("emptySub", "emptySub");
+        t("composerDisclaimer", "disclaimer");
+        t("studyNone", "studyMenuDefault");
+        const menuBtn = document.getElementById("sideOpenBtn");
+        if (menuBtn) menuBtn.setAttribute("aria-label", st("menu"));
+        const draftLabel = document.getElementById("studentDraftLabel");
+        if (draftLabel) draftLabel.title = st("draftButton").replace(/^\+\s*/, "");
+        document.getElementById("chatTopTitle").textContent = instanceTitle.textContent;
+        if (typeof updateMenuLabels === "function") updateMenuLabels();
         // The login card carries no explanatory text any more, but a student who
         // arrives without an invitation code still needs to be told why the
         // password box cannot work for them.
@@ -583,7 +895,10 @@
           loginState.innerHTML = `<span class="err">${escapeHtml(st("invalidInvite"))}</span>`;
         }
         const askBtn = document.getElementById("studentAskBtn");
-        if (askBtn) askBtn.textContent = st("ask");
+        if (askBtn) {
+          askBtn.setAttribute("aria-label", st("send"));
+          askBtn.title = st("send");
+        }
         t("studentPromptGuideSummary", "promptGuideSummary");
         const guideBody = document.getElementById("studentPromptGuideBody");
         if (guideBody) guideBody.innerHTML = st("promptGuideBody");
@@ -600,12 +915,104 @@
         return d.innerHTML;
       }
 
+      // The corner grip: dragging sets the box's height, and its max-height has
+      // to step aside first or the drag stops where the box stopped growing.
+      document.addEventListener("pointerdown", (ev) => {
+        const box = ev.target instanceof Element ? ev.target.closest(".history") : null;
+        if (!box) return;
+        const r = box.getBoundingClientRect();
+        if (ev.clientX < r.right - 18 || ev.clientY < r.bottom - 18) return;
+        box.style.height = `${r.height}px`;
+        box.style.maxHeight = "none";
+      });
+
+      // A copy button on every finished answer. It copies the answer with its
+      // formatting -- a table arrives in Word or Excel as a table -- and as
+      // plain text for anything that takes only that.
+      const COPY_TARGETS = "#studentAnswer";
+      const copyText = (key) => ({ copy: (studentUiLang === "en" ? "Copy" : "Kopiér"), done: (studentUiLang === "en" ? "Copied ✓" : "Kopieret ✓") })[key];
+      function addCopyButtons() {
+        document.querySelectorAll(COPY_TARGETS).forEach((el) => {
+          if (el.querySelector(":scope > .copy-btn")) return;
+          if ((el.textContent || "").trim().length < 40) return;
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "copy-btn";
+          button.textContent = copyText("copy");
+          el.appendChild(button);
+        });
+      }
+      let copyQueued = false;
+      new MutationObserver(() => {
+        if (copyQueued) return;
+        copyQueued = true;
+        requestAnimationFrame(() => { copyQueued = false; addCopyButtons(); });
+      }).observe(document.body, { childList: true, subtree: true });
+      document.addEventListener("click", async (ev) => {
+        const button = ev.target instanceof Element ? ev.target.closest(".copy-btn") : null;
+        if (!button) return;
+        const source = button.closest(".a-block")?.querySelector(".ai-answer") || button.parentElement;
+        const clone = source.cloneNode(true);
+        clone.querySelectorAll(".copy-btn, button, script, style").forEach((n) => n.remove());
+        // A sources box copies as its lines, without the folded-away passages.
+        clone.querySelectorAll("details").forEach((d) => {
+          const p = document.createElement("p");
+          p.textContent = (d.querySelector("summary") || d).textContent.trim();
+          d.replaceWith(p);
+        });
+        clone.querySelectorAll("a").forEach((a) => {
+          if (!/^https?:/.test(a.getAttribute("href") || "")) a.replaceWith(document.createTextNode(a.textContent));
+        });
+        // Word drops stylesheet borders; inline ones survive the paste.
+        clone.querySelectorAll("table").forEach((t) => t.setAttribute("style", "border-collapse:collapse"));
+        clone.querySelectorAll("th, td").forEach((c) => c.setAttribute("style", "border:1px solid #999;padding:4px 6px;vertical-align:top;text-align:left"));
+        const holder = document.createElement("div");
+        holder.style.cssText = "position:fixed;left:-10000px;top:0;width:800px";
+        holder.appendChild(clone);
+        document.body.appendChild(holder);
+        const html = clone.innerHTML;
+        // The plain text keeps the numbers and bullets innerText leaves out.
+        clone.querySelectorAll("li").forEach((li) => {
+          const list = li.parentElement;
+          const mark = list && list.tagName === "OL"
+            ? `${(Number(list.getAttribute("start")) || 1) + [...list.children].indexOf(li)}. `
+            : "• ";
+          li.insertBefore(document.createTextNode(mark), li.firstChild);
+        });
+        const text = holder.innerText.trim();
+        let ok = false;
+        try {
+          await navigator.clipboard.write([new ClipboardItem({
+            "text/html": new Blob([html], { type: "text/html" }),
+            "text/plain": new Blob([text], { type: "text/plain" }),
+          })]);
+          ok = true;
+        } catch (err) {
+          // Older browsers: copy the selected rendering, which keeps formatting too.
+          const range = document.createRange();
+          range.selectNodeContents(clone);
+          const sel = window.getSelection();
+          sel.removeAllRanges();
+          sel.addRange(range);
+          try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+          sel.removeAllRanges();
+        }
+        holder.remove();
+        if (!ok) return;
+        button.textContent = copyText("done");
+        button.classList.add("done");
+        setTimeout(() => { button.textContent = copyText("copy"); button.classList.remove("done"); }, 1600);
+      });
+
       function markdownToHtml(md, citationRefs = [], citationPrefix = "student-source-ref") {
         const allowedRefs = new Set((citationRefs || []).map((r) => String(r)));
         const lines = String(md || "").split("\n");
         const out = [];
-        let inList = false;
         const inline = (txt) => escapeHtml(txt)
+          // Links: [text](https://…) and bare https:// addresses, opened in a
+          // new tab. Only http(s); the text is already escaped.
+          .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
+          .replace(/(^|[\s(])(https?:\/\/[^\s<]+?)(?=[.,;:!?)»”]*(?:\s|$|<|&quot;|&#39;))/g, '$1<a href="$2" target="_blank" rel="noopener noreferrer">$2</a>')
           .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
           .replace(/\*(.+?)\*/g, "<em>$1</em>")
           .replace(/`([^`]+)`/g, "<code>$1</code>")
@@ -621,22 +1028,110 @@
             if (!allowedRefs.has(String(ref))) return match;
             return `[<a class="citation-link" href="#${citationPrefix}-${ref}" title="${escapeHtml(studentUiLang === "en" ? "Show cited passage" : "Vis citeret tekstuddrag")}">${ref}</a>${pages}]`;
           });
-        for (const raw of lines) {
+        // Tables as models write them: "| a | b |" rows with a "|---|:--:|"
+        // divider under the header, sometimes with blank lines between rows.
+        const isRow = (l) => /^\|.*\|$/.test(l);
+        const isDivider = (l) => /^\|(\s*:?-+:?\s*\|)+$/.test(l);
+        const cells = (l) => l.slice(1, -1).replace(/\\\|/g, "\u0000").split("|").map((c) => c.trim().replace(/\u0000/g, "|"));
+        const cell = (txt) => inline(txt).replace(/&lt;br\s*\/?&gt;/gi, "<br>");
+        const renderTable = (rows) => {
+          const hasHead = rows.length > 1 && isDivider(rows[1]);
+          const body = rows.filter((r) => !isDivider(r));
+          const head = hasHead ? body.shift() : null;
+          const width = Math.max(...(head ? [head] : []).concat(body).map((r) => cells(r).length));
+          const tr = (r, tag) => "<tr>" + Array.from({ length: width }, (_, k) => `<${tag}>${cell(cells(r)[k] || "")}</${tag}>`).join("") + "</tr>";
+          return `<div class="md-table-wrap"><table class="md-table">${head ? `<thead>${tr(head, "th")}</thead>` : ""}<tbody>${body.map((r) => tr(r, "td")).join("")}</tbody></table></div>`;
+        };
+        // Block structure as the models write it: numbered and bulleted lists,
+        // nested by indentation, quotes, rules and headings.
+        const LIST = /^(\s*)([-*+]|(\d+)[.)])\s+(.*)$/;
+        const lists = [];
+        let quote = [];
+        const indentOf = (s) => String(s).replace(/\t/g, "    ").match(/^ */)[0].length;
+        const closeLists = (depth = 0) => {
+          while (lists.length > depth) out.push(`</li></${lists.pop().type}>`);
+        };
+        const flushQuote = () => {
+          if (quote.length) out.push(`<blockquote class="md-quote">${quote.map(inline).join("<br>")}</blockquote>`);
+          quote = [];
+        };
+        const nextText = (from) => {
+          for (let k = from; k < lines.length; k++) if (lines[k].trim()) return lines[k];
+          return "";
+        };
+        for (let i = 0; i < lines.length; i++) {
+          const raw = lines[i];
           const line = raw.trim();
+          if (isRow(line)) {
+            const rows = [];
+            let j = i;
+            while (j < lines.length) {
+              const next = lines[j].trim();
+              if (isRow(next)) { rows.push(next); j++; continue; }
+              if (!next && j + 1 < lines.length && isRow(lines[j + 1].trim())) { j++; continue; }
+              break;
+            }
+            if (rows.length >= 2) {
+              flushQuote();
+              closeLists();
+              out.push(renderTable(rows));
+              i = j - 1;
+              continue;
+            }
+          }
           if (!line) {
-            if (inList) { out.push("</ul>"); inList = false; }
+            flushQuote();
+            // A blank line between two items, or before an indented paragraph
+            // of an item, does not end the list.
+            const next = nextText(i + 1);
+            if (lists.length && !(LIST.test(next) || indentOf(next) >= 2)) closeLists();
             continue;
           }
-          const bullet = line.match(/^[-*]\s+(.+)$/);
-          if (bullet) {
-            if (!inList) { out.push("<ul>"); inList = true; }
-            out.push(`<li>${inline(bullet[1])}</li>`);
+          const quoted = line.match(/^>\s?(.*)$/);
+          if (quoted) {
+            closeLists();
+            quote.push(quoted[1]);
             continue;
           }
-          if (inList) { out.push("</ul>"); inList = false; }
+          flushQuote();
+          const item = raw.match(LIST);
+          if (item) {
+            const indent = indentOf(item[1]);
+            const type = item[3] ? "ol" : "ul";
+            while (lists.length && indent < lists[lists.length - 1].indent) out.push(`</li></${lists.pop().type}>`);
+            const top = lists[lists.length - 1];
+            if (!top || indent >= top.indent + 2) {
+              // A numbered list broken by a paragraph goes on from its number.
+              const start = item[3] && Number(item[3]) > 1 ? ` start="${Number(item[3])}"` : "";
+              out.push(`<${type} class="md-list"${start}>`);
+              lists.push({ type, indent });
+            } else if (top.type !== type) {
+              out.push(`</li></${top.type}><${type} class="md-list">`);
+              top.type = type;
+            } else {
+              out.push("</li>");
+            }
+            out.push(`<li>${inline(item[4])}`);
+            continue;
+          }
+          if (lists.length && indentOf(raw) >= 2) {
+            out.push(`<p>${inline(line)}</p>`);
+            continue;
+          }
+          closeLists();
+          if (/^(-{3,}|\*{3,}|_{3,})$/.test(line)) {
+            out.push('<hr class="md-rule">');
+            continue;
+          }
+          const heading = line.match(/^#{1,6}\s+(.+)$/);
+          if (heading) {
+            out.push(`<h4 class="md-heading">${inline(heading[1])}</h4>`);
+            continue;
+          }
           out.push(`<p>${inline(line)}</p>`);
         }
-        if (inList) out.push("</ul>");
+        flushQuote();
+        closeLists();
         return out.join("");
       }
 
@@ -652,7 +1147,7 @@
           .map((ref) => String(ref));
       }
 
-      function renderGroupedSources(container, data) {
+      function renderGroupedSources(container, data, prefix = "student-source-ref") {
         container.innerHTML = "";
         const grouped = Array.isArray(data?.sources) ? data.sources : [];
         if (!grouped.length) {
@@ -687,7 +1182,7 @@
           }).join("");
           const div = document.createElement("details");
           div.className = "source source-compact";
-          div.id = `student-source-ref-${ref}`;
+          div.id = `${prefix}-${ref}`;
           const origins = new Set(snippets.map((sn) => sn.origin || "course"));
           const originTag = origins.has("library") && !origins.has("course")
             ? `<span class="origin-tag origin-library">${escapeHtml(st("fromLibrary"))}</span>`
@@ -704,7 +1199,12 @@
         const link = ev.target.closest("a.citation-link");
         if (!link) return;
         const target = document.getElementById((link.getAttribute("href") || "").slice(1));
-        if (target && target.tagName === "DETAILS") target.open = true;
+        if (!target) return;
+        // Scrolled to by hand: following the link replaced the address's
+        // #preview=..., and a teacher's preview was gone on the next reload.
+        ev.preventDefault();
+        if (target.tagName === "DETAILS") target.open = true;
+        target.scrollIntoView({ behavior: "smooth", block: "center" });
       });
 
       // Backward compatibility for stale cached calls with misspelled name.
@@ -763,6 +1263,71 @@
         const remembered = pageRotation.get(docKey) || 0;
         if (remembered) drawRotated(img, remembered);
       }
+
+      // ---- "?" explanations -------------------------------------------------
+      // As on the teacher's page: a .help-tip names the hidden texts it
+      // explains (data-help: ids), copied into the popover when it opens.
+      const helpPop = document.createElement("div");
+      helpPop.id = "helpPop";
+      helpPop.className = "help-pop";
+      helpPop.setAttribute("role", "dialog");
+      helpPop.hidden = true;
+      document.body.appendChild(helpPop);
+      let helpPopFor = null;
+
+      function helpTipHtml(ids) {
+        const label = escapeHtml(st("helpTipLabel"));
+        return `<button type="button" class="help-tip" data-help="${escapeHtml(ids)}" title="${label}" aria-label="${label}" aria-haspopup="dialog" aria-expanded="false">?</button>`;
+      }
+
+      function closeHelpPop() {
+        if (!helpPopFor) return;
+        helpPopFor.setAttribute("aria-expanded", "false");
+        helpPop.hidden = true;
+        helpPopFor = null;
+      }
+
+      function openHelpPop(btn) {
+        const parts = (btn.dataset.help || "").split(/\s+/)
+          .map((id) => document.getElementById(id))
+          .filter((el) => el && el.textContent.trim());
+        if (!parts.length) return;
+        helpPop.innerHTML = parts.map((el) => `<p style="margin:0 0 8px;">${el.innerHTML}</p>`).join("");
+        helpPop.hidden = false;
+        helpPopFor = btn;
+        btn.setAttribute("aria-expanded", "true");
+        const r = btn.getBoundingClientRect();
+        const room = window.innerHeight - 12;
+        let top = r.bottom + 8;
+        if (top + helpPop.offsetHeight > room) top = Math.max(12, r.top - 8 - helpPop.offsetHeight);
+        helpPop.style.left = `${Math.max(12, Math.min(r.left - 12, window.innerWidth - helpPop.offsetWidth - 12))}px`;
+        helpPop.style.top = `${top}px`;
+      }
+
+      document.querySelectorAll(".help-tip").forEach((b) => {
+        b.setAttribute("aria-expanded", "false");
+        b.setAttribute("aria-haspopup", "dialog");
+      });
+      document.addEventListener("click", (ev) => {
+        const tip = ev.target.closest(".help-tip");
+        if (tip) {
+          const same = helpPopFor === tip;
+          closeHelpPop();
+          if (!same) openHelpPop(tip);
+          return;
+        }
+        if (!ev.target.closest("#helpPop")) closeHelpPop();
+      });
+      document.addEventListener("keydown", (ev) => {
+        if (ev.key !== "Escape" || !helpPopFor) return;
+        const btn = helpPopFor;
+        closeHelpPop();
+        btn.focus();
+      });
+      window.addEventListener("scroll", (ev) => {
+        if (helpPopFor && !helpPop.contains(ev.target)) closeHelpPop();
+      }, true);
+      window.addEventListener("resize", closeHelpPop);
 
       // ---- is the model on the graphics card? -----------------------------
       // After a driver fault the model once ran on the CPU for days, and an
@@ -852,7 +1417,7 @@
         }
       }
 
-      for (const id of ["studentSources"]) {
+      for (const id of ["studentSources", "studentChatHistory"]) {
         document.getElementById(id).addEventListener("click", (ev) => {
           const btn = ev.target.closest("[data-action='show-in-text']");
           if (btn) loadStudentHighlight(btn);
@@ -878,6 +1443,8 @@
       // A class asking at once waits in line for the model. "Tænker ..." for
       // two minutes looks like RUCAI has stopped; a number does not.
       let queueTimer = null;
+      // The pending answer's line while a question is out; the state line otherwise.
+      let thinkingTarget = null;
       let queueShown = 0;
 
       async function pollQueue() {
@@ -888,7 +1455,7 @@
           const n = q.waiting && q.ahead > 0 ? q.ahead + 1 : 0;
           if (n === queueShown) return;
           queueShown = n;
-          startThinking(studentState, n ? st("queuePosition").replace("{n}", n) : st("thinking"));
+          startThinking(thinkingTarget || studentState, n ? st("queuePosition").replace("{n}", n) : st("thinking"));
         } catch (err) {
           // Only a courtesy; the answer arrives either way.
         }
@@ -960,17 +1527,10 @@
         "Uploaded file not found for this course.": "Filen blev ikke fundet i kurset. Upload den igen.",
         "instance_code must be between 6 and 24 characters.": "Koden skal være 6-24 tegn lang.",
         "instance_code must use uppercase A-Z and digits 2-9 (without 0/1).": "Koden må kun have store bogstaver A-Z og tallene 2-9 (ikke 0 og 1).",
-        "OpenRouter rejected the API key (401). Check the key under AI-model settings.": "OpenRouter afviste API-nøglen. Tjek nøglen under Indstillinger → KI-model.",
-        "OpenRouter reports insufficient credit (402). Top up the account balance.": "OpenRouter-kontoen mangler kredit. Fyld kontoen op hos OpenRouter.",
-        "OpenRouter rate limit reached (429). Wait a moment and try again.": "OpenRouter har for travlt lige nu. Vent et øjeblik, og prøv igen.",
-        "OpenRouter is selected but no API key is stored. Add a key under AI-model settings.": "OpenRouter er valgt, men der er ingen API-nøgle. Tilføj en under Indstillinger → KI-model.",
-        "Missing OpenRouter API key.": "Der mangler en OpenRouter API-nøgle.",
-        "OpenRouter returned no choices.": "KI-modellen sendte et ufuldstændigt svar. Prøv igen.",
         "Ollama response missing response.": "KI-modellen sendte et ufuldstændigt svar. Prøv igen.",
       };
       const ERROR_PATTERNS_DA = [
         [/^Course has (\d+) active student window/, (m) => `Kurset har ${m[1]} aktive chatvinduer. Slå dem fra eller slet dem, før du sletter kurset.`],
-        [/^OpenRouter error (\d+): ?(.*)$/, (m) => `OpenRouter svarede med en fejl (${m[1]})${m[2] ? ": " + m[2] : "."}`],
         [/^(Invalid scan_modes_json|scan_modes?_|scan_mode must)/, () => "Uploaden kunne ikke gennemføres. Genindlæs siden, og prøv igen."],
         [/^HTTP (\d+)$/, (m) => `Der skete en fejl på serveren (${m[1]}). Prøv igen.`],
       ];
@@ -1017,7 +1577,18 @@
         }
         // Waiting for a long answer is not idling.
         noteActivity();
+        noteAnswerSource(resp.headers.get("X-RUCAI-Answered-By"));
         return data;
+      }
+
+      // When SDU is down the server answers with Gemma: say so, and stop
+      // saying it once DeepSeek answers again.
+      function noteAnswerSource(source) {
+        if (!source) return;
+        const el = document.getElementById("fallbackNotice");
+        if (!el) return;
+        el.textContent = st("fallbackNotice");
+        el.classList.toggle("hidden", source !== "fallback");
       }
 
       // Opening hours. The server decides; this only mirrors its answer so a
@@ -1092,7 +1663,8 @@
       async function refreshStudentMeta() {
         try {
           const data = await api("/student/instance");
-          instanceTitle.textContent = PORTAL ? PORTAL.name : (data.instance.name || st("chatWindow"));
+          windowName = data.instance.name || "";
+          instanceTitle.textContent = PORTAL ? PORTAL.name : (windowName || st("chatWindow"));
           studentRoles = data.instance.roles || [];
           if (!studentRoles.some((r) => r.id === studentRoleId)) studentRoleId = studentRoles.length ? studentRoles[0].id : null;
           applyOpenState(data.instance);
@@ -1100,8 +1672,8 @@
           startGpuHealth();
           const note = document.getElementById("studentModelNote");
           if (note && data.instance.model) {
-            const host = data.instance.model_host || (data.instance.model_is_local ? "ollama" : "openrouter");
-            const where = host === "sdu" ? st("modelSdu") : host === "ollama" ? st("modelLocal") : st("modelHosted");
+            const host = data.instance.model_host || (data.instance.model_is_local ? "ollama" : "sdu");
+            const where = host === "sdu" ? st("modelSdu") : st("modelLocal");
             note.textContent = `${st("answeredBy")} ${data.instance.model} · ${where}`;
           }
           await refreshStudentDocuments();
@@ -1111,6 +1683,9 @@
           refreshStudentUsage();
           loginCard.classList.add("hidden");
           studentCard.classList.remove("hidden");
+          document.body.classList.add("in-chat");
+          fitLastTurn();
+          fitQuestionBox();
           noteActivity();
           applyStudentI18n();
         } catch (err) {
@@ -1140,10 +1715,10 @@
           + `${current.description ? ` – ${escapeHtml(current.description)}` : ""}</div>`;
         bar.innerHTML = studentRoles.length === 1
           ? line
-          : `<div class="role-current">${escapeHtml(st("roleChoose"))}</div><div class="role-choices" role="group">`
+          : `<div class="role-current">${escapeHtml(st("roleChoose"))} ${helpTipHtml("roleSwitchHint")}</div><div class="role-choices" role="group">`
             + studentRoles.map((r) => `<button type="button" class="role-choice${r.id === current.id ? " active" : ""}" data-role-id="${r.id}" aria-pressed="${r.id === current.id}">`
               + `<strong>${escapeHtml(r.name)}</strong>${r.description ? `<span>${escapeHtml(r.description)}</span>` : ""}</button>`).join("")
-            + `</div><div class="role-hint">${escapeHtml(st("roleSwitchHint"))}</div>`;
+            + `</div><div class="help-text" id="roleSwitchHint">${escapeHtml(st("roleSwitchHint"))}</div>`;
         bar.classList.remove("hidden");
       }
 
@@ -1198,6 +1773,8 @@
           }
           answerEl.textContent = "";
           sourcesEl.innerHTML = "";
+          pendingTurn = null;
+          closeSide();
           await refreshStudentChatHistory();
           await refreshStudentConversations();
         } catch (err) {
@@ -1209,8 +1786,13 @@
         studentConversationId = null;
         answerEl.textContent = "";
         sourcesEl.innerHTML = "";
-        studentChatHistoryEl.innerHTML = "";
         studentState.innerHTML = "";
+        pendingTurn = null;
+        threadMessages = [];
+        renderThread();
+        refreshStudentConversations();
+        closeSide();
+        document.getElementById("studentQuestion").focus();
       }
 
       async function deleteStudentConversation(id) {
@@ -1228,14 +1810,19 @@
         if (!bar || !token) return;
         try {
           const u = await api("/student/usage");
-          const wh = Number(u.local_wh) || 0;
-          const energy = wh >= 1000 ? `${(wh/1000).toFixed(2)} kWh` : wh >= 1 ? `${wh.toFixed(1)} Wh` : `${(wh*1000).toFixed(0)} mWh`;
-          const charges = Number(u.phone_charges) || 0;
-          const equiv = charges < 1 ? `${(charges*100).toFixed(0)} % ${st("ofAPhoneCharge")}` : `${charges.toFixed(1)} ${st("phoneCharges")}`;
-          document.getElementById("studentUsageSummary").innerHTML =
-            `<strong>${Number(u.total_tokens || 0).toLocaleString(studentUiLang === "en" ? "en-US" : "da-DK")}</strong> ${escapeHtml(st("tokensThisSession"))}`
-            + ` · ≈ <strong>${escapeHtml(energy)}</strong> ${escapeHtml(st("electricity"))}`
-            + ` · ≈ <strong>${escapeHtml(equiv)}</strong>`;
+          // One sentence: the session as a share of a phone charge, an average.
+          const locale = studentUiLang === "en" ? "en-US" : "da-DK";
+          const c = Number(u.average_phone_charges) || 0;
+          const charge = c < 0.01 ? st("usageChargeUnder")
+            : c < 1 ? st("usageChargePct").replace("{n}", String(Math.round(c * 100)))
+            : c < 1.05 ? st("usageChargeOne")
+            : st("usageChargeMany").replace("{n}", c < 10 ? c.toLocaleString(locale, { maximumFractionDigits: 1 }) : Math.round(c).toLocaleString(locale));
+          const tokens = `<span class="usage-muted">${Number(u.total_tokens || 0).toLocaleString(locale)} tokens</span>`;
+          document.getElementById("studentUsageSummary").innerHTML = Number(u.total_tokens || 0) > 0
+            ? `${escapeHtml(st("usageBarSession").replace("{x}", ""))}<strong>${escapeHtml(charge)}</strong> <span class="usage-muted">(${escapeHtml(st("usageAverageTag"))})</span> · ${tokens}`
+            : escapeHtml(st("usageEnergyPending"));
+          document.getElementById("studentEnergyHelp").textContent = studentUiLang === "en" ? "About the estimate" : "Om overslaget";
+          document.getElementById("studentEnergyExplanation").innerHTML = `<p>${escapeHtml(st("usageAverageNote"))}</p><a href="https://ml.energy/leaderboard/" target="_blank" rel="noopener noreferrer">${escapeHtml(st("usageEnergySource"))}</a>`;
           bar.classList.remove("hidden");
           document.body.classList.add("with-usage-bar");
         } catch (err) {
@@ -1245,6 +1832,13 @@
       }
 
       document.getElementById("studentNewConversationBtn").addEventListener("click", startNewStudentConversation);
+      document.getElementById("studentForgetBtn").addEventListener("click", async () => {
+        if (!confirm(st("forgetConfirm"))) return;
+        try {
+          await fetch("/student/forget-device", { method: "POST", credentials: "same-origin" });
+        } catch (err) { /* signing out below either way */ }
+        window.location.reload();
+      });
       document.getElementById("studentConversations").addEventListener("click", async (ev) => {
         const open = ev.target.closest("[data-open]");
         if (open) return openStudentConversation(open.getAttribute("data-open"));
@@ -1283,8 +1877,43 @@
       function clearStudyMode() {
         studentStudyMode = "";
         document.querySelectorAll("#studentStudyWrap .mode-chip")
-          .forEach((b) => b.classList.remove("active"));
+          .forEach((b) => b.classList.toggle("active", b.getAttribute("data-study") === ""));
+        updateMenuLabels();
       }
+
+      const STUDY_LABELS = { hint: "studyHint", smaller: "studySmaller", harder: "studyHarder", ask: "studyAsk" };
+      const SOURCE_LABELS = { course: "sourcesCourse", both: "sourcesBoth", ppl: "sourcesPpl" };
+
+      // The two menus show what is chosen; the study mode is marked while on.
+      function updateMenuLabels() {
+        const study = document.getElementById("studyMenuLabel");
+        if (study) study.textContent = st(STUDY_LABELS[studentStudyMode] || "studyMenuDefault");
+        document.getElementById("studyMenuBtn")?.classList.toggle("on", Boolean(studentStudyMode));
+        const sources = document.getElementById("sourcesMenuLabel");
+        if (sources) sources.textContent = st(SOURCE_LABELS[studentSources] || "sourcesCourse");
+      }
+
+      function closeMenus() {
+        document.querySelectorAll(".comp-pop").forEach((p) => p.classList.add("hidden"));
+        document.querySelectorAll("[data-menu-toggle]").forEach((b) => b.setAttribute("aria-expanded", "false"));
+      }
+
+      document.querySelectorAll("[data-menu-toggle]").forEach((btn) => {
+        btn.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          const pop = btn.nextElementSibling;
+          const opening = pop.classList.contains("hidden");
+          closeMenus();
+          if (opening) {
+            pop.classList.remove("hidden");
+            btn.setAttribute("aria-expanded", "true");
+          }
+        });
+      });
+      document.addEventListener("click", (ev) => {
+        if (!(ev.target instanceof Element) || !ev.target.closest(".comp-pop")) closeMenus();
+      });
+      document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") closeMenus(); });
 
       document.getElementById("studentStudyWrap").addEventListener("click", (ev) => {
         const chip = ev.target.closest("[data-study]");
@@ -1294,6 +1923,9 @@
         document.querySelectorAll("#studentStudyWrap .mode-chip").forEach((b) => {
           b.classList.toggle("active", b.getAttribute("data-study") === studentStudyMode);
         });
+        updateMenuLabels();
+        closeMenus();
+        document.getElementById("studentQuestion").focus();
       });
 
       document.getElementById("studentSourcesWrap").addEventListener("click", (ev) => {
@@ -1303,6 +1935,8 @@
         document.querySelectorAll("#studentSourcesWrap .mode-chip").forEach((b) => {
           b.classList.toggle("active", b.getAttribute("data-sources") === studentSources);
         });
+        updateMenuLabels();
+        closeMenus();
       });
 
       function userMessageHtml(content) {
@@ -1316,6 +1950,7 @@
         try {
           const data = await api(PORTAL ? "/student/library" : "/student/documents");
           const docs = data.documents || [];
+          document.getElementById("docsCount").textContent = docs.length ? `(${docs.length})` : "";
           if (!docs.length) {
             studentDocsEl.innerHTML = `<div class="small">${escapeHtml(st("noDocs"))}</div>`;
             return;
@@ -1330,28 +1965,110 @@
         }
       }
 
+      // Answers asked in this visit keep what the server does not store with
+      // a message: the texts they drew on, and how long they took. Keyed by
+      // conversation and the answer's number in it.
+      const answerExtras = new Map();
+      let threadMessages = [];
+      // The question on its way: shown at once, answered in place.
+      let pendingTurn = null;
+
+      function clockOf(iso) {
+        const d = new Date(iso);
+        if (Number.isNaN(d.getTime())) return "";
+        const locale = studentUiLang === "en" ? "en-GB" : "da-DK";
+        const today = new Date().toDateString() === d.toDateString();
+        return today
+          ? d.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })
+          : d.toLocaleString(locale, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+      }
+
+      function answerMeta(extra) {
+        if (!extra) return "RUCAI";
+        const used = Number(extra.data?.source_count) || 0;
+        const texts = used === 1 ? st("answerFromOneShort")
+          : used ? st("answerFromManyShort").replace("{n}", used) : st("answerNoSources");
+        const secs = st("answerSeconds").replace("{s}", extra.seconds.toLocaleString(studentUiLang === "en" ? "en-GB" : "da-DK", { maximumFractionDigits: 1 }));
+        return `RUCAI · ${texts} · ${secs}`;
+      }
+
+      function questionHtml(m) {
+        return `<div class="q-row"><div class="q-time">${escapeHtml(clockOf(m.created_at))}</div>`
+          + `<div class="q-bubble">${userMessageHtml(m.content)}</div></div>`;
+      }
+
+      function answerHtml(m, key) {
+        const extra = answerExtras.get(key);
+        const refs = extra ? citationRefsFromData(extra.data) : [];
+        return `<div class="a-block">`
+          + `<div class="a-meta"><span class="a-icon" aria-hidden="true"></span><span>${escapeHtml(answerMeta(extra))}</span></div>`
+          + `<div class="ai-answer">${markdownToHtml(m.content, refs, `src-${key}`)}</div>`
+          + `<div class="a-sources" data-sources-key="${escapeHtml(key)}"></div>`
+          + `<div class="a-actions"><button type="button" class="copy-btn">${escapeHtml(copyText("copy"))}</button></div>`
+          + `</div>`;
+      }
+
+      // One turn per question: the question on the right, the answer under
+      // it, read from the top. The last turn is at least a screen tall, so a
+      // new question can stand at the top while its answer comes in.
+      function renderThread() {
+        const turns = [];
+        let n = 0;
+        for (const m of threadMessages) {
+          if (m.role !== "assistant" || !turns.length) turns.push([]);
+          const key = `${studentConversationId}-${n}`;
+          if (m.role === "assistant") n += 1;
+          turns[turns.length - 1].push(m.role === "assistant" ? answerHtml(m, key) : questionHtml(m));
+        }
+        if (pendingTurn) {
+          const answer = pendingTurn.error
+            ? `<div class="a-block"><div class="a-meta"><span class="a-icon" aria-hidden="true"></span><span>RUCAI</span></div><div class="err">${escapeHtml(pendingTurn.error)}</div>`
+              + `<div class="a-actions"><button type="button" class="copy-btn retry-btn" id="retryAskBtn">${escapeHtml(st("retry"))}</button></div></div>`
+            : `<div class="a-block pending"><div class="a-meta"><span class="a-icon" aria-hidden="true"></span><span id="pendingMeta"></span></div>`
+              + `<div class="ai-answer" id="pendingAnswer"></div></div>`;
+          turns.push([questionHtml(pendingTurn), answer]);
+        }
+        studentChatHistoryEl.innerHTML = turns.map((parts) => `<div class="turn">${parts.join("")}</div>`).join("");
+        studentChatHistoryEl.querySelectorAll("[data-sources-key]").forEach((box) => {
+          const extra = answerExtras.get(box.dataset.sourcesKey);
+          if (extra) renderGroupedSources(box, extra.data, `src-${box.dataset.sourcesKey}`);
+        });
+        document.getElementById("chatMain").classList.toggle("is-empty", !turns.length);
+        if (pendingTurn && !pendingTurn.error) {
+          thinkingTarget = document.getElementById("pendingMeta");
+          startThinking(thinkingTarget, st("thinking"));
+        }
+        fitLastTurn();
+        scrollToLastTurn();
+      }
+
+      function fitLastTurn() {
+        const scroller = document.getElementById("chatScroll");
+        const turns = studentChatHistoryEl.querySelectorAll(".turn");
+        turns.forEach((el) => { el.style.minHeight = ""; });
+        const last = turns[turns.length - 1];
+        if (last) last.style.minHeight = `${Math.max(0, scroller.clientHeight - 30)}px`;
+      }
+
+      function scrollToLastTurn() {
+        const scroller = document.getElementById("chatScroll");
+        const last = studentChatHistoryEl.querySelector(".turn:last-child");
+        scroller.scrollTop = last ? Math.max(0, last.offsetTop - 12) : 0;
+      }
+      window.addEventListener("resize", fitLastTurn);
+
       async function refreshStudentChatHistory() {
         if (!studentConversationId) {
-          studentChatHistoryEl.innerHTML = `<div class="small">${escapeHtml(st("noMessages"))}</div>`;
+          threadMessages = [];
+          renderThread();
           return;
         }
         try {
           const data = await api(`/student/conversations/${studentConversationId}`);
-          const items = data.messages || [];
-          if (!items.length) {
-            studentChatHistoryEl.innerHTML = `<div class="small">${escapeHtml(st("noMessages"))}</div>`;
-            return;
-          }
-          studentChatHistoryEl.innerHTML = items.map((m) => `
-            <div class="history-item">
-              <div class="history-role">${escapeHtml(m.role === "assistant" ? "RUCAI" : st("you"))}</div>
-              <div>${m.role === "assistant" ? markdownToHtml(m.content) : userMessageHtml(m.content)}</div>
-              <div class="history-time">${escapeHtml(new Date(m.created_at).toLocaleString(studentUiLang === "en" ? "en-US" : "da-DK"))}</div>
-            </div>
-          `).join("");
-          studentChatHistoryEl.scrollTop = studentChatHistoryEl.scrollHeight;
+          threadMessages = data.messages || [];
+          renderThread();
         } catch (err) {
-          studentChatHistoryEl.innerHTML = `<div class="small err">${escapeHtml(err.message)}</div>`;
+          studentState.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
         }
       }
 
@@ -1435,6 +2152,7 @@
         if (token) {
           await refreshStudentChatHistory();
           await refreshStudentDocuments();
+          refreshStudentUsage();
         }
       }
 
@@ -1558,34 +2276,49 @@
           readDraftFile(ev.dataTransfer.files[0]);
         });
       })();
-      if (PORTAL) document.getElementById("studentDraftRow").classList.add("hidden");
+      if (PORTAL) {
+        document.getElementById("studentDraftRow").classList.add("hidden");
+        document.getElementById("studentDraftLabel").classList.add("hidden");
+      }
 
-      document.getElementById("studentAskBtn").addEventListener("click", async () => {
+      // The question shows in the thread at once, at the top of the screen,
+      // with "Thinking" where the answer will come; the box is ready for the
+      // next question. If it fails, the question goes back into the box.
+      async function askStudent() {
         const studentAskBtn = document.getElementById("studentAskBtn");
+        const questionEl = document.getElementById("studentQuestion");
         if (windowClosed) {
           await refreshOpenState();
           return;
         }
-        const busyTimer = startBusyButton(studentAskBtn, st("working"));
+        if (studentAskBtn.classList.contains("busy")) return;
+        const typed = questionEl.value.trim();
+        const message = studentDraft ? (typed || st("draftDefaultQuestion")) + draftBlock(studentDraft) : typed;
+        if (message.length > MAX_MESSAGE) {
+          studentState.innerHTML = `<span class="err">${escapeHtml(st("draftTooLong"))}</span>`;
+          return;
+        }
+        if (!message) {
+          studentState.innerHTML = `<span class="err">${escapeHtml(st("writeQuestion"))}</span>`;
+          return;
+        }
+        // No chooser: the server picks how many sources each question needs.
+        const k = "auto";
+        const draftSent = studentDraft;
+        studentState.innerHTML = "";
+        questionEl.value = "";
+        fitQuestionBox();
+        studentDraft = null;
+        renderDraftChip();
+        studentAskBtn.disabled = true;
+        studentAskBtn.classList.add("busy");
+        pendingTurn = { role: "user", content: message, created_at: new Date().toISOString() };
+        renderThread();
+        watchGpuWhileWaiting(true);
+        watchQueueWhileWaiting(true);
+        startLiveAnswer();
+        const started = performance.now();
         try {
-          const typed = document.getElementById("studentQuestion").value.trim();
-          const message = studentDraft ? (typed || st("draftDefaultQuestion")) + draftBlock(studentDraft) : typed;
-          if (message.length > MAX_MESSAGE) {
-            studentState.innerHTML = `<span class="err">${escapeHtml(st("draftTooLong"))}</span>`;
-            return;
-          }
-          // No chooser: the server picks how many sources each question needs.
-          const selectedK = "auto";
-          const k = selectedK === "auto" ? "auto" : Number(selectedK);
-          if (!message) {
-            studentState.innerHTML = `<span class="err">${escapeHtml(st("writeQuestion"))}</span>`;
-            return;
-          }
-          startThinking(studentState, st("thinking"));
-          watchGpuWhileWaiting(true);
-          watchQueueWhileWaiting(true);
-          answerEl.textContent = "";
-          sourcesEl.innerHTML = "";
           const answerLanguage = selectedStudentAnswerLanguage();
           const data = await api("/student/chat", {
             method: "POST",
@@ -1601,39 +2334,188 @@
               role_id: studentRoleId,
             }),
           });
-          stopThinking(studentState);
+          const seconds = (performance.now() - started) / 1000;
+          await finishLiveAnswer(String(data.answer || ""));
+          if (thinkingTarget) stopThinking(thinkingTarget);
           clearStudyMode();
-          // In words, not "kilder=2 | tekstuddrag=5": the student wants to know
-          // what the answer stands on, not the counters behind it.
-          const used = Number(data.source_count) || 0;
-          studentState.innerHTML = used
-            ? `<span class="ok">${escapeHtml(used === 1 ? st("answerFromOne") : st("answerFromMany").replace("{n}", used))}</span>`
-            : "";
-          renderGroupedSources(sourcesEl, data);
-          answerEl.innerHTML = markdownToHtml(data.answer || "", citationRefsFromData(data), "student-source-ref");
-          if (data.conversation_id) studentConversationId = Number(data.conversation_id);
+          if (data.conversation_id && Number(data.conversation_id) !== studentConversationId) {
+            studentConversationId = Number(data.conversation_id);
+          }
           if (data.role_id && data.role_id !== studentRoleId) {
             studentRoleId = data.role_id;
             renderStudentRoles();
           }
+          const n = threadMessages.filter((m) => m.role === "assistant").length;
+          answerExtras.set(`${studentConversationId}-${n}`, { data, seconds });
+          threadMessages = threadMessages.concat([
+            pendingTurn,
+            { role: "assistant", content: data.answer || "", created_at: new Date().toISOString() },
+          ]);
+          pendingTurn = null;
+          renderThread();
           await refreshStudentConversations();
           refreshStudentUsage();
-          document.getElementById("studentQuestion").value = "";
-          studentDraft = null;
-          renderDraftChip();
-          await refreshStudentChatHistory();
         } catch (err) {
-          stopThinking(studentState);
-          studentState.innerHTML = `<span class="err">${escapeHtml(err.message)}</span>`;
+          stopLiveAnswer();
+          if (thinkingTarget) stopThinking(thinkingTarget);
+          // The box stays ready for a new question; the failed one can be
+          // asked again from its own place in the thread.
+          pendingTurn = { ...pendingTurn, error: err.message, retry: { typed, draft: draftSent } };
+          renderThread();
         } finally {
+          stopLiveAnswer();
+          thinkingTarget = null;
           watchQueueWhileWaiting(false);
           watchGpuWhileWaiting(false);
-          stopBusyButton(studentAskBtn, busyTimer);
-          // stopBusyButton re-enables the button unconditionally; a window
-          // that closed mid-session has to switch it back off.
+          studentAskBtn.disabled = false;
+          studentAskBtn.classList.remove("busy");
+          // A window that closed mid-session has to switch the button back off.
           refreshOpenState();
         }
+      }
+
+      document.getElementById("studentAskBtn").addEventListener("click", askStudent);
+      studentChatHistoryEl.addEventListener("click", (ev) => {
+        if (!ev.target.closest("#retryAskBtn") || !pendingTurn?.retry) return;
+        const { typed, draft } = pendingTurn.retry;
+        document.getElementById("studentQuestion").value = typed;
+        studentDraft = draft;
+        askStudent();
       });
+
+      document.getElementById("studentPromptGuide").addEventListener("toggle", (ev) => {
+        document.getElementById("chatMain").classList.toggle("guide-open", ev.target.open);
+        if (ev.target.open) document.getElementById("chatScroll").scrollTop = 0;
+      });
+
+      // ---- The answer as it is written ----------------------------------------
+      // The model writes a few words at a time, and the server keeps what it
+      // has so far for this student (/student/live). The page asks for it
+      // while it waits and shows it word by word; the finished answer, with
+      // its sources, then takes its place.
+      let liveTimer = null;
+      let liveBusy = false;
+      let liveTarget = "";
+      let liveShown = 0;
+      let liveFrame = null;
+      let liveDone = null;
+
+      function startLiveAnswer() {
+        stopLiveAnswer();
+        liveTarget = "";
+        liveShown = 0;
+        liveTimer = setInterval(pollLiveAnswer, 450);
+      }
+
+      function stopLiveAnswer() {
+        clearInterval(liveTimer);
+        liveTimer = null;
+        cancelAnimationFrame(liveFrame);
+        liveFrame = null;
+        liveDone = null;
+      }
+
+      async function pollLiveAnswer() {
+        if (liveBusy) return;
+        liveBusy = true;
+        try {
+          const live = await api("/student/live");
+          const text = String(live.text || "");
+          if (!liveTimer || !text || text === liveTarget) return;
+          // A model asked a second time starts over.
+          if (!text.startsWith(liveTarget.slice(0, liveShown))) liveShown = 0;
+          liveTarget = text;
+          runReveal();
+        } catch (err) {
+          // Only a courtesy; the finished answer arrives either way.
+        } finally {
+          liveBusy = false;
+        }
+      }
+
+      // One step: catch up with what has arrived in about a third of a
+      // second, ending on a whole word.
+      function revealStep() {
+        const box = document.getElementById("pendingAnswer");
+        if (!box) return false;
+        if (liveShown < liveTarget.length) {
+          let next = Math.min(liveTarget.length, liveShown + Math.max(3, Math.ceil((liveTarget.length - liveShown) / 20)));
+          const space = liveTarget.slice(next).search(/\s/);
+          if (space > 0 && space < 24) next += space;
+          liveShown = next;
+          box.innerHTML = markdownToHtml(liveTarget.slice(0, liveShown));
+          if (thinkingTarget && thinkingTarget.dataset.writing !== "1") {
+            // Writing, not waiting: the queue has nothing more to say.
+            watchQueueWhileWaiting(false);
+            stopThinking(thinkingTarget);
+            startThinking(thinkingTarget, st("writing"));
+            thinkingTarget.dataset.writing = "1";
+          }
+        }
+        return liveShown < liveTarget.length;
+      }
+
+      function runReveal() {
+        if (liveFrame) return;
+        const loop = () => {
+          liveFrame = null;
+          if (revealStep()) {
+            liveFrame = requestAnimationFrame(loop);
+          } else if (liveDone) {
+            const done = liveDone;
+            liveDone = null;
+            done();
+          }
+        };
+        liveFrame = requestAnimationFrame(loop);
+      }
+
+      // The finished answer: written out from where the live text stopped,
+      // then handed over. A tab in the background has no animation frames,
+      // so it never waits more than a moment.
+      function finishLiveAnswer(answer) {
+        clearInterval(liveTimer);
+        liveTimer = null;
+        return new Promise((resolve) => {
+          if (!answer || !document.getElementById("pendingAnswer")) return resolve();
+          if (!answer.startsWith(liveTarget.slice(0, liveShown))) liveShown = 0;
+          liveTarget = answer;
+          const timeout = setTimeout(() => { stopLiveAnswer(); resolve(); }, 1500);
+          liveDone = () => { clearTimeout(timeout); resolve(); };
+          runReveal();
+        });
+      }
+
+      // The box grows with the question, up to a few lines, then scrolls.
+      function fitQuestionBox() {
+        const box = document.getElementById("studentQuestion");
+        box.style.height = "auto";
+        box.style.height = `${Math.min(box.scrollHeight, 220)}px`;
+        box.style.overflowY = box.scrollHeight > 220 ? "auto" : "hidden";
+      }
+      window.addEventListener("resize", fitQuestionBox);
+      const questionBox = document.getElementById("studentQuestion");
+      questionBox.addEventListener("input", fitQuestionBox);
+      // Enter sends, Shift+Enter is a new line -- on a keyboard. On a phone
+      // Enter stays a new line and the arrow sends.
+      const touchOnly = window.matchMedia("(pointer: coarse)").matches;
+      questionBox.addEventListener("keydown", (ev) => {
+        if (ev.key !== "Enter" || ev.shiftKey || ev.isComposing || touchOnly) return;
+        ev.preventDefault();
+        askStudent();
+      });
+
+      // Phones: the sidebar is a drawer.
+      function closeSide() {
+        document.body.classList.remove("side-open");
+        document.getElementById("sideOpenBtn").setAttribute("aria-expanded", "false");
+      }
+      document.getElementById("sideOpenBtn").addEventListener("click", () => {
+        const open = !document.body.classList.contains("side-open");
+        document.body.classList.toggle("side-open", open);
+        document.getElementById("sideOpenBtn").setAttribute("aria-expanded", String(open));
+      });
+      document.getElementById("sideScrim").addEventListener("click", closeSide);
 
 
       if (previewMode) {
@@ -1641,8 +2523,8 @@
         banner.id = "previewBanner";
         banner.style.cssText = "background:#0f8b8d;color:#fff;font-weight:700;font-size:13px;padding:8px 14px;border-radius:10px;margin-bottom:10px;";
         banner.textContent = studentUiLang === "en"
-          ? "Teacher preview — this is exactly what students see. Messages you send are stored in the shared chat history for this window."
-          : "Underviser-forhåndsvisning — det her er præcis, hvad de studerende ser. Beskeder, du sender, gemmes i chatvinduets fælles historik.";
+          ? "Teacher preview — this is exactly what students see. The conversations here are yours and only visible in this browser; the students' conversations are private and are not shown."
+          : "Underviser-forhåndsvisning — det her er præcis, hvad de studerende ser. Samtalerne her er dine og kan kun ses i denne browser; de studerendes samtaler er private og vises ikke.";
         const wrap = document.querySelector(".wrap");
         if (wrap) wrap.prepend(banner);
       }

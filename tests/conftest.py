@@ -8,6 +8,16 @@ from app.config import Settings
 
 
 @pytest.fixture(autouse=True)
+def _isolate_model_provider_from_local_dotenv(monkeypatch):
+    # Auth and accounting can load .env independently of main.load_settings.
+    # A developer's active SDU connection must never affect offline tests.
+    for name in ("LLM_PROVIDER", "LLM_PROVIDER_STUDENT", "LLM_PROVIDER_INTERVIEWTEST",
+                 "LLM_PROVIDER_ARTIKELTEST", "SDU_AI_API_KEY", "SDU_AI_MODEL",
+                 "SDU_AI_BASE_URL", "SDU_AI_REASONING_EFFORT", "SDU_AI_FALLBACK"):
+        monkeypatch.setenv(name, "")
+
+
+@pytest.fixture(autouse=True)
 def _no_usage_rows_in_a_real_database(monkeypatch):
     """Token accounting writes a row per generation through its own database
     connection. Run on the server, the test suite used to leave its fake
@@ -58,6 +68,9 @@ def client(monkeypatch, tmp_path: Path):
     # A window has no bots of its own unless a test gives it some: the plain
     # course chat every window was before roles.
     monkeypatch.setattr(main, "list_instance_roles", lambda conn, instance_id: [])
+    # Nothing switched off in the students' system prompt, and not locked.
+    monkeypatch.setattr(main, "get_course_prompt_settings", lambda conn, course_id: {"parts_off": [], "approved_prompt": None})
+    monkeypatch.setattr(main, "set_course_prompt_settings", lambda conn, course_id, **kw: None)
     # An empty library with nothing on its way in, unless a test fills it:
     # every upload has room.
     monkeypatch.setattr(main, "library_documents", lambda conn, owner: [])

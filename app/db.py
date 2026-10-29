@@ -161,8 +161,8 @@ def ensure_schema(settings: Settings) -> None:
             # The Zotero item a text was fetched from: fetching the same
             # collection again finds it, and the reference came from Zotero.
             cur.execute("ALTER TABLE documents ADD COLUMN IF NOT EXISTS zotero_key TEXT;")
-            # A teacher's Zotero connection: their key, encrypted like the
-            # OpenRouter key, and whose library it opens.
+            # A teacher's Zotero connection: their key, stored encrypted,
+            # and whose library it opens.
             cur.execute(
                 """
                 CREATE TABLE IF NOT EXISTS zotero_accounts (
@@ -469,6 +469,24 @@ def ensure_schema(settings: Settings) -> None:
                 cur.execute(
                     "ALTER TABLE courses ADD COLUMN workspace_type TEXT NOT NULL DEFAULT 'teaching';"
                 )
+            # The parts of the students' system prompt the teacher has
+            # switched off, and what the prompt stood on when they locked it
+            # (a signature; main._prompt_lock_signature).
+            for column, ddl in (
+                ("parts_off", "ALTER TABLE course_prompts ADD COLUMN parts_off TEXT NOT NULL DEFAULT '';"),
+                ("approved_prompt", "ALTER TABLE course_prompts ADD COLUMN approved_prompt TEXT;"),
+            ):
+                cur.execute(
+                    """
+                    SELECT EXISTS (
+                        SELECT 1 FROM information_schema.columns
+                        WHERE table_name = 'course_prompts' AND column_name = %s
+                    );
+                    """,
+                    (column,),
+                )
+                if not cur.fetchone()[0]:
+                    cur.execute(ddl)
             for column, ddl in (
                 ("term_year", "ALTER TABLE courses ADD COLUMN term_year INTEGER;"),
                 ("term_season", "ALTER TABLE courses ADD COLUMN term_season TEXT;"),
@@ -616,8 +634,7 @@ def ensure_schema(settings: Settings) -> None:
             )
             # Each teacher's own model. The single row above used to hold the
             # choice for the whole platform, so one teacher switching to a
-            # hosted model switched everyone; it now keeps only the shared
-            # OpenRouter key.
+            # hosted model switched everyone.
             cur.execute(
                 """
                 CREATE TABLE IF NOT EXISTS user_llm_settings (
@@ -636,6 +653,17 @@ def ensure_schema(settings: Settings) -> None:
                 WHERE id = 1 AND updated_by IS NOT NULL
                 ON CONFLICT (username) DO NOTHING;
                 """
+            )
+            # OpenRouter was taken out of RUCAI on 2026-10-23. Its shared key
+            # is deleted, and a teacher who had chosen it gets the server's
+            # default, as one who has chosen nothing does.
+            cur.execute(
+                "UPDATE llm_settings SET api_key_encrypted = NULL, api_key_hint = NULL, provider = 'ollama' "
+                "WHERE api_key_encrypted IS NOT NULL OR api_key_hint IS NOT NULL OR provider = 'openrouter';"
+            )
+            cur.execute(
+                "UPDATE user_llm_settings SET provider = 'ollama', chat_model = NULL, updated_at = NOW() "
+                "WHERE provider = 'openrouter';"
             )
             cur.execute(
                 """
@@ -781,6 +809,16 @@ def ensure_schema(settings: Settings) -> None:
                 ALTER TABLE student_chat_conversations ADD COLUMN IF NOT EXISTS role_id BIGINT
                 REFERENCES instance_roles(id) ON DELETE SET NULL;
                 """
+            )
+            # Whose conversation it is: a hash of the key in the student's
+            # browser. Everyone in a window shares its login, so without it
+            # every student could read every other student's conversations
+            # and drafts. Conversations from before have none and are shown
+            # to no student.
+            cur.execute("ALTER TABLE student_chat_conversations ADD COLUMN IF NOT EXISTS owner_key TEXT;")
+            cur.execute(
+                "CREATE INDEX IF NOT EXISTS idx_student_chat_conversations_owner "
+                "ON student_chat_conversations(instance_id, owner_key);"
             )
             cur.execute(
                 """
@@ -1000,7 +1038,13 @@ def list_courses(conn: psycopg.Connection, owner_username: str) -> list[dict[str
         cur.execute(
             """
             SELECT id, owner_username, title, description, is_active, is_locked, created_at, workspace_type,
-                   term_year, term_season
+                   term_year, term_season,
+                   (SELECT count(*) FROM documents d WHERE d.course_id = courses.id AND d.kind = 'material'),
+                   (SELECT count(*) FROM bot_instances b WHERE b.source_course_id = courses.id AND b.is_active),
+                   (SELECT count(DISTINCT sc.owner_key)
+                      FROM student_chat_conversations sc
+                      JOIN bot_instances b ON b.id = sc.instance_id
+                     WHERE b.source_course_id = courses.id AND sc.owner_key IS NOT NULL)
             FROM courses
             WHERE owner_username = %s
               AND workspace_type <> 'library'
@@ -1011,7 +1055,19 @@ def list_courses(conn: psycopg.Connection, owner_username: str) -> list[dict[str
             (owner_username,),
         )
         rows = cur.fetchall()
-    return [_course_row_to_dict(row) for row in rows]
+    # What the overview table says about each course: its texts, the chat
+    # windows open to students, and how many students have used them.
+    # Students have no accounts, so a student is a browser (owner_key);
+    # conversations from before owner_key existed are not counted.
+    return [
+        {
+            **_course_row_to_dict(row[:10]),
+            "text_count": int(row[10]),
+            "window_count": int(row[11]),
+            "student_count": int(row[12]),
+        }
+        for row in rows
+    ]
 
 
 def update_course_info(
@@ -1551,6 +1607,50 @@ def upsert_course_prompt(
         )
 
 
+def get_course_prompt_settings(conn: psycopg.Connection, course_id: int) -> dict[str, object]:
+    """The parts switched off in the students' system prompt, and the
+    signature of the prompt the teacher locked (None: not locked)."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT parts_off, approved_prompt FROM course_prompts WHERE course_id = %s LIMIT 1;",
+            (course_id,),
+        )
+        row = cur.fetchone()
+    if not row:
+        return {"parts_off": [], "approved_prompt": None}
+    return {"parts_off": [p for p in str(row[0] or "").split(",") if p], "approved_prompt": row[1]}
+
+
+def set_course_prompt_settings(
+    conn: psycopg.Connection,
+    course_id: int,
+    parts_off: Optional[list[str]] = None,
+    approved_prompt: Optional[str] = None,
+    set_approved: bool = False,
+) -> None:
+    """Changes what is given; a course with no saved instructions gets a row
+    with none, which reads as the default instructions."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO course_prompts (course_id, editable_instructions)
+            VALUES (%s, '')
+            ON CONFLICT (course_id) DO NOTHING;
+            """,
+            (course_id,),
+        )
+        if parts_off is not None:
+            cur.execute(
+                "UPDATE course_prompts SET parts_off = %s, updated_at = NOW() WHERE course_id = %s;",
+                (",".join(parts_off), course_id),
+            )
+        if set_approved:
+            cur.execute(
+                "UPDATE course_prompts SET approved_prompt = %s, updated_at = NOW() WHERE course_id = %s;",
+                (approved_prompt, course_id),
+            )
+
+
 def clear_chunks(conn: psycopg.Connection, document_id: int) -> None:
     with conn.cursor() as cur:
         cur.execute("DELETE FROM chunks WHERE document_id = %s;", (document_id,))
@@ -1866,6 +1966,8 @@ def summarise_usage(
     totals = {
         "local_tokens": 0,
         "remote_tokens": 0,
+        "sdu_input_tokens": 0,
+        "sdu_output_tokens": 0,
         "remote_cost_usd": 0.0,
         "requests": 0,
         "seconds": 0.0,
@@ -1873,6 +1975,9 @@ def summarise_usage(
     for provider, inp, out, cost, count, seconds in rows:
         key = "remote" if provider in ("openrouter", "sdu") else "local"
         totals[f"{key}_tokens"] += int(inp) + int(out)
+        if provider == "sdu":
+            totals["sdu_input_tokens"] += int(inp)
+            totals["sdu_output_tokens"] += int(out)
         if key == "remote":
             totals["remote_cost_usd"] += float(cost)
         totals["requests"] += int(count)
@@ -2028,23 +2133,24 @@ def delete_chat_messages_for_course(conn: psycopg.Connection, course_id: int) ->
 
 
 def create_student_conversation(
-    conn: psycopg.Connection, instance_id: int, title: str, role_id: Optional[int] = None
+    conn: psycopg.Connection, instance_id: int, title: str, role_id: Optional[int] = None, *, owner_key: str
 ) -> int:
     with conn.cursor() as cur:
         cur.execute(
-            "INSERT INTO student_chat_conversations (instance_id, title, role_id) VALUES (%s, %s, %s) RETURNING id;",
-            (instance_id, (title or "").strip()[:SPARRING_TITLE_CHARS], role_id),
+            "INSERT INTO student_chat_conversations (instance_id, title, role_id, owner_key) "
+            "VALUES (%s, %s, %s, %s) RETURNING id;",
+            (instance_id, (title or "").strip()[:SPARRING_TITLE_CHARS], role_id, owner_key),
         )
         return int(cur.fetchone()[0])
 
 
 def get_student_conversation_role(
-    conn: psycopg.Connection, instance_id: int, conversation_id: int
+    conn: psycopg.Connection, instance_id: int, conversation_id: int, *, owner_key: str
 ) -> Optional[int]:
     with conn.cursor() as cur:
         cur.execute(
-            "SELECT role_id FROM student_chat_conversations WHERE id = %s AND instance_id = %s;",
-            (conversation_id, instance_id),
+            "SELECT role_id FROM student_chat_conversations WHERE id = %s AND instance_id = %s AND owner_key = %s;",
+            (conversation_id, instance_id, owner_key),
         )
         row = cur.fetchone()
     return int(row[0]) if row and row[0] is not None else None
@@ -2119,18 +2225,18 @@ def get_instance_role(conn: psycopg.Connection, instance_id: int, role_id: int) 
     return {"id": int(r[0]), "name": r[1], "description": r[2], "effective_system_prompt_snapshot": r[3]}
 
 
-def list_student_conversations(conn: psycopg.Connection, instance_id: int) -> list[dict[str, Any]]:
+def list_student_conversations(conn: psycopg.Connection, instance_id: int, *, owner_key: str) -> list[dict[str, Any]]:
     with conn.cursor() as cur:
         cur.execute(
             """
             SELECT c.id, c.title, c.updated_at, COUNT(m.id), c.role_id
             FROM student_chat_conversations c
             LEFT JOIN student_chat_messages m ON m.conversation_id = c.id
-            WHERE c.instance_id = %s
+            WHERE c.instance_id = %s AND c.owner_key = %s
             GROUP BY c.id
             ORDER BY c.updated_at DESC;
             """,
-            (instance_id,),
+            (instance_id, owner_key),
         )
         rows = cur.fetchall()
     return [
@@ -2146,12 +2252,12 @@ def list_student_conversations(conn: psycopg.Connection, instance_id: int) -> li
 
 
 def get_student_conversation(
-    conn: psycopg.Connection, instance_id: int, conversation_id: int
+    conn: psycopg.Connection, instance_id: int, conversation_id: int, *, owner_key: str
 ) -> Optional[list[dict[str, Any]]]:
     with conn.cursor() as cur:
         cur.execute(
-            "SELECT 1 FROM student_chat_conversations WHERE id = %s AND instance_id = %s;",
-            (conversation_id, instance_id),
+            "SELECT 1 FROM student_chat_conversations WHERE id = %s AND instance_id = %s AND owner_key = %s;",
+            (conversation_id, instance_id, owner_key),
         )
         if cur.fetchone() is None:
             return None
@@ -2171,23 +2277,23 @@ def get_student_conversation(
 
 
 def rename_student_conversation(
-    conn: psycopg.Connection, instance_id: int, conversation_id: int, title: str
+    conn: psycopg.Connection, instance_id: int, conversation_id: int, title: str, *, owner_key: str
 ) -> bool:
     with conn.cursor() as cur:
         cur.execute(
-            "UPDATE student_chat_conversations SET title = %s WHERE id = %s AND instance_id = %s;",
-            ((title or "").strip()[:SPARRING_TITLE_CHARS], conversation_id, instance_id),
+            "UPDATE student_chat_conversations SET title = %s WHERE id = %s AND instance_id = %s AND owner_key = %s;",
+            ((title or "").strip()[:SPARRING_TITLE_CHARS], conversation_id, instance_id, owner_key),
         )
         return cur.rowcount > 0
 
 
 def delete_student_conversation(
-    conn: psycopg.Connection, instance_id: int, conversation_id: int
+    conn: psycopg.Connection, instance_id: int, conversation_id: int, *, owner_key: str
 ) -> bool:
     with conn.cursor() as cur:
         cur.execute(
-            "DELETE FROM student_chat_conversations WHERE id = %s AND instance_id = %s;",
-            (conversation_id, instance_id),
+            "DELETE FROM student_chat_conversations WHERE id = %s AND instance_id = %s AND owner_key = %s;",
+            (conversation_id, instance_id, owner_key),
         )
         return cur.rowcount > 0
 
@@ -2218,18 +2324,22 @@ def list_student_chat_messages_for_instance(
     conn: psycopg.Connection,
     instance_id: int,
     limit: int = 100,
+    *,
+    owner_key: str,
 ) -> list[dict[str, Any]]:
+    """This student's own messages in the window -- never the class's."""
     capped_limit = max(1, min(limit, 500))
     with conn.cursor() as cur:
         cur.execute(
             """
-            SELECT id, role, content, created_at
-            FROM student_chat_messages
-            WHERE instance_id = %s
-            ORDER BY created_at ASC
+            SELECT m.id, m.role, m.content, m.created_at
+            FROM student_chat_messages m
+            JOIN student_chat_conversations c ON c.id = m.conversation_id
+            WHERE m.instance_id = %s AND c.owner_key = %s
+            ORDER BY m.created_at ASC
             LIMIT %s;
             """,
-            (instance_id, capped_limit),
+            (instance_id, owner_key, capped_limit),
         )
         rows = cur.fetchall()
 
@@ -2244,17 +2354,23 @@ def list_student_chat_messages_for_instance(
     ]
 
 
-def delete_student_chat_messages_for_instance(conn: psycopg.Connection, instance_id: int) -> int:
+def delete_student_chat_messages_for_instance(conn: psycopg.Connection, instance_id: int, *, owner_key: str) -> int:
+    """This student's own conversations in the window, with their messages."""
     with conn.cursor() as cur:
         cur.execute(
             """
-            DELETE FROM student_chat_messages
-            WHERE instance_id = %s
-            RETURNING id;
+            DELETE FROM student_chat_messages m
+            USING student_chat_conversations c
+            WHERE m.conversation_id = c.id AND m.instance_id = %s AND c.owner_key = %s
+            RETURNING m.id;
             """,
-            (instance_id,),
+            (instance_id, owner_key),
         )
         rows = cur.fetchall()
+        cur.execute(
+            "DELETE FROM student_chat_conversations WHERE instance_id = %s AND owner_key = %s;",
+            (instance_id, owner_key),
+        )
     return len(rows)
 
 
@@ -2869,28 +2985,6 @@ def upsert_llm_settings(
                 (api_key_encrypted, api_key_hint, updated_by),
             )
     return get_llm_settings(conn, updated_by) or {}
-
-
-def clear_llm_api_key(conn: psycopg.Connection) -> bool:
-    """Remove the shared key. Everyone who had chosen a hosted model falls
-    back to the local default rather than failing on their next question."""
-    with conn.cursor() as cur:
-        cur.execute(
-            """
-            UPDATE llm_settings
-            SET api_key_encrypted = NULL,
-                api_key_hint = NULL,
-                updated_at = NOW()
-            WHERE id = 1
-            RETURNING id;
-            """
-        )
-        row = cur.fetchone()
-        cur.execute(
-            "UPDATE user_llm_settings SET provider = 'ollama', chat_model = NULL, updated_at = NOW()"
-            " WHERE provider = 'openrouter';"
-        )
-    return bool(row)
 
 
 def sample_document_chunks(

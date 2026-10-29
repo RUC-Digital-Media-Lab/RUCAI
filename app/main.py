@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import secrets
 from itertools import zip_longest
 import hmac
 import json
@@ -13,7 +14,7 @@ import time
 import httpx
 from datetime import datetime
 from secrets import choice
-from typing import Callable, List, Literal, Optional, Union
+from typing import Callable, Collection, List, Literal, Optional, Union
 from pathlib import Path
 from threading import Lock, Thread
 
@@ -99,7 +100,6 @@ from .db import (
     update_course_info,
     update_course_meta,
     count_active_instances_for_course,
-    clear_llm_api_key,
     get_llm_settings,
     upsert_llm_settings,
     create_exercise,
@@ -137,6 +137,7 @@ from .db import (
     add_documents_to_instance,
     remove_documents_from_instance,
     get_course_prompt,
+    get_course_prompt_settings,
     get_document,
     get_chunk_content,
     get_instance_chunk_content,
@@ -193,6 +194,7 @@ from .db import (
     copy_block_chunks_to_instance,
     update_document_display_name,
     upsert_course_prompt,
+    set_course_prompt_settings,
 )
 from .ingest import detect_scan_mode, ingest_document, place_in_plan, process_ingest_job
 from . import moodle_import
@@ -203,11 +205,10 @@ from . import opening_hours as hours
 from . import usage as usage_meter
 from .llm import (
     OLLAMA_RECOMMENDED_MODELS,
+    answer_source,
     list_installed_ollama_models,
-    OPENROUTER_RECOMMENDED_MODELS,
     LlmConfig,
     LlmError,
-    sanitize_api_key,
     generate_answer,
     generate_with_config,
     chat_with_config,
@@ -231,11 +232,17 @@ from .prompts import (
     LOCKED_SAFETY_BLOCK,
     LOCKED_SAFETY_BLOCK_DA,
     LOCKED_SAFETY_BLOCK_EN,
+    STUDENT_GUARDRAILS_DA,
+    STUDENT_GUARDRAILS_EN,
     compose_system_prompt,
+    compose_system_prompt_parts,
+    SWITCHABLE_PARTS,
+    _is_stock_default,
     to_student_editable_instructions,
 )
 from .search import (
     instance_documents,
+    instance_text_labels,
     list_instance_representative_chunks,
     search_chunks,
     search_instance_chunks,
@@ -296,7 +303,17 @@ async def attribute_usage(request, call_next):
     usage_meter.current_user.set(
         student_key_for_token(token) if student_route else username_for_token(token)
     )
-    return await call_next(request)
+    # Whether SDU or the local stand-in answered, for the page's notice.
+    source: dict[str, str] = {}
+    answer_source.set(source)
+    response = await call_next(request)
+    if source.get("source"):
+        response.headers["X-RUCAI-Answered-By"] = source["source"]
+    # Pages are always fetched fresh: a tab kept open across a deploy showed
+    # the old usage bar long after the new one was live.
+    if (response.headers.get("content-type") or "").startswith("text/html"):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
 # rucai.dk/interviewtest: a proof of concept with its own login and course.
 from .interviewtest import router as interviewtest_router  # noqa: E402
 
@@ -615,6 +632,11 @@ def edit_template(
     }
 
 
+def _course_parts_off(course_id: int) -> list[str]:
+    with get_connection(load_settings()) as conn:
+        return list(get_course_prompt_settings(conn, course_id)["parts_off"])
+
+
 @app.post("/templates/try")
 def try_template(req: TemplateTryRequest, username: str = Depends(require_auth)) -> dict[str, object]:
     """A role tried out before it is saved: it answers from the course's texts
@@ -634,6 +656,7 @@ def try_template(req: TemplateTryRequest, username: str = Depends(require_auth))
             history=[t.model_dump() for t in req.history],
             language=language,
             audience="student",
+            parts_off=_course_parts_off(int(course["id"])),
         )
     except httpx.HTTPError as exc:
         raise _llm_http_error(exc, language) from exc
@@ -695,17 +718,15 @@ class RuntimeModelRequest(BaseModel):
 
 
 class LlmTestRequest(BaseModel):
-    """Optional draft config so a key can be validated before it is saved."""
+    """An unsaved choice, so it can be tried before it is saved."""
 
-    provider: Optional[Literal["ollama", "openrouter"]] = None
+    provider: Optional[Literal["ollama", "sdu"]] = None
     chat_model: Optional[str] = Field(default=None, max_length=200)
-    api_key: Optional[str] = Field(default=None, max_length=400)
 
 
 class LlmSettingsRequest(BaseModel):
-    provider: Literal["ollama", "openrouter"] = "ollama"
+    provider: Literal["ollama", "sdu"] = "ollama"
     chat_model: str = Field(default="", max_length=200)
-    api_key: Optional[str] = Field(default=None, max_length=400)
 
 
 @app.on_event("startup")
@@ -929,16 +950,6 @@ def _chat_model_choices(settings) -> list[dict[str, str]]:
     return [{"id": name, "label": labels.get(name, name)} for name in chosen]
 
 
-def _is_admin(username: Optional[str]) -> bool:
-    """RUCAI's administrators, named in the server's environment rather than
-    in a profile a user can edit themselves."""
-    admins = {u.strip() for u in os.getenv("RUCAI_ADMINS", "").split(",") if u.strip()}
-    return bool(username) and username in admins
-
-
-KEY_ADMIN_ONLY = "Only the administrator can change the shared API key."
-
-
 def _llm_settings_payload(settings, username: Optional[str] = None) -> dict[str, object]:
     stored = None
     try:
@@ -949,7 +960,6 @@ def _llm_settings_payload(settings, username: Optional[str] = None) -> dict[str,
 
     provider = str((stored or {}).get("provider") or "ollama")
     chat_model = str((stored or {}).get("chat_model") or "")
-    hint = str((stored or {}).get("api_key_hint") or "")
     # What actually answers, which may be SDU's model when the teacher has
     # not chosen one of their own -- the stored choice alone said "Gemma".
     try:
@@ -957,52 +967,43 @@ def _llm_settings_payload(settings, username: Optional[str] = None) -> dict[str,
         active = {"provider": effective.provider, "model": effective.model}
     except Exception:
         active = {"provider": provider, "model": chat_model or str(settings.chat_model or "")}
+    try:
+        student_config = _student_llm_config(settings, username)
+    except LlmError:
+        student_config = LlmConfig(provider="ollama", model=settings.chat_model)
     return {
         "active": active,
-        "provider": provider,
-        "chat_model": chat_model or (settings.chat_model if provider == "ollama" else ""),
-        "has_api_key": bool((stored or {}).get("api_key_encrypted")),
-        # The key is shared by every teacher and paid for on one account;
-        # anyone can choose a model, only an administrator can change the key.
-        "can_manage_key": _is_admin(username),
-        "api_key_hint": hint,
+        "provider": active["provider"],
+        "chat_model": active["model"],
         "updated_by": (stored or {}).get("updated_by"),
         "updated_at": (stored or {}).get("updated_at"),
         "ollama_models": _chat_model_choices(settings),
-        "openrouter_models": OPENROUTER_RECOMMENDED_MODELS,
+        "sdu_models": ([{"id": config.model, "label": config.model.split("/")[-1]}]
+                       if (config := sdu_llm_config()) else []),
+        "student_model": {"provider": student_config.provider, "model": student_config.model},
         "embedding_note": (
-            "Embeddings køres altid lokalt (bge-m3). Kun chat-svar sendes til den valgte udbyder."
+            "Søgeindekset dannes lokalt med bge-m3. Ved brug af SDU behandles spørgsmål, "
+            "samtalehistorik og relevante tekstuddrag hos SDU i Danmark."
         ),
     }
 
 
 def _draft_llm_config(req: "LlmTestRequest", settings) -> LlmConfig:
-    """Build a config from unsaved form values, reusing the stored key when
-    the teacher is only changing the model."""
+    """Build a config from unsaved form values."""
     provider = req.provider or "ollama"
     model = (req.chat_model or "").strip()
     if provider == "ollama":
         return LlmConfig(provider="ollama", model=model or _normalize_chat_model(str(settings.chat_model or "")))
 
-    api_key = sanitize_api_key(req.api_key) if (req.api_key or "").strip() else ""
-    if not api_key:
-        stored = None
-        try:
-            with get_connection(settings) as conn:
-                # Only the shared key is needed here, not anyone's model.
-                stored = get_llm_settings(conn)
-        except Exception:
-            stored = None
-        encrypted = (stored or {}).get("api_key_encrypted")
-        if not encrypted:
-            raise LlmError("Indsæt en OpenRouter API-nøgle, før du tester forbindelsen.")
-        try:
-            api_key = decrypt_secret(str(encrypted))
-        except SecretsError as exc:
-            raise LlmError(str(exc)) from exc
-    if not model:
-        model = OPENROUTER_RECOMMENDED_MODELS[0]["id"]
-    return LlmConfig(provider="openrouter", model=model, api_key=api_key)
+    if provider == "sdu":
+        config = sdu_llm_config()
+        if not config:
+            raise LlmError("SDU-modellen er ikke konfigureret på serveren. Kontakt administratoren.")
+        if model and model != config.model:
+            raise LlmError("Vælg den SDU-model, der er konfigureret på serveren.")
+        return config
+
+    raise LlmError("Ukendt udbyder.")
 
 
 @app.get("/settings/llm")
@@ -1015,34 +1016,15 @@ def update_llm_settings(req: LlmSettingsRequest, username: str = Depends(require
     settings = load_settings()
     provider = req.provider
     model = (req.chat_model or "").strip()
-    raw_key = (req.api_key or "").strip()
 
-    encrypted = None
-    hint = None
-    replace_key = False
-    if raw_key and not _is_admin(username):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=KEY_ADMIN_ONLY)
-    if raw_key:
+    if provider == "sdu":
         try:
-            raw_key = sanitize_api_key(raw_key)
+            config = _draft_llm_config(LlmTestRequest(provider="sdu", chat_model=model), settings)
         except LlmError as exc:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
-        try:
-            encrypted = encrypt_secret(raw_key)
-        except SecretsError as exc:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
-        hint = mask_secret(raw_key)
-        replace_key = True
+        model = config.model
 
     with get_connection(settings) as conn:
-        existing = get_llm_settings(conn, username)
-        if provider == "openrouter" and not replace_key and not (existing or {}).get("api_key_encrypted"):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Tilføj en OpenRouter API-nøgle, før du vælger OpenRouter som udbyder.",
-            )
-        if provider == "openrouter" and not model:
-            model = OPENROUTER_RECOMMENDED_MODELS[0]["id"]
         if provider == "ollama" and not model:
             model = _normalize_chat_model(str(settings.chat_model or ""))
         upsert_llm_settings(
@@ -1050,27 +1032,12 @@ def update_llm_settings(req: LlmSettingsRequest, username: str = Depends(require
             provider=provider,
             chat_model=model,
             updated_by=username,
-            api_key_encrypted=encrypted,
-            api_key_hint=hint,
-            replace_key=replace_key,
         )
         conn.commit()
 
     # Keep the legacy env-based selector in sync for local Ollama.
     if provider == "ollama" and model:
         os.environ["CHAT_MODEL"] = model
-    return _llm_settings_payload(load_settings(), username)
-
-
-@app.delete("/settings/llm/key")
-def remove_llm_api_key(username: str = Depends(require_auth)) -> dict[str, object]:
-    # Removing it would take OpenRouter away from every teacher at once.
-    if not _is_admin(username):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=KEY_ADMIN_ONLY)
-    settings = load_settings()
-    with get_connection(settings) as conn:
-        clear_llm_api_key(conn)
-        conn.commit()
     return _llm_settings_payload(load_settings(), username)
 
 
@@ -1088,7 +1055,8 @@ def test_llm_settings(
     started = time.monotonic()
     try:
         answer = generate_with_config(
-            "Svar kun med ordet: OK", settings, config
+            "Svar kun med ordet: OK", settings, config,
+            **({"allow_fallback": False} if config.provider == "sdu" else {}),
         )
     except LlmError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
@@ -1146,6 +1114,7 @@ def _student_prompt_for_window(conn, course: dict, language: str, block_id: Opti
     if block_id:
         block = get_block(conn, int(block_id), int(course["id"]))
         session_text = str((block or {}).get("description") or "")
+    parts_off = get_course_prompt_settings(conn, int(course["id"]))["parts_off"]
 
     def student_prompt(instructions: str) -> str:
         return compose_system_prompt(
@@ -1156,8 +1125,14 @@ def _student_prompt_for_window(conn, course: dict, language: str, block_id: Opti
             language=language,
             workspace_type=_workspace_type(course),
             session_text=session_text,
+            parts_off=parts_off,
         )
 
+    # The same prompt in parts, for the teacher's page.
+    student_prompt.parts = lambda instructions: _student_prompt_parts(  # type: ignore[attr-defined]
+        instructions, str(course.get("title") or ""), str(course.get("description") or ""),
+        language, _workspace_type(course), parts_off, session_text=session_text,
+    )
     return student_prompt
 
 
@@ -1176,7 +1151,10 @@ def preview_window_prompts(req: WindowPromptPreviewRequest, username: str = Depe
     course = _active_course_for_request(username)
     with get_connection(settings) as conn:
         student_prompt = _student_prompt_for_window(conn, course, language, req.block_id)
-        return {"prompts": [student_prompt(text.strip()) for text in req.instructions]}
+        return {
+            "prompts": [student_prompt(text.strip()) for text in req.instructions],
+            "parts": [student_prompt.parts(text.strip()) for text in req.instructions],
+        }
 
 
 @app.post("/instances")
@@ -1903,7 +1881,7 @@ def student_instance(
             "source_course_id": item.get("source_course_id"),
             "model": config.model,
             "model_is_local": config.provider == "ollama",
-            # Where it runs, for the line under the chat: our server, SDU's, or OpenRouter.
+            # Where it runs, for the line under the chat: our server or SDU's.
             "model_host": config.provider,
             **hours.status(slots),
             "preview": is_preview_token(_bearer_token(authorization)),
@@ -2058,11 +2036,18 @@ def _usage_totals(row: Optional[dict[str, object]]) -> Optional[dict[str, object
         "local_tokens": local,
         "remote_tokens": remote,
         "total_tokens": local + remote,
+        "sdu_input_tokens": int(row.get("sdu_input_tokens") or 0),
+        "sdu_output_tokens": int(row.get("sdu_output_tokens") or 0),
+        "sdu_tokens": int(row.get("sdu_input_tokens") or 0) + int(row.get("sdu_output_tokens") or 0),
+        "sdu_energy_estimate": usage_meter.sdu_energy_estimate(int(row.get("sdu_output_tokens") or 0)),
         "local_wh": round(local * usage_meter.WH_PER_TOKEN_LOCAL, 4),
         "remote_cost_usd": round(float(row.get("remote_cost_usd") or 0.0), 6),
         "seconds": round(float(row.get("seconds") or 0.0), 1),
         "phone_charges": round(
             local * usage_meter.WH_PER_TOKEN_LOCAL / usage_meter.WH_PER_PHONE_CHARGE, 4
+        ),
+        **usage_meter.energy_summary(
+            local * usage_meter.WH_PER_TOKEN_LOCAL, int(row.get("sdu_output_tokens") or 0)
         ),
     }
 
@@ -2086,7 +2071,10 @@ def read_runtime_health(username: str = Depends(require_auth)) -> dict[str, obje
     The page asks while it waits for an answer, so a CPU fallback shows up as
     a notice within seconds instead of as five minutes of silence.
     """
-    return gpu_health.check(load_settings().ollama_base_url)
+    settings = load_settings()
+    if resolve_llm_config(settings, username=username).provider != "ollama":
+        return {"status": "remote", "degraded": False}
+    return gpu_health.check(settings.ollama_base_url)
 
 
 @app.delete("/usage/session")
@@ -2113,19 +2101,10 @@ def _window_slots(conn, instance_id: int) -> list:
 
 
 def _student_llm_config(settings, owner: Optional[str] = None) -> LlmConfig:
-    """Students always get a model running on our own hardware.
+    """A server-level SDU choice takes priority for the whole class.
 
-    Which one follows the teacher's choice, so picking a local model in
-    settings is a real choice for the class too. What does not carry over is a
-    hosted provider: a class asks at the same time and needs a predictable
-    wait. Measured against the same question, the local model took 13s
-    consistently while the hosted one ranged from 19s to over ten minutes.
-    STUDENT_CHAT_MODEL overrides both and pins one model for students.
-
-    SDU's AI service is the exception to "own hardware": it runs in Denmark on
-    SDU's supercomputer and answers a class at once without a queue (25
-    questions at the same time, all under 5 s). LLM_PROVIDER_STUDENT (or
-    LLM_PROVIDER) set to "sdu" puts the students there.
+    Otherwise STUDENT_CHAT_MODEL pins a local model. Without either setting,
+    students follow their teacher's local choice.
     """
     if configured_provider("student") == "sdu":
         config = sdu_llm_config()
@@ -2142,6 +2121,15 @@ def _student_llm_config(settings, owner: Optional[str] = None) -> LlmConfig:
     return LlmConfig(provider="ollama", model=settings.chat_model)
 
 
+def _window_text_labels(settings, instance_id: int) -> dict[str, str]:
+    """The window's texts for the prompt; without them the answer still comes."""
+    try:
+        return instance_text_labels(settings, instance_id)
+    except Exception:
+        logger.warning("Could not list the window's texts", exc_info=True)
+        return {}
+
+
 def _student_library_id(settings, instance_id: int) -> Optional[int]:
     """The collection a student can switch on: this window's own if one was
     attached, otherwise the shared PPL literature."""
@@ -2153,20 +2141,47 @@ def _student_library_id(settings, instance_id: int) -> Optional[int]:
         return None
 
 
+# Each student's conversations are their own. A class shares one login per
+# window, so the browser carries a key of its own: a long-lived httpOnly cookie
+# made the first time it is needed. Only its hash is stored, and without it a
+# conversation cannot be listed, read, continued, renamed or deleted -- by
+# classmates or by the teacher's preview.
+STUDENT_DEVICE_COOKIE = "rucai_student_device"
+STUDENT_DEVICE_SECONDS = 400 * 24 * 3600
+
+
+def student_owner_key(request: Request, response: Response) -> str:
+    key = request.cookies.get(STUDENT_DEVICE_COOKIE) or ""
+    if not re.fullmatch(r"[A-Za-z0-9_-]{40,64}", key):
+        key = secrets.token_urlsafe(32)
+        response.set_cookie(
+            key=STUDENT_DEVICE_COOKIE,
+            value=key,
+            httponly=True,
+            samesite="lax",
+            secure=_cookie_secure(request),
+            path="/",
+            max_age=STUDENT_DEVICE_SECONDS,
+        )
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()
+
+
 @app.get("/student/conversations")
-def read_student_conversations(instance_id: int = Depends(require_student_auth)) -> dict[str, object]:
+def read_student_conversations(
+    instance_id: int = Depends(require_student_auth), owner: str = Depends(student_owner_key)
+) -> dict[str, object]:
     settings = load_settings()
     with get_connection(settings) as conn:
-        return {"conversations": list_student_conversations(conn, instance_id)}
+        return {"conversations": list_student_conversations(conn, instance_id, owner_key=owner)}
 
 
 @app.get("/student/conversations/{conversation_id}")
 def read_student_conversation(
-    conversation_id: int, instance_id: int = Depends(require_student_auth)
+    conversation_id: int, instance_id: int = Depends(require_student_auth), owner: str = Depends(student_owner_key)
 ) -> dict[str, object]:
     settings = load_settings()
     with get_connection(settings) as conn:
-        messages = get_student_conversation(conn, instance_id, conversation_id)
+        messages = get_student_conversation(conn, instance_id, conversation_id, owner_key=owner)
     if messages is None:
         raise HTTPException(status_code=404, detail="Samtalen blev ikke fundet.")
     return {"conversation_id": conversation_id, "messages": messages}
@@ -2177,10 +2192,11 @@ def rename_student_chat(
     conversation_id: int,
     req: StudentRenameRequest,
     instance_id: int = Depends(require_student_auth),
+    owner: str = Depends(student_owner_key),
 ) -> dict[str, object]:
     settings = load_settings()
     with get_connection(settings) as conn:
-        renamed = rename_student_conversation(conn, instance_id, conversation_id, req.title)
+        renamed = rename_student_conversation(conn, instance_id, conversation_id, req.title, owner_key=owner)
         conn.commit()
     if not renamed:
         raise HTTPException(status_code=404, detail="Samtalen blev ikke fundet.")
@@ -2189,15 +2205,35 @@ def rename_student_chat(
 
 @app.delete("/student/conversations/{conversation_id}")
 def remove_student_conversation(
-    conversation_id: int, instance_id: int = Depends(require_student_auth)
+    conversation_id: int, instance_id: int = Depends(require_student_auth), owner: str = Depends(student_owner_key)
 ) -> dict[str, object]:
     settings = load_settings()
     with get_connection(settings) as conn:
-        deleted = delete_student_conversation(conn, instance_id, conversation_id)
+        deleted = delete_student_conversation(conn, instance_id, conversation_id, owner_key=owner)
         conn.commit()
     if not deleted:
         raise HTTPException(status_code=404, detail="Samtalen blev ikke fundet.")
     return {"deleted": conversation_id}
+
+
+@app.post("/student/forget-device")
+def student_forget_device(
+    request: Request,
+    response: Response,
+    instance_id: int = Depends(require_student_auth),
+    owner: str = Depends(student_owner_key),
+) -> dict[str, object]:
+    """For a shared computer: the student's conversations in this window are
+    deleted, the browser's key is forgotten and the student signed out, so
+    the next person at the machine starts with nothing of theirs. Signing out
+    alone keeps them -- on one's own laptop that is what one wants."""
+    with get_connection(load_settings()) as conn:
+        deleted = delete_student_chat_messages_for_instance(conn, instance_id, owner_key=owner)
+        conn.commit()
+    response.delete_cookie(key=STUDENT_DEVICE_COOKIE, path="/", samesite="lax", secure=_cookie_secure(request))
+    end_session(token_from_request(request, None, STUDENT_COOKIE))
+    _clear_session_cookie(response, request, STUDENT_COOKIE)
+    return {"ok": True, "deleted_messages": deleted}
 
 
 @app.get("/student/usage")
@@ -2213,10 +2249,22 @@ def read_student_queue(instance_id: int = Depends(require_student_auth)) -> dict
     return usage_meter.queue_position(usage_meter.current_user.get() or "")
 
 
+@app.get("/student/live")
+def read_student_live(instance_id: int = Depends(require_student_auth)) -> dict[str, object]:
+    """The answer to this student's question as far as the model has written
+    it, so the page can show it appearing. Keyed by the student's session,
+    as the queue is: a classmate's answer is never in it."""
+    active = usage_meter.progress(usage_meter.current_user.get() or "")
+    return {"active": active is not None, "text": str((active or {}).get("text") or "")}
+
+
 @app.get("/student/runtime/health")
 def read_student_runtime_health(instance_id: int = Depends(require_student_auth)) -> dict[str, object]:
     """The same check for a student window; students wait on the same card."""
-    return gpu_health.check(load_settings().ollama_base_url)
+    settings = load_settings()
+    if configured_provider("student") == "sdu" and sdu_llm_config():
+        return {"status": "remote", "degraded": False}
+    return gpu_health.check(settings.ollama_base_url)
 
 
 @app.get("/student/library")
@@ -2248,24 +2296,27 @@ _NAMED_PASSAGES = 10
 def student_chat_history(
     limit: int = Query(default=100, ge=1, le=500),
     instance_id: int = Depends(require_student_auth),
+    owner: str = Depends(student_owner_key),
 ) -> dict[str, object]:
     settings = load_settings()
     with get_connection(settings) as conn:
         item = get_bot_instance_by_id(conn, instance_id)
         if not item or not item.get("is_active"):
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Student session expired or invalid.")
-        messages = list_student_chat_messages_for_instance(conn, instance_id, limit=limit)
+        messages = list_student_chat_messages_for_instance(conn, instance_id, limit=limit, owner_key=owner)
     return {"instance_id": instance_id, "messages": messages}
 
 
 @app.delete("/student/chat/history")
-def clear_student_chat_history(instance_id: int = Depends(require_student_auth)) -> dict[str, object]:
+def clear_student_chat_history(
+    instance_id: int = Depends(require_student_auth), owner: str = Depends(student_owner_key)
+) -> dict[str, object]:
     settings = load_settings()
     with get_connection(settings) as conn:
         item = get_bot_instance_by_id(conn, instance_id)
         if not item or not item.get("is_active"):
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Student session expired or invalid.")
-        deleted = delete_student_chat_messages_for_instance(conn, instance_id)
+        deleted = delete_student_chat_messages_for_instance(conn, instance_id, owner_key=owner)
         conn.commit()
     return {"instance_id": instance_id, "deleted_count": deleted}
 
@@ -2280,6 +2331,7 @@ def student_chat(
     req: StudentChatRequest,
     instance_id: int = Depends(require_student_auth),
     authorization: Optional[str] = Header(default=None),
+    owner: str = Depends(student_owner_key),
 ) -> dict[str, object]:
     settings = load_settings()
     language = _effective_language(req.ui_language, req.answer_language)
@@ -2309,7 +2361,7 @@ def student_chat(
         # student in it -- and, once a window passed twenty, never the
         # conversation being had.
         existing = (
-            get_student_conversation(conn, instance_id, req.conversation_id)
+            get_student_conversation(conn, instance_id, req.conversation_id, owner_key=owner)
             if req.conversation_id is not None
             else None
         )
@@ -2317,7 +2369,7 @@ def student_chat(
         history = existing or []
         role = None
         role_id = (
-            get_student_conversation_role(conn, instance_id, req.conversation_id)
+            get_student_conversation_role(conn, instance_id, req.conversation_id, owner_key=owner)
             if existing is not None
             else req.role_id
         )
@@ -2456,7 +2508,10 @@ def student_chat(
                     )
                 messages = _build_student_messages(req.message, sources, system_prompt, history, language=language, study_mode=req.study_mode)
             else:
-                messages = _build_student_messages(req.message, sources, system_prompt, history, language=language, study_mode=req.study_mode)
+                messages = _build_student_messages(
+                    req.message, sources, system_prompt, history, language=language, study_mode=req.study_mode,
+                    window_texts=_window_text_labels(settings, instance_id),
+                )
                 try:
                     answer = chat_with_config(
                         messages, settings, _student_llm_config(settings, str(instance.get("owner_username") or ""))
@@ -2464,12 +2519,13 @@ def student_chat(
                 except httpx.HTTPError as exc:
                     raise _llm_http_error(exc, language) from exc
         conversation_id = req.conversation_id
-        if conversation_id is None or get_student_conversation(conn, instance_id, conversation_id) is None:
+        if conversation_id is None or get_student_conversation(conn, instance_id, conversation_id, owner_key=owner) is None:
             # A missing or foreign conversation opens a new thread rather than
             # discarding the answer the student just waited for.
             # Named after the question, not the draft attached to it.
             conversation_id = create_student_conversation(
-                conn, instance_id, _students_own_words(req.message), role_id=int(role["id"]) if role else None
+                conn, instance_id, _students_own_words(req.message), role_id=int(role["id"]) if role else None,
+                owner_key=owner,
             )
         insert_student_chat_message(conn, instance_id, "user", req.message, conversation_id)
         insert_student_chat_message(conn, instance_id, "assistant", str(answer), conversation_id)
@@ -3209,46 +3265,132 @@ def read_active_course(username: str = Depends(require_auth)) -> dict[str, objec
     return {"course": course}
 
 
-@app.get("/course/prompt")
-def read_course_prompt(
-    ui_language: Literal["da", "en"] = Query(default="da"),
-    username: str = Depends(require_auth),
-) -> dict[str, str]:
-    settings = load_settings()
-    language = _normalize_language(ui_language)
-    course = _active_course_for_request(username)
-    course_id = int(course["id"])
-    with get_connection(settings) as conn:
-        editable = get_course_prompt(conn, course_id) or default_teacher_instructions(language, _workspace_type(course))
-    student_editable = to_student_editable_instructions(
-        editable, language=language, workspace_type=_workspace_type(course)
-    )
-    teacher_preview = compose_system_prompt(
-        editable,
-        course_title=str(course.get("title") or ""),
-        course_description=str(course.get("description") or ""),
-        audience="teacher",
+_WINDOW_FRAME_MARKERS = ("Rammer for chatvinduet (låst):", "Chat window rules (locked):")
+
+
+def _prompt_parts(
+    text: str,
+    title: str,
+    description: str,
+    language: str,
+    workspace_type: str,
+    audience: str,
+    parts_off: Collection[str] = (),
+    session_text: str = "",
+) -> list[dict[str, object]]:
+    """A prompt split into its parts, for the page that explains what each
+    part does. `off` marks a part the teacher has switched off."""
+    out: list[dict[str, object]] = []
+    off = set(parts_off) & set(SWITCHABLE_PARTS) if audience == "student" else set()
+    for kind, part in compose_system_prompt_parts(
+        text,
+        course_title=title,
+        course_description=description,
+        audience=audience,
         language=language,
-        workspace_type=_workspace_type(course),
+        workspace_type=workspace_type,
+        session_text=session_text,
+    ):
+        # A student's instructions end in the window's locked frame
+        # (to_student_editable_instructions), which the teacher cannot
+        # edit; it is shown as a part of its own.
+        cut = -1 if kind != "instructions" else max(part.find(m) for m in _WINDOW_FRAME_MARKERS)
+        if cut > 0:
+            out.append({"kind": kind, "text": part[:cut].rstrip(), "off": False})
+            out.append({"kind": "window_rules", "text": part[cut:], "off": False})
+        else:
+            out.append({"kind": kind, "text": part, "off": kind in off})
+    return out
+
+
+def _student_prompt_parts(
+    text: str,
+    title: str,
+    description: str,
+    language: str,
+    workspace_type: str,
+    parts_off: Collection[str] = (),
+    session_text: str = "",
+) -> list[dict[str, object]]:
+    """A student's prompt also gets the integrity rules, added when the
+    question is asked (_with_student_guardrails)."""
+    guardrails = STUDENT_GUARDRAILS_EN if language == "en" else STUDENT_GUARDRAILS_DA
+    return _prompt_parts(
+        text, title, description, language, workspace_type, "student", parts_off, session_text=session_text,
+    ) + [{"kind": "integrity", "text": guardrails, "off": False}]
+
+
+def _prompt_lock_signature(editable: str, title: str, description: str, parts_off: Collection[str]) -> str:
+    """What a lock stands for: what the teacher wrote and switched off. Not
+    the composed prompt, which is in the language of the page it was read
+    on -- locked in Danish, it read as changed when opened in English."""
+    own = (editable or "").strip()
+    # Nothing written stands in as the default, which is in the page's language.
+    if _is_stock_default(own):
+        own = ""
+    payload = json.dumps(
+        {"instructions": own, "title": (title or "").strip(),
+         "description": (description or "").strip(), "off": sorted(parts_off)},
+        ensure_ascii=False, sort_keys=True,
     )
-    student_preview = compose_system_prompt(
-        student_editable,
-        course_title=str(course.get("title") or ""),
-        course_description=str(course.get("description") or ""),
-        audience="student",
-        language=language,
-        workspace_type=_workspace_type(course),
-    )
+    return "sig:" + hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _course_prompt_payload(
+    editable: str,
+    title: str,
+    description: str,
+    language: str,
+    workspace_type: str,
+    prompt_settings: dict[str, object],
+) -> dict[str, object]:
+    """The course's prompt for the teacher's pages: theirs, and the one the
+    students' chat windows get, whole and in parts."""
+    student_editable = to_student_editable_instructions(editable, language=language, workspace_type=workspace_type)
+    parts_off = [p for p in prompt_settings.get("parts_off") or [] if p in SWITCHABLE_PARTS]
+    common = dict(course_title=title, course_description=description, language=language, workspace_type=workspace_type)
+    teacher_preview = compose_system_prompt(editable, audience="teacher", **common)
+    student_preview = compose_system_prompt(student_editable, audience="student", parts_off=parts_off, **common)
+    approved = prompt_settings.get("approved_prompt")
+    signature = _prompt_lock_signature(editable, title, description, parts_off)
     return {
         "editable_instructions": editable,
         "locked_safety_block": LOCKED_SAFETY_BLOCK_EN if language == "en" else LOCKED_SAFETY_BLOCK_DA,
         "effective_prompt_preview": teacher_preview,
         "teacher_prompt_preview": teacher_preview,
-        "student_prompt_preview": student_preview,
+        "student_prompt_preview": _with_student_guardrails(student_preview, language),
         # The part a teacher edits for a window; the preview above is it
         # wrapped in RUCAI's base role and rules, which publishing adds itself.
         "student_editable_instructions": student_editable,
+        "parts_off": parts_off,
+        "switchable_parts": list(SWITCHABLE_PARTS),
+        # Locked: the students' prompt reads as it did when the teacher
+        # locked it. Changed since: locked once, but it reads differently now.
+        "prompt_locked": approved is not None and approved == signature,
+        "prompt_changed_since_lock": approved is not None and approved != signature,
+        "teacher_prompt_parts": _prompt_parts(editable, title, description, language, workspace_type, "teacher"),
+        "student_prompt_parts": _student_prompt_parts(student_editable, title, description, language, workspace_type, parts_off),
     }
+
+
+def _saved_course_prompt_payload(conn, course: dict, language: str) -> dict[str, object]:
+    editable = get_course_prompt(conn, int(course["id"])) or default_teacher_instructions(language, _workspace_type(course))
+    return _course_prompt_payload(
+        editable, str(course.get("title") or ""), str(course.get("description") or ""),
+        language, _workspace_type(course), get_course_prompt_settings(conn, int(course["id"])),
+    )
+
+
+@app.get("/course/prompt")
+def read_course_prompt(
+    ui_language: Literal["da", "en"] = Query(default="da"),
+    username: str = Depends(require_auth),
+) -> dict[str, object]:
+    settings = load_settings()
+    language = _normalize_language(ui_language)
+    course = _active_course_for_request(username)
+    with get_connection(settings) as conn:
+        return _saved_course_prompt_payload(conn, course, language)
 
 
 @app.put("/course/prompt")
@@ -3256,7 +3398,7 @@ def update_course_prompt(
     req: PromptRequest,
     ui_language: Literal["da", "en"] = Query(default="da"),
     username: str = Depends(require_auth),
-) -> dict[str, str]:
+) -> dict[str, object]:
     settings = load_settings()
     language = _normalize_language(ui_language)
     course = _active_course_for_request(username)
@@ -3264,35 +3406,61 @@ def update_course_prompt(
     with get_connection(settings) as conn:
         upsert_course_prompt(conn, course_id, req.editable_instructions)
         conn.commit()
-    student_editable = to_student_editable_instructions(
-        req.editable_instructions, language=language, workspace_type=_workspace_type(course)
+        prompt_settings = get_course_prompt_settings(conn, course_id)
+    return _course_prompt_payload(
+        req.editable_instructions, str(course.get("title") or ""), str(course.get("description") or ""),
+        language, _workspace_type(course), prompt_settings,
     )
-    teacher_preview = compose_system_prompt(
-        req.editable_instructions,
-        course_title=str(course.get("title") or ""),
-        course_description=str(course.get("description") or ""),
-        audience="teacher",
-        language=language,
-        workspace_type=_workspace_type(course),
-    )
-    student_preview = compose_system_prompt(
-        student_editable,
-        course_title=str(course.get("title") or ""),
-        course_description=str(course.get("description") or ""),
-        audience="student",
-        language=language,
-        workspace_type=_workspace_type(course),
-    )
-    return {
-        "editable_instructions": req.editable_instructions,
-        "locked_safety_block": LOCKED_SAFETY_BLOCK_EN if language == "en" else LOCKED_SAFETY_BLOCK_DA,
-        "effective_prompt_preview": teacher_preview,
-        "teacher_prompt_preview": teacher_preview,
-        "student_prompt_preview": student_preview,
-        # The part a teacher edits for a window; the preview above is it
-        # wrapped in RUCAI's base role and rules, which publishing adds itself.
-        "student_editable_instructions": student_editable,
-    }
+
+
+class PromptPartsRequest(BaseModel):
+    parts_off: List[str] = Field(default_factory=list, max_length=10)
+
+
+@app.put("/course/prompt/parts")
+def update_course_prompt_parts(
+    req: PromptPartsRequest,
+    ui_language: Literal["da", "en"] = Query(default="da"),
+    username: str = Depends(require_auth),
+) -> dict[str, object]:
+    """Switch parts of the students' system prompt off or on again."""
+    settings = load_settings()
+    language = _normalize_language(ui_language)
+    course = _active_course_for_request(username)
+    parts_off = [p for p in SWITCHABLE_PARTS if p in set(req.parts_off)]
+    with get_connection(settings) as conn:
+        set_course_prompt_settings(conn, int(course["id"]), parts_off=parts_off)
+        conn.commit()
+        return _saved_course_prompt_payload(conn, course, language)
+
+
+class PromptLockRequest(BaseModel):
+    locked: bool
+
+
+@app.put("/course/prompt/lock")
+def lock_course_prompt(
+    req: PromptLockRequest,
+    ui_language: Literal["da", "en"] = Query(default="da"),
+    username: str = Depends(require_auth),
+) -> dict[str, object]:
+    """Lock the students' system prompt as it reads now: the teacher has gone
+    through it, and publishing a chat window waits for that. A change to
+    the course or the instructions afterwards shows as unlocked again."""
+    settings = load_settings()
+    language = _normalize_language(ui_language)
+    course = _active_course_for_request(username)
+    with get_connection(settings) as conn:
+        current = _saved_course_prompt_payload(conn, course, language)
+        approved = None
+        if req.locked:
+            approved = _prompt_lock_signature(
+                current["editable_instructions"], str(course.get("title") or ""),
+                str(course.get("description") or ""), current["parts_off"],
+            )
+        set_course_prompt_settings(conn, int(course["id"]), approved_prompt=approved, set_approved=True)
+        conn.commit()
+        return _saved_course_prompt_payload(conn, course, language)
 
 
 @app.post("/course/prompt/preview")
@@ -3300,49 +3468,21 @@ def preview_course_prompt(
     req: PromptPreviewRequest,
     ui_language: Literal["da", "en"] = Query(default="da"),
     username: str = Depends(require_auth),
-) -> dict[str, str]:
+) -> dict[str, object]:
     settings = load_settings()
     language = _normalize_language(ui_language)
     course = _active_course_for_request(username)
     course_id = int(course["id"])
     with get_connection(settings) as conn:
         saved_editable = get_course_prompt(conn, course_id) or default_teacher_instructions(language, _workspace_type(course))
+        prompt_settings = get_course_prompt_settings(conn, course_id)
 
     editable = req.editable_instructions if req.editable_instructions is not None else saved_editable
     title = req.course_title if req.course_title is not None else str(course.get("title") or "")
     description = (
         req.course_description if req.course_description is not None else str(course.get("description") or "")
     )
-
-    student_editable = to_student_editable_instructions(
-        editable, language=language, workspace_type=_workspace_type(course)
-    )
-    teacher_preview = compose_system_prompt(
-        editable,
-        course_title=title,
-        course_description=description,
-        audience="teacher",
-        language=language,
-        workspace_type=_workspace_type(course),
-    )
-    student_preview = compose_system_prompt(
-        student_editable,
-        course_title=title,
-        course_description=description,
-        audience="student",
-        language=language,
-        workspace_type=_workspace_type(course),
-    )
-    return {
-        "editable_instructions": editable,
-        "locked_safety_block": LOCKED_SAFETY_BLOCK_EN if language == "en" else LOCKED_SAFETY_BLOCK_DA,
-        "effective_prompt_preview": teacher_preview,
-        "teacher_prompt_preview": teacher_preview,
-        "student_prompt_preview": student_preview,
-        # The part a teacher edits for a window; the preview above is it
-        # wrapped in RUCAI's base role and rules, which publishing adds itself.
-        "student_editable_instructions": student_editable,
-    }
+    return _course_prompt_payload(editable, title, description, language, _workspace_type(course), prompt_settings)
 
 
 def _active_course_or_404(username: str) -> dict[str, object]:
@@ -3549,6 +3689,13 @@ def _generate_instance_code(length: int = 8) -> str:
     return "".join(choice(INSTANCE_CODE_ALPHABET) for _ in range(length))
 
 
+def _with_student_guardrails(system_prompt: str, language: str) -> str:
+    """A window's prompt as the model gets it: with the integrity rules added
+    at the time of the question (see STUDENT_GUARDRAILS_DA)."""
+    guardrails = STUDENT_GUARDRAILS_EN if language == "en" else STUDENT_GUARDRAILS_DA
+    return f"{system_prompt.rstrip()}\n\n{guardrails}"
+
+
 def _build_student_messages(
     query: str,
     sources: List[dict[str, object]],
@@ -3556,6 +3703,7 @@ def _build_student_messages(
     history: List[dict[str, object]],
     language: Literal["da", "en"] = "da",
     study_mode: str = "",
+    window_texts: Optional[dict[str, str]] = None,
 ) -> List[dict[str, str]]:
     """The student's conversation as chat models take one: the window's
     instructions as the system message, the conversation's own earlier turns
@@ -3564,22 +3712,36 @@ def _build_student_messages(
 
     It used to be one flat text with the turns written in as "USER:" and
     "ASSISTANT:" lines. A model cannot tell such lines from the student's own
-    words, and a student could write lines that looked like either."""
+    words, and a student could write lines that looked like either.
+
+    `window_texts` is every text in the window by file name, with what
+    identifies it (instance_text_labels). Without it the model knew only the
+    three texts this question's search found, and told students that a course
+    text they cited correctly could not be verified."""
+    labels = window_texts or {}
+
+    def named(filename: object) -> str:
+        name = re.sub(r"^\d{8}-\d{6}-", "", str(filename or ""))
+        return f"{name} — {labels[name]}" if labels.get(name) else name
+
     blocks: List[str] = []
     allowed_sources: List[str] = []
     for source in sources:
         ref = int(source.get("ref") or 0)
-        allowed_sources.append(f"[{ref}] {source.get('filename')}")
+        allowed_sources.append(f"[{ref}] {named(source.get('filename'))}")
         for snippet in source.get("snippets") or []:
             blocks.append(f"[{ref}] {snippet.get('filename')} p{snippet.get('page_start')}\n{snippet.get('content')}")
     context_text = "\n\n".join(blocks)
+    # Both languages are named. With only the English one named, DeepSeek
+    # answered a Danish question in English when the window's own prompt
+    # said "Write in English"; Gemma had followed the question.
     final_instruction = (
         "\n\nWrite the answer in English with clear source citations [1], [2]. "
         "If multiple excerpts come from the same document, use the same [n]. "
         "Use ONLY the allowed uploaded sources listed under ALLOWED SOURCES. "
         "Do NOT introduce external literature, author-year references, DOI citations, or a separate bibliography section."
         if language == "en"
-        else "\n\nSkriv et svar med tydelige kildehenvisninger [1], [2]. "
+        else "\n\nSkriv svaret på dansk med tydelige kildehenvisninger [1], [2]. "
         "Hvis flere tekstuddrag kommer fra samme dokument, brug samme [n]. "
         "Brug KUN de tilladte uploadede kilder under TILLADTE KILDER. "
         "Indfør ikke ekstern litteratur, forfatter-år referencer, DOI-citater eller en separat bibliografi."
@@ -3588,9 +3750,30 @@ def _build_student_messages(
     # contradicts the default shape of an answer -- "ask me instead of
     # answering" -- is the last thing the model reads.
     guidance = study_guidance(study_mode, language) if study_mode else ""
+    found = {re.sub(r"^\d{8}-\d{6}-", "", str(s.get("filename") or "")) for s in sources}
+    others = sorted(set(labels) - found - {""})
+    window_block = ""
+    if others:
+        window_block = (
+            "\n\nOTHER TEXTS IN THIS CHAT WINDOW (course texts; no passages from them were found for this question):\n"
+            + "\n".join(f"- {named(name)}" for name in others)
+            + "\nA work the student cites that matches one of these is a course text. Never call it unverifiable, "
+            "unavailable or outside the allowed sources; say only that the passages found this time do not cover it. "
+            "These texts have no [n] number: never cite them with one, and say nothing about their content -- the "
+            "opening lines are only there to identify them. Only works matching neither list are outside this chat window."
+            if language == "en"
+            else "\n\nANDRE TEKSTER I DETTE CHATVINDUE (kursustekster; der blev ikke fundet uddrag fra dem til dette spørgsmål):\n"
+            + "\n".join(f"- {named(name)}" for name in others)
+            + "\nEt værk, den studerende henviser til, som svarer til en af disse, er en kursustekst. Kald det aldrig "
+            "uverificerbart, utilgængeligt eller uden for de tilladte kilder; sig kun, at de uddrag, der blev fundet denne "
+            "gang, ikke dækker det. Disse tekster har intet [n]-nummer: henvis aldrig til dem med et, og sig intet om "
+            "deres indhold -- de første linjer står der kun for at genkende dem. Kun værker, der hverken svarer til den "
+            "ene eller den anden liste, ligger uden for dette chatvindue."
+        )
     turn = (
         "TILLADTE KILDER:\n"
         + ("\n".join(allowed_sources) if allowed_sources else "(ingen)")
+        + window_block
         + "\n\nKILDER:\n"
         + context_text
         + "\n\nBRUGERSPØRGSMÅL:\n"
@@ -3599,7 +3782,7 @@ def _build_student_messages(
         + (f"\n\n{guidance}" if guidance else "")
     )
     return (
-        [{"role": "system", "content": system_prompt}]
+        [{"role": "system", "content": _with_student_guardrails(system_prompt, language)}]
         + recent_turns(history, max_messages=STUDENT_HISTORY_MESSAGES)
         + [{"role": "user", "content": turn}]
     )
@@ -3617,9 +3800,12 @@ def _build_student_prompt(
     history: List[dict[str, object]],
     language: Literal["da", "en"] = "da",
     study_mode: str = "",
+    window_texts: Optional[dict[str, str]] = None,
 ) -> str:
     return _render_messages(
-        _build_student_messages(query, sources, system_prompt, history, language=language, study_mode=study_mode)
+        _build_student_messages(
+            query, sources, system_prompt, history, language=language, study_mode=study_mode, window_texts=window_texts
+        )
     )
 
 
@@ -4129,6 +4315,39 @@ def document_highlight(
             return get_chunk_content(conn, document_id, index)
 
     return _render_highlight_response(str(doc["path"]), page, passage, neighbour, chunk_index)
+
+
+def _pdf_file_response(raw_path: str, filename: str) -> Response:
+    """A PDF for the reader, opened in the browser's own viewer. Only a file
+    under the data or upload folder."""
+    settings = load_settings()
+    path = Path(raw_path).resolve()
+    if path.suffix.lower() != ".pdf":
+        raise HTTPException(status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, detail="Only PDF files can be opened in the reader.")
+    allowed = (settings.data_root.resolve(), settings.upload_root.resolve())
+    if not any(path.is_relative_to(root) for root in allowed) or not path.is_file():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
+    return FileResponse(
+        path,
+        media_type="application/pdf",
+        content_disposition_type="inline",
+        filename=filename or path.name,
+        headers={"Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff"},
+    )
+
+
+@app.get("/documents/{document_id}/file")
+def document_file(document_id: int, username: str = Depends(require_auth)) -> Response:
+    """The PDF itself, for the reader beside the chat: a text in the open course."""
+    settings = load_settings()
+    course = _active_course_for_request(username)
+    with get_connection(settings) as conn:
+        if not document_belongs_to_course(conn, document_id, int(course["id"])):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
+        doc = get_document(conn, document_id)
+    if not doc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
+    return _pdf_file_response(str(doc["path"]), str(doc.get("filename") or ""))
 
 
 @app.get("/documents")

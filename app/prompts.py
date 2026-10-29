@@ -1,5 +1,5 @@
 import re
-from typing import Literal
+from typing import Collection, Literal
 
 Language = Literal["da", "en"]
 
@@ -36,10 +36,10 @@ Dine kerneopgaver:
 
 Svar på dansk i et klart, støttende studiesprog.
 
-Længde: svar med højst 250 ord – eller op til 500 ord, hvis instruktionerne nedenfor
-beder om længere svar, fx til feedback på et udkast. Tag svaret først, så begrundelsen,
-og slut, når pointen er sagt. Er spørgsmålet stort, så svar på kernen og tilbyd at uddybe — et
-kort svar bliver læst, et langt sjældnere.
+Længde: svar med op til 500 ord. Tag svaret først, og uddyb det så: forklar sammenhængen,
+og brug eksempler fra teksterne, i hele sætninger frem for kun punktopstillinger. Er spørgsmålet
+enkelt, er et kortere svar fint. Beder instruktionerne nedenfor om kortere eller længere svar,
+så følg dem – dog højst 800 ord.
 """
 
 STUDENT_BASE_SYSTEM_PROMPT_EN = """You are RUCAI, an AI sparring partner for students.
@@ -51,10 +51,10 @@ Your core tasks:
 
 Write in English in a clear, supportive study-oriented tone.
 
-Length: answer in at most 250 words -- or up to 500 words if the instructions below
-ask for longer answers, e.g. for feedback on a draft. Lead with the answer, then the
-reasoning, and stop once the point is made. If the question is large, answer its core and offer to
-go further -- a short answer gets read, a long one less often.
+Length: answer in up to 500 words. Lead with the answer, then develop it: explain the
+connections and use examples from the texts, in full sentences rather than bullet points alone.
+A simple question can have a shorter answer. If the instructions below ask for shorter or longer
+answers, follow them -- but never more than 800 words.
 """
 
 LOCKED_SAFETY_BLOCK_DA = """Regler (låst):
@@ -73,25 +73,56 @@ LOCKED_SAFETY_BLOCK_EN = """Rules (locked):
 
 LOCKED_SAFETY_BLOCK = LOCKED_SAFETY_BLOCK_DA
 
+# Academic integrity and metacognition for every student window, added to the
+# window's prompt each time a student asks. A window's prompt is frozen when it
+# is published, so rules kept only there would never reach the windows that
+# are already open. The last rule says "not in every answer": a counter-
+# question under every answer soon reads as a refusal to help.
+STUDENT_GUARDRAILS_DA = """Faglig integritet (låst):
+- Skriv ikke opgaver, essays, eksamensbesvarelser, projektafsnit eller problemformuleringer for
+  den studerende, og giv ikke færdige modelbesvarelser på spørgsmål, de skal besvare i en opgave
+  eller til eksamen. Forklar gerne begreber, teorier og tekster.
+- Omskriv ikke den studerendes egen tekst, så den bliver din frem for deres. Peg i stedet på,
+  hvad der kan blive bedre, og hvorfor.
+- Bliver du bedt om noget af ovenstående, så afvis kort og venligt, og tilbyd en vej videre:
+  et øvespørgsmål, en forklaring, de selv kan arbejde videre med, eller en læse- eller skrivestrategi.
+- Bed jævnligt – men ikke i hvert svar – den studerende om at forklare sin forståelse med egne ord,
+  sige hvad der er klart og uklart, og selv vælge, hvilke af dine forslag de vil bruge og hvorfor.
+  Den studerende har selv ansvaret for sin læring.
+"""
+
+STUDENT_GUARDRAILS_EN = """Academic integrity (locked):
+- Do not write assignments, essays, exam answers, project sections or problem formulations for
+  the student, and do not give finished model answers to questions they must answer in an
+  assignment or an exam. Do explain concepts, theories and texts.
+- Do not rewrite the student's own text so that it becomes yours rather than theirs. Point out
+  instead what could be better, and why.
+- If asked for any of the above, decline briefly and kindly, and offer a way forward:
+  a practice question, an explanation they can work on themselves, or a reading or writing strategy.
+- Regularly – but not in every answer – ask the student to explain their understanding in their
+  own words, say what is clear and what is not, and decide for themselves which of your
+  suggestions to use and why. The student remains responsible for their own learning.
+"""
+
 DEFAULT_EDITABLE_INSTRUCTIONS = """Undervisningskontekst:
 - Fokusér på at hjælpe undervisere med planlægning, begrebsafklaring og øvelsesdesign.
-- Svar kort og præcist først, efterfulgt af konkrete forslag.
+- Begynd med kernen, og uddyb derefter med forklaring og konkrete forslag.
 """
 
 DEFAULT_EDITABLE_INSTRUCTIONS_EN = """Teaching context:
 - Focus on helping teachers with planning, concept clarification and exercise design.
-- Answer briefly and precisely first, followed by concrete suggestions.
+- Lead with the core, then elaborate with explanation and concrete suggestions.
 """
 
 STUDENT_DEFAULT_EDITABLE_INSTRUCTIONS_DA = """Studiekontekst:
 - Hjælp den studerende med at forstå pensum, begreber og argumentation i teksterne.
-- Forklar sammenhænge mellem kilderne med korte, tydelige svar.
+- Forklar sammenhænge mellem kilderne tydeligt og med eksempler fra teksterne.
 - Foreslå studieaktiviteter for den studerende selv (fx læsestrategi, repetitionsspørgsmål, selvtest).
 """
 
 STUDENT_DEFAULT_EDITABLE_INSTRUCTIONS_EN = """Study context:
 - Help the student understand curriculum texts, concepts, and argumentation.
-- Explain links between sources with short, clear answers.
+- Explain links between sources clearly, with examples from the texts.
 - Suggest study activities for the student themselves (e.g., reading strategy, revision questions, self-test).
 """
 
@@ -125,6 +156,31 @@ def _session_context(session_text: str, lang: Language) -> str:
     return f"DENNE UNDERVISNINGSGANG (underviserens beskrivelse):\n{text}\n\n{_SESSION_RULE_DA}"
 
 
+# The parts a teacher may switch off for the students' chat windows. A part
+# switched off stays on the teacher's page, so it can be switched on again,
+# but the AI never reads it. The window's frame, the grounding rules and the
+# academic-integrity rules are what keep a window honest, and stay on.
+SWITCHABLE_PARTS = ("base", "length", "context", "session")
+
+
+def is_comment_line(line: str) -> bool:
+    return line.lstrip().startswith("#")
+
+
+def strip_comment_lines(text: str) -> str:
+    """A line starting with # is the teacher's note to self, the way code is
+    commented out: it stays in the text they edit, but the AI never reads it."""
+    if not any(is_comment_line(line) for line in text.splitlines()):
+        return text
+    return "\n".join(line for line in text.splitlines() if not is_comment_line(line)).strip()
+
+
+def join_prompt_parts(parts: list[tuple[str, str]], parts_off: Collection[str] = ()) -> str:
+    off = set(parts_off) & set(SWITCHABLE_PARTS)
+    texts = [strip_comment_lines(text) if kind == "instructions" else text for kind, text in parts if kind not in off]
+    return "\n\n".join(text for text in texts if text.strip())
+
+
 def compose_system_prompt(
     editable_instructions: str,
     course_title: str = "",
@@ -134,13 +190,36 @@ def compose_system_prompt(
     workspace_type: Literal["teaching", "supervision"] = "teaching",
     session_text: str = "",
     include_editable: bool = True,
+    parts_off: Collection[str] = (),
 ) -> str:
     """`include_editable=False` leaves out the teacher's instructions -- and the
     default that stands in for them -- so a teacher can see what difference
-    their own words make. RUCAI's base role and locked rules stay."""
+    their own words make. RUCAI's base role and locked rules stay.
+    `parts_off` are the SWITCHABLE_PARTS the teacher has switched off."""
+    parts = compose_system_prompt_parts(
+        editable_instructions, course_title, course_description, audience, language,
+        workspace_type, session_text=session_text, include_editable=include_editable,
+    )
+    return join_prompt_parts(parts, parts_off)
+
+
+def compose_system_prompt_parts(
+    editable_instructions: str,
+    course_title: str = "",
+    course_description: str = "",
+    audience: Literal["teacher", "student"] = "teacher",
+    language: Language = "da",
+    workspace_type: Literal["teaching", "supervision"] = "teaching",
+    session_text: str = "",
+    include_editable: bool = True,
+) -> list[tuple[str, str]]:
+    """The system prompt as (kind, text) parts, in order, so the teacher's page
+    can show what each part is and where it comes from. Kinds: "base",
+    "length" (students only), "context", "session", "instructions", "rules".
+    Joined with blank lines they are compose_system_prompt()."""
     lang: Language = "en" if language == "en" else "da"
     if workspace_type == "supervision":
-        return _compose_supervision_prompt(
+        return _compose_supervision_parts(
             editable_instructions, course_title, course_description, audience, lang,
             session_text=session_text, include_editable=include_editable,
         )
@@ -179,11 +258,19 @@ def compose_system_prompt(
             base = TEACHER_BASE_SYSTEM_PROMPT_DA
         locked = LOCKED_SAFETY_BLOCK_DA
     session = _session_context(session_text, lang)
-    parts = [base, course_context] + ([session] if session else []) + ([editable] if include_editable else []) + [locked]
-    return "\n\n".join(parts)
+    # The students' answer length is a part of its own, so a teacher can
+    # switch it off and set a length in their instructions instead.
+    cut = base.find("\n\nLength:" if lang == "en" else "\n\nLængde:")
+    base_parts = [("base", base[:cut]), ("length", base[cut + 2:])] if cut > 0 else [("base", base)]
+    return (
+        base_parts + [("context", course_context)]
+        + ([("session", session)] if session else [])
+        + ([("instructions", editable)] if include_editable else [])
+        + [("rules", locked)]
+    )
 
 
-def _compose_supervision_prompt(
+def _compose_supervision_parts(
     editable_instructions: str,
     course_title: str,
     course_description: str,
@@ -191,7 +278,7 @@ def _compose_supervision_prompt(
     lang: Language,
     session_text: str = "",
     include_editable: bool = True,
-) -> str:
+) -> list[tuple[str, str]]:
     """Supervision keeps the same shape as teaching, but swaps the base role and
     adds the academic-integrity rules that keep the assistant out of the report."""
     is_student = audience == "student"
@@ -222,8 +309,12 @@ def _compose_supervision_prompt(
     # The grounding rules still apply; the integrity rules come on top.
     grounding = LOCKED_SAFETY_BLOCK_EN if lang == "en" else LOCKED_SAFETY_BLOCK_DA
     session = _session_context(session_text, lang)
-    parts = [base, context] + ([session] if session else []) + ([editable] if include_editable else [])
-    return "\n\n".join(parts) + f"\n\n{grounding}\n{locked}"
+    return (
+        [("base", base), ("context", context)]
+        + ([("session", session)] if session else [])
+        + ([("instructions", editable)] if include_editable else [])
+        + [("rules", f"{grounding}\n{locked}")]
+    )
 
 
 def to_student_editable_instructions(
@@ -446,6 +537,30 @@ def default_teacher_instructions(language: Language = "da", workspace_type: str 
     return DEFAULT_EDITABLE_INSTRUCTIONS_EN if en else DEFAULT_EDITABLE_INSTRUCTIONS
 
 
+# The defaults before 2026-10-22, when they asked for short answers. A teacher
+# who saved one of them unchanged still has the default, not words of their own.
+_PREVIOUS_DEFAULTS = (
+    """Undervisningskontekst:
+- Fokusér på at hjælpe undervisere med planlægning, begrebsafklaring og øvelsesdesign.
+- Svar kort og præcist først, efterfulgt af konkrete forslag.
+""",
+    """Teaching context:
+- Focus on helping teachers with planning, concept clarification and exercise design.
+- Answer briefly and precisely first, followed by concrete suggestions.
+""",
+    """Studiekontekst:
+- Hjælp den studerende med at forstå pensum, begreber og argumentation i teksterne.
+- Forklar sammenhænge mellem kilderne med korte, tydelige svar.
+- Foreslå studieaktiviteter for den studerende selv (fx læsestrategi, repetitionsspørgsmål, selvtest).
+""",
+    """Study context:
+- Help the student understand curriculum texts, concepts, and argumentation.
+- Explain links between sources with short, clear answers.
+- Suggest study activities for the student themselves (e.g., reading strategy, revision questions, self-test).
+""",
+)
+
+
 def _is_stock_default(text: str) -> bool:
     """A default saved as if the teacher had written it -- when they pressed
     save without changing it. Treated as unwritten, so it follows the
@@ -453,6 +568,7 @@ def _is_stock_default(text: str) -> bool:
     t = (text or "").strip()
     return bool(t) and t in {
         d.strip() for d in (
+            *_PREVIOUS_DEFAULTS,
             DEFAULT_EDITABLE_INSTRUCTIONS, DEFAULT_EDITABLE_INSTRUCTIONS_EN,
             SUPERVISION_DEFAULT_EDITABLE_DA, SUPERVISION_DEFAULT_EDITABLE_EN,
             SUPERVISION_STUDENT_DEFAULT_EDITABLE_DA, SUPERVISION_STUDENT_DEFAULT_EDITABLE_EN,

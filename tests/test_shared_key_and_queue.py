@@ -1,51 +1,10 @@
-"""Only an administrator changes the shared OpenRouter key; and a student
-waiting for the model is told their place in line."""
+"""A student waiting for the model is told their place in line. (The shared
+OpenRouter key and its administrators went with OpenRouter, 2026-10-23.)"""
 
 from fastapi.testclient import TestClient
 
 import app.main as main
 from app import usage
-
-
-def _not_admin(monkeypatch):
-    monkeypatch.setenv("RUCAI_ADMINS", "someone_else")
-    monkeypatch.setattr(main, "get_llm_settings", lambda conn, username=None: {"api_key_encrypted": "x", "api_key_hint": "sk-…b73e"})
-    saved = {}
-    monkeypatch.setattr(main, "upsert_llm_settings", lambda *a, **k: saved.update(k) or {})
-    monkeypatch.setattr(main, "clear_llm_api_key", lambda conn: saved.update(cleared=True))
-    return saved
-
-
-def test_a_teacher_can_choose_a_model_without_touching_the_key(client: TestClient, auth_headers, monkeypatch):
-    saved = _not_admin(monkeypatch)
-    resp = client.put("/settings/llm", headers=auth_headers, json={"provider": "openrouter", "chat_model": "deepseek/deepseek-v4-flash-0731"})
-    assert resp.status_code == 200
-    assert not saved.get("replace_key")
-
-
-def test_only_an_administrator_can_replace_the_shared_key(client: TestClient, auth_headers, monkeypatch):
-    saved = _not_admin(monkeypatch)
-    resp = client.put("/settings/llm", headers=auth_headers, json={"provider": "openrouter", "chat_model": "x", "api_key": "sk-or-v1-abc"})
-    assert resp.status_code == 403
-    assert "replace_key" not in saved
-
-
-def test_only_an_administrator_can_remove_the_shared_key(client: TestClient, auth_headers, monkeypatch):
-    saved = _not_admin(monkeypatch)
-    assert client.delete("/settings/llm/key", headers=auth_headers).status_code == 403
-    assert "cleared" not in saved
-
-
-def test_the_page_is_told_who_may_manage_the_key(client: TestClient, auth_headers, monkeypatch):
-    _not_admin(monkeypatch)
-    assert client.get("/settings/llm", headers=auth_headers).json()["can_manage_key"] is False
-    monkeypatch.setenv("RUCAI_ADMINS", "frede, anden")
-    assert client.get("/settings/llm", headers=auth_headers).json()["can_manage_key"] is True
-
-
-def test_no_administrators_configured_means_no_one_changes_the_key(monkeypatch):
-    monkeypatch.delenv("RUCAI_ADMINS", raising=False)
-    assert main._is_admin("frede") is False
 
 
 # ---- the queue ----------------------------------------------------------------
@@ -124,3 +83,30 @@ def test_a_finished_or_failed_generation_leaves_the_line(monkeypatch):
     except llm.LlmError:
         pass
     assert usage._queue == []
+
+
+# ---- the answer as it is written ----------------------------------------------
+
+def test_a_student_sees_their_own_answer_appear_and_no_one_elses(client: TestClient):
+    """The page shows the answer while the model writes it. Keyed by session:
+    two students in the same window never see each other's text."""
+    from datetime import datetime, timedelta, timezone
+
+    from app.auth import _session_lock, _student_sessions, student_key_for_token
+
+    _clear_queue()
+    later = datetime.now(timezone.utc) + timedelta(hours=1)
+    with _session_lock:
+        _student_sessions["liveAAAAAAAAAAAA"] = (later, 7)
+        _student_sessions["liveBBBBBBBBBBBB"] = (later, 7)
+    a = student_key_for_token("liveAAAAAAAAAAAA")
+    usage.begin(a)
+    usage.tick(a, 4, "Kort sagt handler det om")
+
+    mine = client.get("/student/live", headers={"Authorization": "Bearer liveAAAAAAAAAAAA"}).json()
+    other = client.get("/student/live", headers={"Authorization": "Bearer liveBBBBBBBBBBBB"}).json()
+    assert mine == {"active": True, "text": "Kort sagt handler det om"}
+    assert other == {"active": False, "text": ""}
+    assert client.get("/student/live").status_code == 401
+    usage.end(a)
+    _clear_queue()

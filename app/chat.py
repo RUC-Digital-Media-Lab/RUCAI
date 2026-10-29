@@ -677,7 +677,7 @@ def build_prompt(
         "Use ONLY the allowed uploaded sources listed under ALLOWED SOURCES. "
         "Do NOT introduce external literature, author-year references, DOI citations, or a separate bibliography section."
         if language == "en"
-        else "\n\nSkriv et svar med tydelige kildehenvisninger [1], [2]. "
+        else "\n\nSkriv svaret på dansk med tydelige kildehenvisninger [1], [2]. "
         "Hvis flere tekstuddrag kommer fra samme dokument, brug samme [n]. "
         "Brug KUN de tilladte uploadede kilder under TILLADTE KILDER. "
         "Indfør ikke ekstern litteratur, forfatter-år referencer, DOI-citater eller en separat bibliografi."
@@ -800,6 +800,7 @@ def chat_response(
     document_ids: Optional[List[int]] = None,
     use_instructions: bool = True,
     audience: str = "teacher",
+    parts_off: Optional[List[str]] = None,
 ) -> Dict[str, object]:
     """Answer from the course's texts -- or, with `document_ids`, from those
     alone: the texts of one teaching block, chosen in "Chat med pensum".
@@ -933,6 +934,7 @@ def chat_response(
         include_editable=use_instructions,
         # "student" for a role tried out before it reaches a window.
         audience="student" if audience == "student" else "teacher",
+        parts_off=parts_off or (),
     )
     # Passages are ~300 words (they were whole pages), so a text may bring
     # up to three to the prompt instead of one.
