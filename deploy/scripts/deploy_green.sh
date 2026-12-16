@@ -4,7 +4,7 @@ set -euo pipefail
 # Deploy RUCAI on Green VM.
 # Run on Green VM as a user with sudo rights.
 
-APP_DIR="${APP_DIR:-/home/frede/RUCAI}"
+APP_DIR="${APP_DIR:-$HOME/RUCAI}"
 BRANCH="${BRANCH:-release/gpu-pilot}"
 PORT="${PORT:-8011}"
 APP_PORT="${APP_PORT:-$PORT}"

@@ -15,6 +15,66 @@ def test_detect_query_intent_compare():
     assert float(intent["confidence"]) >= 0.8
 
 
+def test_describe_curriculum_is_synthesis_intent():
+    assert chat.detect_query_intent("Beskriv pensum")["intent"] == chat.INTENT_SYNTHESIS
+
+
+def test_auto_source_count_resolves_from_intent():
+    assert chat.resolve_requested_sources("auto", chat.INTENT_SYNTHESIS) == 6
+    assert chat.resolve_requested_sources("auto", chat.INTENT_COMPARE) == 4
+    assert chat.resolve_requested_sources("auto", chat.INTENT_NARROW) == 3
+    assert chat.resolve_requested_sources(8, chat.INTENT_NARROW) == 8
+    assert chat.resolve_requested_sources(10, chat.INTENT_SYNTHESIS) == 10
+
+
+def test_auto_synthesis_adds_representative_chunks_for_course_coverage(monkeypatch):
+    def fake_search_chunks(*_args, **_kwargs):
+        return [
+            {
+                "filename": "semantic-only.pdf",
+                "path": "/docs/semantic-only.pdf",
+                "page_start": 1,
+                "page_end": 1,
+                "chunk_index": 0,
+                "chunk_role": "content",
+                "content": "Semantic hit",
+                "distance": 0.1,
+            }
+        ]
+
+    def fake_representative_chunks(_settings, _course_id, *, limit_sources=20, document_ids=None):
+        return [
+            {
+                "filename": f"doc-{idx}.pdf",
+                "path": f"/docs/doc-{idx}.pdf",
+                "page_start": 1,
+                "page_end": 1,
+                "chunk_index": 0,
+                "chunk_role": "content",
+                "content": f"Representative content {idx}",
+                "distance": 0.95,
+            }
+            for idx in range(1, 14)
+        ][:limit_sources]
+
+    monkeypatch.setattr(chat, "search_chunks", fake_search_chunks)
+    monkeypatch.setattr(chat, "list_course_representative_chunks", fake_representative_chunks)
+    monkeypatch.setattr(chat, "generate_answer", lambda prompt, settings: "Svar [1] [2]")
+    monkeypatch.setattr(chat, "compose_system_prompt", lambda *args, **kwargs: "SYSTEM")
+
+    data = chat.chat_response(
+        "Beskriv hvordan pensum hænger sammen",
+        settings=None,
+        top_k="auto",
+        course_id=1,
+        history=[],
+    )
+
+    assert data["intent"] == chat.INTENT_SYNTHESIS
+    assert data["k"] == 13
+    assert data["source_count"] == 13
+
+
 def test_chat_response_synthesis_adds_metadata_and_round_two(monkeypatch):
     def fake_search_chunks(
         query,
@@ -25,6 +85,7 @@ def test_chat_response_synthesis_adds_metadata_and_round_two(monkeypatch):
         diversify_by_document=False,
         max_per_document=2,
         candidate_multiplier=8,
+        **_kwargs,
     ):
         if candidate_multiplier >= 24:
             return [

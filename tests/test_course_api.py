@@ -12,7 +12,7 @@ def test_create_course_success(client: TestClient, auth_headers, monkeypatch):
     monkeypatch.setattr(
         main,
         "create_or_activate_course",
-        lambda conn, title, description: {
+        lambda conn, owner, title, description, workspace_type="teaching", term_year=None, term_season=None: {
             "id": 1,
             "title": title,
             "description": description,

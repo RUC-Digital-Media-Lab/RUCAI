@@ -1,0 +1,1176 @@
+<!doctype html>
+<html lang="da">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Brian · RUCAI</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="/logo/favicon-32.png" />
+  <style>
+    :root {
+      --g-turq: #1f9c97; --g-turq-d: #157a76; --g-cobalt: #2f4f9f; --g-ochre: #dc9d22;
+      --g-terra: #c4573a; --g-olive: #7a9a4a; --g-cream: #fbf5e9; --g-grout: #fffaf1;
+      --g-serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+      --bg: var(--g-cream); --ink: #292b26; --muted: #616257; --accent: var(--g-turq-d); --accent-dark: #105e5b;
+      --warm: var(--g-terra); --border: rgba(102, 79, 43, 0.16); --ok: #1f7a45; --err: #b3261e; --card: #fffdf8;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: radial-gradient(ellipse at 12% 10%, rgba(31, 156, 151, 0.14), transparent 38%), radial-gradient(ellipse at 92% 4%, rgba(220, 157, 34, 0.18), transparent 32%), var(--bg); color: var(--ink); font: 15px/1.55 "Avenir Next", "IBM Plex Sans", "Segoe UI", sans-serif; min-height: 100vh; }
+    .wrap { max-width: 1100px; margin: 0 auto; padding: 20px 16px 60px; }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+    header h1 { font-size: 20px; margin: 0; }
+    header .tag { font-size: 12px; color: #a14a00; background: rgba(255, 127, 17, 0.12); border-radius: 999px; padding: 2px 10px; margin-left: 8px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px; margin-bottom: 14px; }
+    .card h2 { font-size: 16px; margin: 0 0 6px; }
+    .step { color: var(--accent); font-weight: 700; margin-right: 6px; }
+    .small { font-size: 13px; color: var(--muted); }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+    button { border: 0; border-radius: 9px; padding: 9px 14px; background: #ecebe4; color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; }
+    button.primary { background: var(--accent); color: #fff; }
+    button:disabled { opacity: 0.55; cursor: default; }
+    input[type="text"], input[type="password"], textarea, select {
+      font: inherit; border: 1px solid var(--border); border-radius: 9px; padding: 8px 10px; background: #fff; color: var(--ink);
+    }
+    textarea { width: 100%; resize: vertical; }
+    .hidden { display: none !important; }
+    .ok { color: var(--ok); } .err { color: var(--err); }
+    .notice { background: rgba(15, 139, 141, 0.07); border-left: 3px solid var(--accent); padding: 8px 12px; font-size: 13px; color: var(--muted); }
+    .units-help { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; margin-top: 8px; font-size: 13px; }
+    .units-help div { background: #f7f6f0; border-radius: 9px; padding: 8px 10px; }
+    .units-help strong { font-family: ui-monospace, Menlo, monospace; color: var(--accent-dark); }
+    .gate { max-width: 380px; margin: 12vh auto; text-align: center; }
+    .gate input { width: 100%; margin-top: 10px; text-align: center; }
+    .gate button { width: 100%; margin-top: 12px; }
+    .art { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; margin-top: 8px; }
+    .art.active { border: 2px solid var(--accent); padding: 7px 11px; }
+    .art-actions { display: flex; align-items: center; gap: 18px; }
+    .delete-link { background: none; color: var(--err); font-weight: 500; font-size: 13px; padding: 4px 2px; text-decoration: underline; text-underline-offset: 3px; }
+    .bar { height: 6px; background: #ecebe4; border-radius: 3px; overflow: hidden; margin-top: 4px; }
+    .bar span { display: block; height: 100%; width: 40%; background: var(--accent); animation: slide 1.4s ease-in-out infinite; }
+    @keyframes slide { 0% { margin-left: -40%; } 100% { margin-left: 100%; } }
+    .warn { background: rgba(255, 127, 17, 0.1); border-left: 3px solid var(--warm); padding: 6px 10px; font-size: 13px; margin-top: 6px; }
+    .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .meta-fields { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 8px; margin-top: 8px; }
+    .meta-fields label { font-size: 12px; color: var(--muted); display: flex; flex-direction: column; gap: 3px; }
+    .units { margin-top: 10px; border-top: 1px solid var(--border); max-height: 640px; overflow-y: auto; }
+    .unit { display: grid; grid-template-columns: 52px 140px minmax(0, 1fr) 28px; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--border); align-items: start; }
+    .unit.flash { background: rgba(255, 127, 17, 0.12); transition: background 0.3s; }
+    .unit .uid { font-family: ui-monospace, Menlo, monospace; font-weight: 700; color: var(--accent-dark); padding-top: 8px; }
+    .unit textarea { min-height: 40px; font-size: 14px; }
+    .unit .remove { background: none; color: var(--muted); padding: 6px 0; font-size: 18px; line-height: 1; }
+    .unit.picture { grid-template-columns: 52px 220px minmax(0, 1fr) 28px; }
+    .unit.picture img { width: 100%; border-radius: 8px; border: 1px solid var(--border); cursor: zoom-in; }
+    .unit.picture label { display: block; font-size: 12px; color: var(--muted); margin-top: 4px; }
+    .text-item { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-top: 8px; }
+    .text-item .head { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+    .text-item input[type="text"] { flex: 1; min-width: 200px; font-weight: 600; }
+    .text-item label { display: block; font-size: 13px; color: var(--muted); margin-top: 8px; }
+    .upload-box { margin-top: 12px; background: #f7f6f0; border: 1px dashed var(--border); border-radius: 10px; padding: 10px 12px; }
+    /* Places files can be dragged onto: a visible dashed edge, and a clear change while a file is held over them. */
+    .drop { border: 2px dashed rgba(15, 139, 141, 0.35); transition: background 0.15s, border-color 0.15s; }
+    .drop.over { border-color: var(--accent); background: rgba(15, 139, 141, 0.08); }
+    .drop-hint { font-size: 13px; color: var(--accent-dark); margin-top: 4px; }
+    .pdf-drop { margin-top: 10px; border-radius: 10px; padding: 8px 10px; }
+    .hint { font-size: 13px; color: var(--muted); margin-top: 6px; line-height: 1.5; }
+    .hint strong { color: var(--ink); }
+    .pending-text { margin-top: 10px; font-size: 13px; }
+    .pick { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; font-size: 14px; }
+    .pick label { display: flex; gap: 8px; align-items: baseline; }
+    .answer { margin-top: 12px; line-height: 1.6; }
+    .answer h3, .answer h4 { margin: 14px 0 4px; }
+    a.unit-link { color: var(--accent-dark); font-family: ui-monospace, Menlo, monospace; text-decoration: none; background: rgba(15, 139, 141, 0.08); border-radius: 4px; padding: 0 3px; cursor: pointer; }
+    .scope { display: inline-flex; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; margin-top: 10px; }
+    .scope label { padding: 7px 14px; font-size: 14px; cursor: pointer; border-right: 1px solid var(--border); background: #fff; }
+    .scope label:last-child { border-right: 0; }
+    .scope input { position: absolute; opacity: 0; pointer-events: none; }
+    .scope label:has(input:checked) { background: var(--accent); color: #fff; font-weight: 600; }
+    .chat { max-height: 480px; overflow-y: auto; margin-top: 10px; }
+    /* Tables in answers; a wide one scrolls sideways instead of widening the page. */
+    .md-table-wrap { overflow-x: auto; margin: 8px 0; }
+    .md-table { border-collapse: collapse; font-size: 14px; line-height: 1.45; min-width: 60%; }
+    .md-table th, .md-table td { border: 1px solid var(--border); padding: 6px 9px; text-align: left; vertical-align: top; min-width: 9ch; word-break: normal; overflow-wrap: break-word; }
+    .md-table thead th { background: rgba(15, 139, 141, 0.08); font-weight: 600; }
+    .md-table tbody tr:nth-child(even) td { background: rgba(0, 0, 0, 0.018); }
+    /* Quotes, rules and lists in answers. */
+    .md-quote { margin: 8px 0; padding: 6px 12px; border-left: 3px solid rgba(15, 139, 141, 0.45); background: rgba(15, 139, 141, 0.05); border-radius: 0 6px 6px 0; }
+    .md-rule { border: 0; border-top: 1px solid var(--border); margin: 12px 0; }
+    .md-list { margin: 4px 0; padding-left: 22px; }
+    .md-list .md-list { margin: 2px 0; }
+    .md-list li > p { margin: 2px 0; }
+    /* Copy an answer with its formatting, so a table pastes into Word as a table. */
+    .copy-btn { display: inline-block; margin-top: 6px; font-size: 12px; line-height: 1.4; padding: 2px 9px; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: #6b6b66; cursor: pointer; }
+    .copy-btn:hover { color: #0b6b6d; border-color: rgba(15, 139, 141, 0.5); }
+    .copy-btn.done { color: #1f7a45; border-color: rgba(31, 122, 69, 0.5); }
+    /* A grip in the bottom-right corner: drag it to make the box taller. */
+    .chat, .units { resize: vertical; }
+    .msg { margin: 10px 0; }
+    .msg.you { text-align: right; }
+    .msg .bubble { display: inline-block; text-align: left; max-width: 85%; padding: 8px 12px; border-radius: 12px; background: #f1f0ea; }
+    .msg.you .bubble { background: var(--accent); color: #fff; }
+    .sources { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    /* The bar the teacher and student pages have, so a user can see what the model has cost. */
+    .usage-bar {
+      position: fixed; bottom: 0; left: 0; right: 0; z-index: 300;
+      display: flex; align-items: center; gap: 14px; padding: 6px 16px; font-size: 12.5px;
+      background: rgba(247, 245, 240, 0.96); border-top: 1px solid #ddd8cf; color: #555;
+    }
+    .usage-bar strong { color: var(--ink); }
+    body.with-usage-bar .wrap { padding-bottom: 76px; }
+    @media (max-width: 760px) {
+      .two, .meta-fields { grid-template-columns: 1fr; }
+      .unit, .unit.picture { grid-template-columns: 44px minmax(0, 1fr) 24px; }
+      .unit select, .unit .pic { grid-column: 2; }
+      .unit textarea, .unit .pic-text { grid-column: 1 / -1; }
+      .usage-bar { padding: 6px 12px calc(6px + env(safe-area-inset-bottom)); font-size: 12px; }
+    }
+    .wrap { padding-top: 28px; }
+    .card { padding: 24px 26px; border-radius: 24px 34px 22px 30px; box-shadow: 0 12px 30px -26px rgba(90, 60, 20, 0.35); }
+    .card h2 { display: flex; align-items: center; gap: 8px; font-family: var(--g-serif); font-size: 23px; font-weight: 600; margin-bottom: 10px; }
+    .step { display: inline-grid; place-items: center; flex: 0 0 30px; height: 32px; margin: 0; border-radius: 44% 56% 40% 60%; background: rgba(31, 156, 151, 0.12); font: 600 14px "Avenir Next", "Segoe UI", sans-serif; }
+    .tool-header { position: relative; isolation: isolate; overflow: hidden; padding: 28px 32px; margin-bottom: 18px; border: 1px solid rgba(31, 156, 151, 0.3); border-radius: 40px 64px 34px 52px; background: linear-gradient(150deg, #fffdf7, #fdf3e1); box-shadow: 0 24px 50px -34px rgba(90, 60, 20, 0.45); }
+    .tool-heading { position: relative; z-index: 1; max-width: 70%; }
+    .tool-brand { display: inline-flex; align-items: center; gap: 8px; color: var(--accent-dark); text-decoration: none; font-size: 12px; font-weight: 700; letter-spacing: 0.12em; }
+    .tool-brand img { width: 25px; height: 29px; object-fit: contain; }
+    header h1 { font-family: var(--g-serif); font-size: clamp(32px, 4vw, 46px); font-weight: 600; letter-spacing: -0.03em; line-height: 1.2; margin: 8px 0 0; }
+    .tool-lead { margin: 8px 0 0; color: #4a4237; }
+    header .tag { display: inline-block; vertical-align: middle; font: 500 11px "Avenir Next", "Segoe UI", sans-serif; letter-spacing: 0; margin: 0 0 0 8px; padding: 5px 9px; background: #f8e7c3; color: #765016; }
+    .tool-account { position: relative; z-index: 1; display: flex; align-items: center; flex-wrap: wrap; gap: 10px; max-width: 100%; padding: 6px 8px; border-radius: 16px; background: rgba(255, 250, 241, 0.94); }
+    #whoami { overflow-wrap: anywhere; }
+    .tool-wave { display: block; width: 180px; height: 16px; margin-top: 4px; fill: none; stroke: var(--g-terra); stroke-width: 2; stroke-linecap: round; }
+    .mosaic { position: absolute; z-index: -1; pointer-events: none; width: 170px; height: 140px; right: 230px; top: 24px; border-radius: 46% 54% 38% 62% / 58% 44% 56% 42%; background: var(--g-grout); transform: rotate(-9deg); opacity: 0.8; }
+    .mosaic use { stroke: var(--g-grout); stroke-width: 5; stroke-linejoin: round; }
+    .mosaic-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
+    .gate { position: relative; isolation: isolate; overflow: hidden; max-width: 420px; margin: 7vh auto; padding: 32px; border: 1px solid rgba(31, 156, 151, 0.3); border-radius: 48px 64px 40px 60px; background: #fffdf7; box-shadow: 0 26px 70px -34px rgba(90, 60, 20, 0.4); }
+    .gate .gate-logo { display: block; width: 130px; margin: 0 auto 16px; }
+    .gate h2 { display: block; font-size: 34px; letter-spacing: -0.025em; }
+    .gate .mosaic { top: -50px; right: -60px; width: 150px; height: 120px; opacity: 0.32; }
+    .gate .tool-wave { margin: 0 auto 14px; width: 130px; }
+    .gate input { text-align: left; margin-top: 12px; }
+    .gate button { margin-top: 16px; }
+    button { border: 1px solid var(--border); border-radius: 14px 18px 12px 16px; background: #f2ede2; transition: background 0.18s, box-shadow 0.18s; }
+    button:hover:not(:disabled) { background: #e9e2d2; }
+    button.primary { border-color: transparent; background: var(--accent); border-radius: 16px 22px 14px 20px; box-shadow: 0 4px 0 rgba(16, 94, 91, 0.15); }
+    button.primary:hover:not(:disabled) { background: var(--accent-dark); }
+    :is(button, input, textarea, select, a, summary):focus-visible { outline: 3px solid var(--g-cobalt); outline-offset: 3px; }
+    input[type="text"], input[type="password"], textarea, select { border-radius: 12px; background: #fffefa; max-width: 100%; }
+    input[type="file"] { max-width: 100%; min-width: 0; font: inherit; font-size: 13px; }
+    input[type="file"]::file-selector-button { border: 1px solid var(--border); border-radius: 10px; padding: 7px 10px; margin-right: 8px; background: #f2ede2; color: var(--ink); cursor: pointer; }
+    .two { gap: 20px; }
+    .two > *, .meta-fields > *, .row > *, .art > * { min-width: 0; }
+    .notice { background: rgba(31, 156, 151, 0.07); border-color: var(--accent); border-radius: 0 18px 18px 0; padding: 12px 16px; }
+    .drop { border-radius: 18px 26px 16px 22px; background: #fffcf4; }
+    .drop.over { background: #e5f3ed; }
+    .upload-box, .text-item, .art { border-radius: 16px 22px 14px 20px; }
+    .text-item, .art { background: #fffefa; }
+    .units-help div { background: #f4f0e5; border-radius: 12px 18px 10px 16px; }
+    .analysis-guide summary { cursor: pointer; font-family: var(--g-serif); font-size: 20px; font-weight: 600; color: var(--accent-dark); }
+    .analysis-guide[open] summary { margin-bottom: 12px; }
+    .answer, .chat { border-radius: 18px; background: #fffefa; }
+    .msg .bubble { background: #f3eee2; border-radius: 18px 22px 18px 6px; }
+    .msg.you .bubble { background: var(--accent); border-radius: 22px 18px 6px 18px; }
+    .scope { flex-wrap: wrap; }
+    .usage-bar { flex-wrap: wrap; gap: 4px 14px; background: rgba(251, 245, 233, 0.98); }
+    body.with-usage-bar .wrap { padding-bottom: 120px; }
+    @media (max-width: 760px) {
+      .wrap { padding: 16px 12px 60px; }
+      .card { padding: 20px 18px; }
+      .tool-header { padding: 24px; border-radius: 30px 44px 26px 38px; }
+      .tool-heading { max-width: 100%; }
+      .tool-header .mosaic { right: -64px; top: -46px; width: 180px; opacity: 0.18; }
+      .tool-account { width: 100%; justify-content: flex-end; }
+      .gate { margin: 5vh auto; padding: 28px 24px; }
+      .card h2 { font-size: 21px; }
+      .art { grid-template-columns: minmax(0, 1fr); }
+      .art-actions { flex-wrap: wrap; gap: 12px; }
+      .msg .bubble { max-width: 100%; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation: none !important; transition: none !important; }
+      .bar span { margin-left: 30%; }
+    }
+  </style>
+</head>
+<body>
+  <svg class="mosaic-defs" aria-hidden="true" focusable="false"><defs><symbol id="prisme-mosaic" viewBox="0 0 240 180">
+    <path fill="var(--g-turq)" d="M0 0H75L58 58 0 43Z"/><path fill="var(--g-ochre)" d="M75 0H148L131 46 58 58Z"/>
+    <path fill="var(--g-cobalt)" d="M148 0H240V49L190 67 131 46Z"/><path fill="var(--g-olive)" d="M0 43 58 58 73 112 0 101Z"/>
+    <path fill="var(--g-terra)" d="M58 58 131 46 149 102 73 112Z"/><path fill="var(--g-turq)" d="M131 46 190 67 181 121 149 102Z"/>
+    <path fill="var(--g-ochre)" d="M190 67 240 49V121H181Z"/><path fill="var(--g-cobalt)" d="M0 101 73 112 52 180H0Z"/>
+    <path fill="var(--g-ochre)" d="M73 112 149 102 128 180H52Z"/><path fill="var(--g-olive)" d="M149 102 181 121 200 180H128Z"/>
+    <path fill="var(--g-terra)" d="M181 121H240V180H200Z"/>
+  </symbol></defs></svg>
+  <div class="wrap">
+    <section id="gate" class="card gate">
+      <svg class="mosaic" aria-hidden="true" focusable="false"><use href="#prisme-mosaic"/></svg>
+      <img class="gate-logo" src="/logo/rucai-logo.svg" alt="RUCAI" />
+      <h2>Brian</h2>
+      <svg class="tool-wave" viewBox="0 0 180 16" aria-hidden="true" focusable="false"><path d="M2 9Q24 0 46 9T90 9T134 9T178 9"/></svg>
+      <div class="small">Se nyhedsartikler gennem teori og metode.</div>
+      <div class="small" style="margin-top:6px;">Log ind med dit RUCAI-brugernavn og din adgangskode. Dine artikler og tekster er dine egne – andre brugere kan ikke se dem.</div>
+      <form id="loginForm" action="/artikeltest/api/login" method="post" novalidate>
+        <input id="user" name="username" type="text" autocomplete="username" placeholder="Brugernavn" aria-label="Brugernavn" />
+        <input id="pass" name="password" type="password" autocomplete="current-password" placeholder="Adgangskode" aria-label="Adgangskode" />
+        <button id="loginBtn" type="submit" class="primary">Log ind</button>
+      </form>
+      <div id="loginState" class="small" style="margin-top:8px;"></div>
+    </section>
+
+    <main id="app" class="hidden">
+      <header class="tool-header">
+        <svg class="mosaic" aria-hidden="true" focusable="false"><use href="#prisme-mosaic"/></svg>
+        <div class="tool-heading">
+          <a class="tool-brand" href="/"><img src="/logo/rucai-mark.svg" alt="" />RUCAI</a>
+          <h1>Brian <span class="tag">prøveversion</span></h1>
+          <svg class="tool-wave" viewBox="0 0 180 16" aria-hidden="true" focusable="false"><path d="M2 9Q24 0 46 9T90 9T134 9T178 9"/></svg>
+          <p class="tool-lead">Se nyhedsartikler gennem teori og metode.</p>
+        </div>
+        <div class="tool-account">
+          <span id="whoami" class="small"></span>
+          <button id="logoutBtn">Log ud</button>
+        </div>
+      </header>
+      <div class="notice">Brian hjælper dig med at undersøge nyhedsartikler gennem teori og metode. Tilføj artikler og dine egne fagtekster, og brug analyse og chat til at udforske fx framing, kildevalg og billedbrug.</div>
+
+      <section class="card" style="margin-top:14px;">
+        <details class="analysis-guide"><summary>Sådan læses artiklerne</summary>
+        <div class="small">Analyseenheden er <strong>artiklen</strong> – framing undersøges artikel for artikel. Inden for hver artikel holdes de dele adskilt, hvor framingen sker, så analysen kan pege præcist på dem:</div>
+        <div class="units-help">
+          <div><strong>[O]</strong> Overskriften – her sættes rammen oftest.</div>
+          <div><strong>[R]</strong> Underrubrikken – hvad sagen handler om.</div>
+          <div><strong>[¶3]</strong> Afsnit og mellemrubrikker – hvem får ordet, og med hvilke ord.</div>
+          <div><strong>[B1]</strong> Billeder – med billedtekst og en beskrivelse af, hvad der ses.</div>
+        </div>
+        <div class="small" style="margin-top:8px;"><strong>Billeder:</strong> Serverens egen model beskriver hvert billede: hvem og hvad der ses, hvordan det er taget (afstand, vinkel) og tekst i billedet. Analysen læser billedteksten og beskrivelsen – ikke billedet selv. Tjek derfor beskrivelsen mod billedet, og ret den, før I bruger den.</div>
+        </details>
+      </section>
+
+      <section class="card">
+        <h2><span class="step">1</span>Artikler</h2>
+        <div class="small">I testversionen kan du have op til 10 artikler. <span id="articleCount"></span></div>
+        <div class="two">
+          <div>
+            <label class="small" style="display:block;margin-top:10px;"><strong>Links</strong> – ét pr. linje
+              <textarea id="links" rows="3" placeholder="https://www.dr.dk/nyheder/..."></textarea>
+            </label>
+            <div class="row"><button id="linksBtn" class="primary">Indlæs artiklerne</button></div>
+            <div class="small" style="margin-top:4px;">Bag en betalingsmur kan kun begyndelsen indlæses. Har I adgang, så gem artiklen som pdf i browseren, og læg pdf'en ind i stedet.</div>
+          </div>
+          <div id="pdfDrop" class="drop pdf-drop">
+            <label class="small" style="display:block;"><strong>Pdf'er</strong> – fx gemt fra browseren eller Retriever
+              <input id="pdfFiles" type="file" accept=".pdf" multiple style="display:block;margin-top:6px;" />
+            </label>
+            <div class="drop-hint">Træk pdf'erne herind fra din computer, eller klik på »Vælg filer«.</div>
+            <div class="row"><button id="pdfBtn" class="primary">Indlæs pdf'erne</button></div>
+            <div class="small" style="margin-top:4px;">En pdf har ingen overskrifter eller afsnit som sådan; RUCAI gætter, og du retter i trin 2.</div>
+          </div>
+        </div>
+        <div id="addState" class="small" style="margin-top:8px;"></div>
+        <div id="artList"></div>
+      </section>
+
+      <section id="articleCard" class="card hidden">
+        <h2><span class="step">2</span>Artiklen</h2>
+        <div class="small">Tjek opdelingen: Er overskrift, underrubrik og afsnit rigtige? Er der kommet menuer eller »Læs også« med, så fjern dem med ×. Ret billedbeskrivelserne, så de passer til billedet. Rettelser gemmes af sig selv. <span id="autoSaveState"></span></div>
+        <div class="meta-fields">
+          <label>Titel <input type="text" id="mTitle" maxlength="400" /></label>
+          <label>Medie <input type="text" id="mOutlet" maxlength="200" /></label>
+          <label>Dato <input type="text" id="mPublished" maxlength="40" /></label>
+          <label>Journalist <input type="text" id="mByline" maxlength="300" /></label>
+        </div>
+        <div id="artSource" class="small" style="margin-top:6px;"></div>
+        <div id="units" class="units"></div>
+      </section>
+
+      <section class="card">
+        <h2><span class="step">3</span>Tekster</h2>
+        <div class="small">De tekster, artiklerne skal læses med – fx en framingteori. Skriv ud for hver tekst, hvordan den skal bruges på artiklerne: Det er den beskrivelse, RUCAI følger i analysen og i chatten.</div>
+        <div id="textList"></div>
+        <div id="textDrop" class="upload-box drop">
+          <strong style="font-size:14px;">Læg tekster op</strong> <span class="small">pdf eller docx, højst 60 MB hver</span>
+          <div class="drop-hint">Træk filerne herind fra din computer, eller klik på »Vælg filer«. Du kan tage flere på én gang.</div>
+          <div class="small" style="margin-top:4px;">I testversionen kan du lægge op til 4 tekster op. <span id="textCount"></span></div>
+          <div class="row"><input id="textFile" type="file" accept=".pdf,.docx" multiple /></div>
+          <div id="textPending"></div>
+          <div class="row"><button id="textUploadBtn" class="primary" disabled>Indlæs teksten</button><span id="textUploadState" class="small"></span></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2><span class="step">4</span>Analysér artiklerne med teksterne</h2>
+        <div class="small">Vælg en eller flere artikler. Flere artikler analyseres hver for sig og sammenlignes til sidst. Citater i »…« tjekkes mod artiklerne. Det er et udgangspunkt for jeres egen analyse, ikke facit.</div>
+        <div class="two">
+          <div><div class="small" style="margin-top:8px;"><strong>Artikler</strong></div><div id="artPick" class="pick"></div></div>
+          <div><div class="small" style="margin-top:8px;"><strong>Tekster</strong></div><div id="textPick" class="pick"></div></div>
+        </div>
+        <label class="small" style="display:block;margin-top:8px;">Hvad skal RUCAI især kigge efter denne gang? <span id="taskOptional">(valgfrit)</span>
+          <textarea id="analyseTask" rows="2" placeholder="Fx: Hvem får ordet i artiklerne, og hvordan rammer det sagen ind? Kig særligt på overskrifterne og billederne."></textarea>
+        </label>
+        <div id="taskHint" class="hint"></div>
+        <div class="row"><button id="analyseBtn" class="primary">Analysér</button><span id="analyseState" class="small"></span></div>
+        <div id="analysis" class="answer"></div>
+      </section>
+
+      <section class="card">
+        <h2><span class="step">5</span>Chat med artiklerne og teksterne</h2>
+        <div class="small">Stil spørgsmål til dine artikler og tekster. Vælg først, hvad svaret skal bygge på:</div>
+        <div class="scope" role="radiogroup" aria-label="Hvad skal svaret bygge på?">
+          <label><input type="radio" name="scope" value="articles" /> Artiklerne</label>
+          <label><input type="radio" name="scope" value="texts" /> Teksterne</label>
+          <label><input type="radio" name="scope" value="both" checked /> Begge</label>
+        </div>
+        <div id="chatArtBox">
+          <div class="small" style="margin-top:10px;"><strong>Hvilke artikler skal læses helt?</strong> I dem, du ikke vælger, søger RUCAI efter de afsnit, der passer til spørgsmålet.</div>
+          <div id="chatArtPick" class="pick"></div>
+        </div>
+        <div id="scopeHint" class="hint"></div>
+        <div id="chat" class="chat"></div>
+        <div class="row">
+          <textarea id="chatInput" rows="2" placeholder="Fx »Hvem kommer til orde i artiklen, og hvem gør ikke?«"></textarea>
+          <button id="chatBtn" class="primary">Spørg</button>
+        </div>
+        <div id="chatState" class="small"></div>
+      </section>
+    </main>
+  </div>
+  <div id="usageBar" class="usage-bar hidden" title="Strømmen er et skøn: målt forbrug pr. token på serverens grafikkort. En mobilopladning regnes som 15 Wh.">
+    <span id="usageSummary"></span>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let articles = [];
+    let texts = [];
+    let textUploads = [];
+    let maxArticles = 10;
+    let maxTexts = 4;
+    let maxWholeChars = 45000;
+    let kinds = {};
+    let currentId = null;
+    let current = null;
+    let pollTimer = null;
+    let chatHistory = [];
+
+    function esc(s) {
+      return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+
+    async function api(path, options = {}) {
+      options.credentials = "same-origin";
+      const resp = await fetch(path, options);
+      const isJson = (resp.headers.get("content-type") || "").includes("json");
+      const data = isJson ? await resp.json() : await resp.text();
+      if (!resp.ok) {
+        const detail = isJson && data ? data.detail : data;
+        throw new Error(typeof detail === "string" ? detail : "Noget gik galt. Prøv igen.");
+      }
+      return data;
+    }
+
+    // Small markdown: headings, bold, lists, tables, paragraphs; the article
+    // parts the answer points to become links to them.
+    // A mark without an article number belongs to the article whose section
+    // it stands in ("Artikel A2" ...); [¶12, 13] and [¶24-¶31] go to the first.
+    // The corner grip: dragging sets the box's height, and its max-height has
+    // to step aside first or the drag stops where the box stopped growing.
+    document.addEventListener("pointerdown", (ev) => {
+      const box = ev.target instanceof Element ? ev.target.closest(".chat, .units") : null;
+      if (!box) return;
+      const r = box.getBoundingClientRect();
+      if (ev.clientX < r.right - 18 || ev.clientY < r.bottom - 18) return;
+      box.style.height = `${r.height}px`;
+      box.style.maxHeight = "none";
+    });
+
+    // A copy button on every finished answer. It copies the answer with its
+    // formatting -- a table arrives in Word or Excel as a table -- and as
+    // plain text for anything that takes only that.
+    const COPY_TARGETS = "#analysis, .msg:not(.you) > .bubble:not(#liveBubble)";
+    const copyText = (key) => ({ copy: "Kopiér", done: "Kopieret ✓" })[key];
+    function addCopyButtons() {
+      document.querySelectorAll(COPY_TARGETS).forEach((el) => {
+        if (el.querySelector(":scope > .copy-btn")) return;
+        if ((el.textContent || "").trim().length < 40) return;
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "copy-btn";
+        button.textContent = copyText("copy");
+        el.appendChild(button);
+      });
+    }
+    let copyQueued = false;
+    new MutationObserver(() => {
+      if (copyQueued) return;
+      copyQueued = true;
+      requestAnimationFrame(() => { copyQueued = false; addCopyButtons(); });
+    }).observe(document.body, { childList: true, subtree: true });
+    document.addEventListener("click", async (ev) => {
+      const button = ev.target instanceof Element ? ev.target.closest(".copy-btn") : null;
+      if (!button) return;
+      const clone = button.parentElement.cloneNode(true);
+      clone.querySelectorAll(".copy-btn, button, script, style").forEach((n) => n.remove());
+      // A sources box copies as its lines, without the folded-away passages.
+      clone.querySelectorAll("details").forEach((d) => {
+        const p = document.createElement("p");
+        p.textContent = (d.querySelector("summary") || d).textContent.trim();
+        d.replaceWith(p);
+      });
+      clone.querySelectorAll("a").forEach((a) => {
+        if (!/^https?:/.test(a.getAttribute("href") || "")) a.replaceWith(document.createTextNode(a.textContent));
+      });
+      // Word drops stylesheet borders; inline ones survive the paste.
+      clone.querySelectorAll("table").forEach((t) => t.setAttribute("style", "border-collapse:collapse"));
+      clone.querySelectorAll("th, td").forEach((c) => c.setAttribute("style", "border:1px solid #999;padding:4px 6px;vertical-align:top;text-align:left"));
+      const holder = document.createElement("div");
+      holder.style.cssText = "position:fixed;left:-10000px;top:0;width:800px";
+      holder.appendChild(clone);
+      document.body.appendChild(holder);
+      const html = clone.innerHTML;
+      // The plain text keeps the numbers and bullets innerText leaves out.
+      clone.querySelectorAll("li").forEach((li) => {
+        const list = li.parentElement;
+        const mark = list && list.tagName === "OL"
+          ? `${(Number(list.getAttribute("start")) || 1) + [...list.children].indexOf(li)}. `
+          : "• ";
+        li.insertBefore(document.createTextNode(mark), li.firstChild);
+      });
+      const text = holder.innerText.trim();
+      let ok = false;
+      try {
+        await navigator.clipboard.write([new ClipboardItem({
+          "text/html": new Blob([html], { type: "text/html" }),
+          "text/plain": new Blob([text], { type: "text/plain" }),
+        })]);
+        ok = true;
+      } catch (err) {
+        // Older browsers: copy the selected rendering, which keeps formatting too.
+        const range = document.createRange();
+        range.selectNodeContents(clone);
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+        try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+        sel.removeAllRanges();
+      }
+      holder.remove();
+      if (!ok) return;
+      button.textContent = copyText("done");
+      button.classList.add("done");
+      setTimeout(() => { button.textContent = copyText("copy"); button.classList.remove("done"); }, 1600);
+    });
+
+    // Tables as models write them: "| a | b |" rows with a "|---|" divider
+    // under the header, sometimes with blank lines between the rows.
+    const isTableRow = (l) => /^\|.*\|$/.test(l.trim());
+    const isTableDivider = (l) => /^\|(\s*:?-+:?\s*\|)+$/.test(l.trim());
+    function tableAt(lines, i) {
+      if (!isTableRow(lines[i])) return null;
+      const rows = [];
+      let j = i;
+      while (j < lines.length) {
+        if (isTableRow(lines[j])) { rows.push(lines[j].trim()); j++; continue; }
+        if (!lines[j].trim() && j + 1 < lines.length && isTableRow(lines[j + 1])) { j++; continue; }
+        break;
+      }
+      return rows.length >= 2 ? { rows, end: j } : null;
+    }
+    function renderTable(rows, fmt) {
+      const cells = (l) => l.slice(1, -1).replace(/\\\|/g, "\u0000").split("|").map((c) => c.trim().replace(/\u0000/g, "|"));
+      const hasHead = isTableDivider(rows[1]);
+      const body = rows.filter((r) => !isTableDivider(r));
+      const head = hasHead ? body.shift() : null;
+      const width = Math.max(...(head ? [head] : []).concat(body).map((r) => cells(r).length));
+      const cell = (t) => fmt(t).replace(/&lt;br\s*\/?&gt;/gi, "<br>");
+      const tr = (r, tag) => "<tr>" + Array.from({ length: width }, (_, k) => `<${tag}>${cell(cells(r)[k] || "")}</${tag}>`).join("") + "</tr>";
+      return `<div class="md-table-wrap"><table class="md-table">${head ? `<thead>${tr(head, "th")}</thead>` : ""}<tbody>${body.map((r) => tr(r, "td")).join("")}</tbody></table></div>`;
+    }
+    function md(text) {
+      const lines = String(text || "").split("\n");
+      let html = "";
+      let section = "";
+      const fmt = (raw) => esc(raw)
+        .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+        .replace(/\[(?:A(\d+)[ ,]+)?(O|R|[¶§]\d+|B\d+)((?:\s*[,–-]\s*(?:[¶§]|B)?\d+)*)\]/g,
+          (m, a, u) => `<a class="unit-link" data-unit="${u.replace("§", "¶")}" data-art="${a || section}">${m}</a>`)
+        .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
+        .replace(/(^|[\s(])(https?:\/\/[^\s<]+?)(?=[.,;:!?)»”]*(?:\s|$|<|&quot;|&#39;))/g, '$1<a href="$2" target="_blank" rel="noopener noreferrer">$2</a>');
+      // Lists (numbered and bulleted, nested by indentation), quotes,
+      // rules and headings, as the models write them.
+      const LIST = /^(\s*)([-*+]|(\d+)[.)])\s+(.*)$/;
+      const lists = [];
+      let quote = [];
+      const indentOf = (s) => String(s).replace(/\t/g, "    ").match(/^ */)[0].length;
+      const closeLists = () => { while (lists.length) html += `</li></${lists.pop().type}>`; };
+      const flushQuote = () => {
+        if (quote.length) html += `<blockquote class="md-quote">${quote.map(fmt).join("<br>")}</blockquote>`;
+        quote = [];
+      };
+      const nextText = (from) => {
+        for (let k = from; k < lines.length; k++) if (lines[k].trim()) return lines[k];
+        return "";
+      };
+      for (let i = 0; i < lines.length; i++) {
+        const raw = lines[i];
+        const line = raw.trim();
+        const heading = raw.match(/^\s*#{1,4}.*?\bA(\d+)\b/) || raw.match(/^\s*(?:#{1,4}\s*)?\**Artikel\s+A?(\d+)/i);
+        if (heading) section = heading[1];
+        const table = tableAt(lines, i);
+        if (table) {
+          flushQuote();
+          closeLists();
+          html += renderTable(table.rows, fmt);
+          i = table.end - 1;
+          continue;
+        }
+        if (!line) {
+          flushQuote();
+          const next = nextText(i + 1);
+          if (lists.length && !(LIST.test(next) || indentOf(next) >= 2)) closeLists();
+          continue;
+        }
+        const quoted = line.match(/^>\s?(.*)$/);
+        if (quoted) { closeLists(); quote.push(quoted[1]); continue; }
+        flushQuote();
+        const item = raw.match(LIST);
+        if (item) {
+          const indent = indentOf(item[1]);
+          const type = item[3] ? "ol" : "ul";
+          while (lists.length && indent < lists[lists.length - 1].indent) html += `</li></${lists.pop().type}>`;
+          const top = lists[lists.length - 1];
+          if (!top || indent >= top.indent + 2) {
+            const start = item[3] && Number(item[3]) > 1 ? ` start="${Number(item[3])}"` : "";
+            html += `<${type} class="md-list"${start}>`;
+            lists.push({ type, indent });
+          } else if (top.type !== type) {
+            html += `</li></${top.type}><${type} class="md-list">`;
+            top.type = type;
+          } else {
+            html += "</li>";
+          }
+          html += `<li>${fmt(item[4])}`;
+          continue;
+        }
+        if (lists.length && indentOf(raw) >= 2) { html += `<p>${fmt(line)}</p>`; continue; }
+        closeLists();
+        if (/^(-{3,}|\*{3,}|_{3,})$/.test(line)) { html += '<hr class="md-rule">'; continue; }
+        const h = line.match(/^(#{1,4})\s+(.*)$/);
+        if (h) html += `<h${Math.min(4, h[1].length + 2)}>${fmt(h[2])}</h${Math.min(4, h[1].length + 2)}>`;
+        else html += `<p>${fmt(line)}</p>`;
+      }
+      flushQuote();
+      closeLists();
+      return html;
+    }
+
+    // A part the answer points to: shown in step 2, if it is the open article.
+    let lastAnalysed = [];
+    document.addEventListener("click", async (ev) => {
+      const link = ev.target.closest("a.unit-link");
+      if (!link) return;
+      // Each answer keeps the order its A1, A2 ... refer to.
+      const holder = link.closest("[data-order]");
+      const order = holder ? JSON.parse(holder.getAttribute("data-order")) : lastAnalysed;
+      const n = Number(link.getAttribute("data-art") || 0);
+      const target = n ? order[n - 1] : (order.length === 1 ? order[0] : currentId);
+      if (target && target !== currentId) await openArticle(target, false);
+      const row = document.querySelector(`.unit[data-uid="${CSS.escape(link.getAttribute("data-unit"))}"]`);
+      if (!row) return;
+      $("articleCard").scrollIntoView({ behavior: "smooth", block: "start" });
+      setTimeout(() => {
+        row.scrollIntoView({ behavior: "smooth", block: "center" });
+        row.classList.add("flash");
+        setTimeout(() => row.classList.remove("flash"), 1600);
+      }, 350);
+    });
+
+    // ---- login --------------------------------------------------------------
+    function rememberLogin(id, password) {
+      try {
+        if (window.PasswordCredential && navigator.credentials && id && password) {
+          navigator.credentials.store(new PasswordCredential({ id, password, name: id })).catch(() => {});
+        }
+      } catch (err) { /* a convenience only */ }
+    }
+
+    $("loginForm").addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      try {
+        const username = $("user").value.trim();
+        const password = $("pass").value;
+        await api("/artikeltest/api/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username, password }),
+        });
+        rememberLogin(username, password);
+        $("pass").value = "";
+        await enter();
+      } catch (err) {
+        $("loginState").innerHTML = `<span class="err">${esc(err.message)}</span>`;
+      }
+    });
+    $("logoutBtn").addEventListener("click", async () => {
+      await api("/artikeltest/api/logout", { method: "POST" }).catch(() => {});
+      location.reload();
+    });
+
+    async function enter() {
+      const data = await refresh();
+      $("gate").classList.add("hidden");
+      $("app").classList.remove("hidden");
+      const first = (data.articles || []).find((a) => a.status === "done");
+      if (!currentId && first) openArticle(first.id, false).catch(() => {});
+    }
+
+    // ---- articles -------------------------------------------------------------
+    async function refresh() {
+      const data = await api("/artikeltest/api/state");
+      $("whoami").textContent = data.user ? `Logget ind som ${data.user}` : "";
+      maxArticles = data.max_articles || maxArticles;
+      maxTexts = data.max_texts || maxTexts;
+      maxWholeChars = data.max_whole_chars || maxWholeChars;
+      kinds = data.kinds || kinds;
+      articles = data.articles || [];
+      renderArticles();
+      renderTexts(data.texts || [], data.text_uploads || []);
+      renderPicks();
+      refreshUsage();
+      const busy = articles.some((a) => a.status === "queued" || a.status === "running")
+        || textUploads.some((u) => u.status === "running");
+      clearTimeout(pollTimer);
+      if (busy) pollTimer = setTimeout(() => refresh().catch(() => {}), 2500);
+      // An article opened while it was still being described gets its descriptions.
+      if (current && currentId) {
+        const a = articles.find((x) => x.id === currentId);
+        if (a && a.status === "done" && current.status !== "done") openArticle(currentId, false).catch(() => {});
+      }
+      return data;
+    }
+
+    function renderArticles() {
+      const used = articles.filter((a) => a.status !== "failed").length;
+      $("articleCount").textContent = `Du har ${used} af ${maxArticles}.`;
+      $("artList").innerHTML = articles.map((a) => {
+        const busy = a.status === "queued" || a.status === "running";
+        const info = a.status === "done"
+          ? `${esc(a.outlet || "")}${a.outlet ? " · " : ""}${a.words || 0} ord · ${a.pictures || 0} billeder`
+          : a.status === "failed" ? `<span class="err">${esc(a.message)}</span>` : esc(a.message || "I kø");
+        return `<div class="art${a.id === currentId ? " active" : ""}">
+          <div><strong>${esc(a.title || a.source)}</strong><div class="small">${info}</div>
+            ${busy ? `<div class="bar"><span></span></div>` : ""}
+            ${a.warning ? `<div class="warn">${esc(a.warning)}</div>` : ""}</div>
+          <div class="art-actions">
+            ${a.status === "done" ? `<button class="primary" data-open="${a.id}">${a.id === currentId ? "Åben" : "Åbn"}</button>` : ""}
+            ${!busy ? `<button class="delete-link" data-delete="${a.id}">Slet</button>` : ""}
+          </div></div>`;
+      }).join("") || `<div class="small" style="margin-top:8px;">Ingen artikler endnu.</div>`;
+    }
+
+    $("artList").addEventListener("click", async (ev) => {
+      const del = ev.target.closest("[data-delete]");
+      if (del) {
+        if (!confirm("Slet artiklen med billeder og beskrivelser?")) return;
+        const id = del.getAttribute("data-delete");
+        await api(`/artikeltest/api/articles/${id}`, { method: "DELETE" }).catch((err) => alert(err.message));
+        if (id === currentId) { currentId = null; current = null; $("articleCard").classList.add("hidden"); updateScopeHint(); }
+        return refresh();
+      }
+      const open = ev.target.closest("[data-open]");
+      if (open) openArticle(open.getAttribute("data-open"));
+    });
+
+    $("linksBtn").addEventListener("click", async () => {
+      const links = $("links").value.split("\n").map((l) => l.trim()).filter(Boolean);
+      if (!links.length) { $("addState").innerHTML = `<span class="err">Indsæt mindst ét link.</span>`; return; }
+      $("linksBtn").disabled = true;
+      $("addState").textContent = "Starter …";
+      try {
+        const r = await api("/artikeltest/api/articles/links", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ links: links.slice(0, maxArticles) }),
+        });
+        $("links").value = "";
+        $("addState").innerHTML = (r.ids.length ? `<span class="ok">${r.ids.length === 1 ? "Artiklen indlæses" : `${r.ids.length} artikler indlæses`} – følg dem nedenfor.</span>` : "")
+          + r.refused.map((m) => `<div class="err">${esc(m)}</div>`).join("");
+        await refresh();
+      } catch (err) {
+        $("addState").innerHTML = `<span class="err">${esc(err.message)}</span>`;
+      } finally {
+        $("linksBtn").disabled = false;
+      }
+    });
+
+    $("pdfBtn").addEventListener("click", async () => {
+      const files = [...$("pdfFiles").files];
+      if (!files.length) { $("addState").innerHTML = `<span class="err">Vælg en eller flere pdf'er først.</span>`; return; }
+      $("pdfBtn").disabled = true;
+      const failed = [];
+      for (let i = 0; i < files.length; i++) {
+        $("addState").textContent = files.length > 1 ? `Uploader ${i + 1} af ${files.length} …` : "Uploader …";
+        const form = new FormData();
+        form.append("file", files[i]);
+        try { await api("/artikeltest/api/articles/pdf", { method: "POST", body: form }); }
+        catch (err) { failed.push(`${files[i].name}: ${err.message}`); }
+      }
+      const sent = files.length - failed.length;
+      $("pdfFiles").value = "";
+      $("addState").innerHTML = (sent ? `<span class="ok">${sent === 1 ? "Pdf'en indlæses" : `${sent} pdf'er indlæses`} – følg dem nedenfor.</span>` : "")
+        + failed.map((f) => `<div class="err">${esc(f)}</div>`).join("");
+      $("pdfBtn").disabled = false;
+      await refresh().catch(() => {});
+    });
+
+    // ---- the article ---------------------------------------------------------------
+    async function openArticle(id, scroll = true) {
+      if (currentId && autoSaveTimer) await save().catch(() => {});
+      const r = await api(`/artikeltest/api/articles/${id}`);
+      if (!r.data) return;
+      currentId = id;
+      current = r.article;
+      $("articleCard").classList.remove("hidden");
+      $("mTitle").value = r.data.title || "";
+      $("mOutlet").value = r.data.outlet || "";
+      $("mPublished").value = r.data.published || "";
+      $("mByline").value = r.data.byline || "";
+      $("artSource").innerHTML = /^https?:/.test(r.data.source || "")
+        ? `Kilde: <a href="${esc(r.data.source)}" target="_blank" rel="noopener noreferrer">${esc(r.data.source)}</a>`
+        : `Kilde: ${esc(r.data.source || "")}`;
+      $("autoSaveState").textContent = current.status !== "done" ? "Billederne beskrives stadig …" : "";
+      renderUnits(r.data.units || []);
+      renderArticles();
+      updateScopeHint();
+      if (scroll) $("articleCard").scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+
+    function kindSelect(kind) {
+      return `<select data-kind>${Object.entries(kinds).filter(([k]) => k !== "billede")
+        .map(([k, label]) => `<option value="${k}"${k === kind ? " selected" : ""}>${esc(label)}</option>`).join("")}</select>`;
+    }
+
+    function renderUnits(units) {
+      $("units").innerHTML = units.map((u) => u.kind === "billede"
+        ? `<div class="unit picture" data-uid="${esc(u.id)}" data-kind-fixed="billede" data-file="${esc(u.file)}">
+            <div class="uid">${esc(u.id)}</div>
+            <div class="pic"><a href="/artikeltest/api/articles/${currentId}/images/${esc(u.file)}" target="_blank" rel="noopener"><img src="/artikeltest/api/articles/${currentId}/images/${esc(u.file)}" alt="Billede ${esc(u.id)}" loading="lazy" /></a></div>
+            <div class="pic-text">
+              <label>Billedtekst</label><textarea data-caption rows="2">${esc(u.caption)}</textarea>
+              <label>RUCAI's beskrivelse – tjek den mod billedet, og ret den</label><textarea data-description rows="4">${esc(u.description)}</textarea>
+            </div>
+            <button class="remove" data-remove title="Fjern billedet fra artiklen">×</button>
+          </div>`
+        : `<div class="unit" data-uid="${esc(u.id)}">
+            <div class="uid">${esc(u.id)}</div>
+            ${kindSelect(u.kind)}
+            <textarea data-text rows="${Math.min(8, Math.max(1, Math.ceil(u.text.length / 110)))}">${esc(u.text)}</textarea>
+            <button class="remove" data-remove title="Fjern delen fra artiklen">×</button>
+          </div>`).join("");
+    }
+
+    function collect() {
+      const units = [...document.querySelectorAll("#units .unit")].map((row) => row.getAttribute("data-kind-fixed") === "billede"
+        ? { kind: "billede", file: row.getAttribute("data-file"), caption: row.querySelector("[data-caption]").value, description: row.querySelector("[data-description]").value, text: "" }
+        : { kind: row.querySelector("[data-kind]").value, text: row.querySelector("[data-text]").value });
+      return { title: $("mTitle").value, outlet: $("mOutlet").value, published: $("mPublished").value, byline: $("mByline").value, units };
+    }
+
+    async function save() {
+      clearTimeout(autoSaveTimer);
+      autoSaveTimer = null;
+      const r = await api(`/artikeltest/api/articles/${currentId}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(collect()),
+      });
+      // Ids follow the order: a removed paragraph renumbers the rest.
+      const before = [...document.querySelectorAll("#units .unit")].map((r) => r.getAttribute("data-uid")).join(",");
+      if (before !== r.units.map((u) => u.id).join(",")) renderUnits(r.units);
+      const now = new Date();
+      $("autoSaveState").innerHTML = `<span class="ok">✓ Gemt ${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}</span>`;
+      refresh().catch(() => {});
+    }
+
+    let autoSaveTimer = null;
+    function autoSave(delay) {
+      if (!currentId || (current && current.status !== "done")) return;
+      clearTimeout(autoSaveTimer);
+      $("autoSaveState").textContent = "Gemmer …";
+      autoSaveTimer = setTimeout(() => save().catch((err) => {
+        $("autoSaveState").innerHTML = `<span class="err">Ikke gemt: ${esc(err.message)}</span>`;
+      }), delay);
+    }
+    $("units").addEventListener("input", () => autoSave(1500));
+    $("units").addEventListener("change", () => autoSave(300));
+    ["mTitle", "mOutlet", "mPublished", "mByline"].forEach((id) => $(id).addEventListener("input", () => autoSave(1500)));
+    $("units").addEventListener("click", (ev) => {
+      const rm = ev.target.closest("[data-remove]");
+      if (!rm) return;
+      rm.closest(".unit").remove();
+      autoSave(100);
+    });
+
+    // ---- texts ---------------------------------------------------------------------
+    function renderTexts(list, uploads) {
+      const editing = $("textList").contains(document.activeElement);
+      const before = texts.map((t) => t.id).join(",");
+      texts = list;
+      textUploads = uploads;
+      if (!editing || before !== texts.map((t) => t.id).join(",")) {
+        $("textList").innerHTML = texts.map((t) => `
+          <div class="text-item" data-text-id="${t.id}">
+            <div class="head">
+              <input type="text" data-text-name value="${esc(t.name)}" maxlength="200" />
+              <span class="small">${t.chunks ? `${t.chunks} tekststykker` : "indlæses …"}</span>
+            </div>
+            <label>Sådan skal teksten bruges på artiklerne
+              <textarea data-text-usage rows="3" maxlength="3000">${esc(t.usage)}</textarea>
+            </label>
+            <div class="row" style="margin-top:6px;">
+              <button data-text-save>Gem</button>
+              <button class="delete-link" data-text-delete>Slet teksten</button>
+              <span class="small" data-text-state></span>
+            </div>
+          </div>`).join("")
+          + uploads.map((u) => `<div class="text-item"><strong>${esc(u.filename)}</strong>
+              <div class="small">${u.status === "failed"
+                ? `<span class="err">${esc(u.message)}</span> <button class="delete-link" data-upload-dismiss="${esc(u.id)}">Fjern</button>`
+                : "Indlæses … det tager typisk ½–3 minutter."}</div></div>`).join("")
+          || `<div class="small" style="margin-top:8px;">Ingen tekster endnu.</div>`;
+      }
+      renderTextCount();
+    }
+
+    function placesLeft() {
+      const own = texts.length + textUploads.filter((u) => u.status === "running").length;
+      return Math.max(0, maxTexts - own);
+    }
+
+    function renderTextCount() {
+      const left = placesLeft();
+      $("textCount").innerHTML = left
+        ? `Du har lagt ${maxTexts - left} af ${maxTexts} op.`
+        : `<strong>Du har lagt ${maxTexts} af ${maxTexts} op.</strong> Slet en tekst ovenfor for at lægge en ny op.`;
+      $("textFile").disabled = !left;
+      checkPending();
+    }
+
+    $("textList").addEventListener("click", async (ev) => {
+      const dismiss = ev.target.closest("[data-upload-dismiss]");
+      if (dismiss) {
+        await api(`/artikeltest/api/text-uploads/${dismiss.getAttribute("data-upload-dismiss")}`, { method: "DELETE" }).catch(() => {});
+        return refresh();
+      }
+      const item = ev.target.closest("[data-text-id]");
+      if (!item) return;
+      const id = item.getAttribute("data-text-id");
+      if (ev.target.closest("[data-text-save]")) {
+        try {
+          await api(`/artikeltest/api/texts/${id}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ name: item.querySelector("[data-text-name]").value.trim() || "Tekst", usage: item.querySelector("[data-text-usage]").value }),
+          });
+          document.activeElement.blur();
+          await refresh();
+          const again = document.querySelector(`[data-text-id="${id}"] [data-text-state]`);
+          if (again) again.innerHTML = `<span class="ok">Gemt.</span>`;
+        } catch (err) {
+          item.querySelector("[data-text-state]").innerHTML = `<span class="err">${esc(err.message)}</span>`;
+        }
+      }
+      if (ev.target.closest("[data-text-delete]")) {
+        if (!confirm("Slet teksten? Den forsvinder også fra analysen og chatten.")) return;
+        await api(`/artikeltest/api/texts/${id}`, { method: "DELETE" }).catch((err) => alert(err.message));
+        refresh();
+      }
+    });
+
+    $("textFile").addEventListener("change", () => {
+      const files = [...$("textFile").files];
+      $("textPending").innerHTML = files.map((f, i) => `
+        <div class="pending-text">
+          <strong>${esc(f.name)}</strong>
+          <label class="small" style="display:block;margin-top:4px;">Sådan skal teksten bruges på artiklerne
+            <textarea data-pending-usage="${i}" rows="2" maxlength="3000" placeholder="Fx: Entman (1993): Find i hver artikel de fire framingfunktioner – problemdefinition, årsagsforklaring, moralsk vurdering og løsningsforslag – og vis med mærker og citater, hvor de ses. Læg særlig vægt på overskrift, underrubrik og billeder."></textarea>
+          </label>
+        </div>`).join("");
+      $("textUploadState").textContent = "";
+      checkPending();
+    });
+
+    function checkPending() {
+      const chosen = $("textFile").files.length;
+      const left = placesLeft();
+      const tooMany = chosen > left;
+      $("textUploadBtn").disabled = !chosen || tooMany;
+      $("textUploadBtn").textContent = chosen > 1 ? `Indlæs ${chosen} tekster` : "Indlæs teksten";
+      if (tooMany) {
+        $("textUploadState").innerHTML = `<span class="err" data-too-many>Du har valgt ${chosen} filer, men der er kun plads til ${left} mere i testversionen. Vælg færre, eller slet en tekst ovenfor.</span>`;
+      } else if ($("textUploadState").querySelector("[data-too-many]")) {
+        $("textUploadState").textContent = "";
+      }
+    }
+
+    $("textUploadBtn").addEventListener("click", async () => {
+      const files = [...$("textFile").files];
+      if (!files.length) return;
+      const usages = files.map((_, i) => (document.querySelector(`[data-pending-usage="${i}"]`) || {}).value || "");
+      $("textUploadBtn").disabled = true;
+      const failed = [];
+      for (let i = 0; i < files.length; i++) {
+        $("textUploadState").textContent = files.length > 1 ? `Uploader ${i + 1} af ${files.length} …` : "Uploader …";
+        const form = new FormData();
+        form.append("file", files[i]);
+        form.append("usage", usages[i]);
+        try { await api("/artikeltest/api/texts", { method: "POST", body: form }); }
+        catch (err) { failed.push(`${files[i].name}: ${err.message}`); }
+      }
+      const sent = files.length - failed.length;
+      $("textFile").value = "";
+      $("textPending").innerHTML = "";
+      $("textUploadState").innerHTML = (sent ? `<span class="ok">${sent === 1 ? "Teksten er uploadet og indlæses" : `${sent} tekster er uploadet og indlæses`} – de dukker op ovenfor, når de er klar.</span> ` : "")
+        + failed.map((f) => `<div class="err">${esc(f)}</div>`).join("");
+      await refresh().catch(() => {});
+    });
+
+    // ---- what to analyse -----------------------------------------------------------------
+    function renderPicks() {
+      const keepArt = new Set([...document.querySelectorAll("[data-pick-art]:checked")].map((el) => el.getAttribute("data-pick-art")));
+      const freshArt = !document.querySelector("[data-pick-art]");
+      $("artPick").innerHTML = articles.filter((a) => a.status === "done").map((a) => `
+        <label><input type="checkbox" data-pick-art="${a.id}"${keepArt.has(a.id) || (freshArt && a.id === (currentId || articles.find((x) => x.status === "done").id)) ? " checked" : ""} />
+          <span>${esc(a.title)} <span class="small">${esc(a.outlet || "")}</span></span></label>`).join("")
+        || `<span class="small">Ingen artikler er indlæst endnu.</span>`;
+      const keepText = new Set([...document.querySelectorAll("[data-pick-text]:checked")].map((el) => Number(el.getAttribute("data-pick-text"))));
+      const freshText = !document.querySelector("[data-pick-text]");
+      $("textPick").innerHTML = texts.filter((t) => t.chunks).map((t) => `
+        <label><input type="checkbox" data-pick-text="${t.id}"${freshText || keepText.has(t.id) ? " checked" : ""} />
+          <span>${esc(t.name)}${t.usage ? ` <span class="small">– ${esc(t.usage.slice(0, 80))}${t.usage.length > 80 ? " …" : ""}</span>` : ` <span class="small">– ingen beskrivelse</span>`}</span></label>`).join("")
+        || `<span class="small">Ingen tekster endnu – du kan også bare skrive, hvad RUCAI skal kigge efter.</span>`;
+      const keepChat = new Set(chatPicked());
+      const freshChat = !document.querySelector("[data-chat-art]");
+      const firstDone = (articles.find((x) => x.status === "done") || {}).id;
+      $("chatArtPick").innerHTML = articles.filter((a) => a.status === "done").map((a) => `
+        <label><input type="checkbox" data-chat-art="${a.id}"${keepChat.has(a.id) || (freshChat && a.id === (currentId || firstDone)) ? " checked" : ""} />
+          <span>${esc(a.title)} <span class="small">${esc(a.outlet || "")}${a.words ? ` · ${a.words} ord` : ""}</span></span></label>`).join("")
+        || `<span class="small">Ingen artikler er indlæst endnu.</span>`;
+      updateTaskHint();
+      updateScopeHint();
+    }
+
+    function chatPicked() {
+      return [...document.querySelectorAll("[data-chat-art]:checked")].map((el) => el.getAttribute("data-chat-art"));
+    }
+
+    // Says in words what an empty field means, since it differs with and without texts.
+    function updateTaskHint() {
+      const picked = [...document.querySelectorAll("[data-pick-text]:checked")].map((el) => Number(el.getAttribute("data-pick-text")));
+      const chosen = texts.filter((t) => picked.includes(t.id));
+      if (!chosen.length) {
+        $("taskOptional").textContent = "(skal udfyldes, når ingen tekst er valgt)";
+        $("taskHint").innerHTML = "Du har ikke valgt nogen tekst, så RUCAI har kun det, du skriver her, at gå ud fra. Står feltet tomt, kan analysen ikke starte.";
+        return;
+      }
+      $("taskOptional").textContent = "(valgfrit)";
+      const one = chosen.length === 1;
+      const bare = chosen.filter((t) => !(t.usage || "").trim());
+      const how = !bare.length
+        ? `følger RUCAI ${one ? "din beskrivelse af teksten" : "dine beskrivelser af teksterne"} fra trin 3`
+        : bare.length === chosen.length
+          ? `bruger RUCAI ${one ? "teksten" : "teksterne"} efter eget skøn og siger det, for du har ikke beskrevet i trin 3, hvordan ${one ? "den" : "de"} skal bruges –`
+          : `følger RUCAI dine beskrivelser fra trin 3 (${bare.length === 1 ? `»${esc(bare[0].name)}« har` : `${bare.length} af teksterne har`} ingen; ${bare.length === 1 ? "den" : "dem"} bruger RUCAI efter eget skøn)`;
+      $("taskHint").innerHTML = `<strong>Står feltet tomt,</strong> ${how} og laver den faste analyse: framingen i hver artikel med mærker og ordrette citater, billederne, en sammenligning, hvis du har valgt flere artikler, og til sidst, hvad ${one ? "teksten" : "teksterne"} ikke kan forklare. `
+        + `<strong>Skriver du noget,</strong> lægger RUCAI særlig vægt på det${bare.length === chosen.length ? "" : " – oven i beskrivelserne"}.`;
+    }
+    $("textPick").addEventListener("change", updateTaskHint);
+
+    // Says what the chosen basis means for the material actually loaded: which
+    // article is read whole, and that the rest is searched rather than read.
+    function updateScopeHint() {
+      const which = scope();
+      const done = articles.filter((a) => a.status === "done");
+      const ready = texts.filter((t) => t.chunks);
+      const parts = [];
+      if (which !== "texts") {
+        const picked = new Set(chatPicked());
+        const whole = done.filter((a) => picked.has(a.id));
+        const others = done.length - whole.length;
+        if (!done.length) {
+          parts.push("Du har ingen artikler endnu – læg en op i trin 1.");
+        } else if (!whole.length) {
+          parts.push("Ingen artikler er valgt til at blive læst helt, så RUCAI tager kun de afsnit fra artiklerne, der passer bedst til dit spørgsmål – nogle artikler kommer måske slet ikke med.");
+        } else {
+          const names = whole.length <= 2 ? whole.map((a) => `»${esc(a.title)}«`).join(" og ") : `de ${whole.length} valgte artikler`;
+          parts.push(`<strong>${whole.length === 1 ? `Artiklen ${names}` : names.charAt(0).toUpperCase() + names.slice(1)}</strong> læses i ${whole.length === 1 ? "sin" : "deres"} helhed.`
+            + (others ? ` Fra ${others === 1 ? "den anden artikel" : `de ${others} andre`} tager RUCAI kun de få afsnit, der passer bedst til dit spørgsmål – ${others === 1 ? "den kommer måske slet ikke med" : "nogle kommer måske slet ikke med"}.` : ""));
+          // A rough count: the server measures the text exactly and says no past the limit.
+          const est = whole.reduce((n, a) => n + (a.words || 0) * 7 + (a.pictures || 0) * 500, 0);
+          if (est > maxWholeChars) {
+            parts[parts.length - 1] += ` <span class="err">Det er nok for meget til at blive læst helt på én gang – fjern et flueben.</span>`;
+          } else if (whole.length > 1) {
+            parts[parts.length - 1] += " Jo flere artikler der læses helt, jo længere tager svaret.";
+          }
+        }
+      }
+      if (which !== "articles") {
+        if (!ready.length) {
+          parts.push(which === "texts" ? "Du har ingen tekster endnu – læg en op i trin 3." : "Du har ingen tekster endnu, så svaret bygger kun på artiklerne.");
+        } else {
+          parts.push(`<strong>Fra ${ready.length === 1 ? `teksten »${esc(ready[0].name)}«` : `dine ${ready.length} tekster`}</strong> tager RUCAI de passager, der passer bedst til spørgsmålet – ikke hele ${ready.length === 1 ? "teksten" : "teksterne"}${ready.some((t) => (t.usage || "").trim()) ? ` – og følger din beskrivelse af, hvordan ${ready.length === 1 ? "den" : "de"} skal bruges` : ""}.`);
+        }
+      }
+      if (which === "texts") parts.push("Artiklerne er ikke med – godt til at spørge til teksterne selv, fx et begreb.");
+      if (which === "articles") parts.push("Teksterne er ikke med – godt til at spørge til, hvad der står i artiklerne.");
+      $("chatArtBox").classList.toggle("hidden", which === "texts" || !done.length);
+      $("scopeHint").innerHTML = parts.map((x) => `<div style="margin-top:4px;">${x}</div>`).join("");
+    }
+    document.querySelectorAll('input[name="scope"]').forEach((el) => el.addEventListener("change", updateScopeHint));
+    $("chatArtPick").addEventListener("change", updateScopeHint);
+
+    // Files may be dragged onto the pdf and text boxes. Dropped anywhere else,
+    // the browser would open the file and the page with all its edits be gone.
+    function dropZone(zone, input, exts, state) {
+      let depth = 0;
+      zone.addEventListener("dragenter", (e) => { e.preventDefault(); depth++; if (!input.disabled) zone.classList.add("over"); });
+      zone.addEventListener("dragover", (e) => { e.preventDefault(); e.dataTransfer.dropEffect = input.disabled ? "none" : "copy"; });
+      zone.addEventListener("dragleave", () => { if (--depth <= 0) { depth = 0; zone.classList.remove("over"); } });
+      zone.addEventListener("drop", (e) => {
+        e.preventDefault();
+        depth = 0;
+        zone.classList.remove("over");
+        if (input.disabled) return;
+        const all = [...e.dataTransfer.files];
+        const ok = all.filter((f) => exts.some((x) => f.name.toLowerCase().endsWith(x)));
+        if (!ok.length) {
+          state().innerHTML = `<span class="err">Kun ${exts.join(" eller ")} kan lægges op her.</span>`;
+          return;
+        }
+        const dt = new DataTransfer();
+        ok.forEach((f) => dt.items.add(f));
+        input.files = dt.files;
+        input.dispatchEvent(new Event("change"));
+        if (ok.length < all.length) {
+          state().innerHTML = `<span class="err">${all.length - ok.length} ${all.length - ok.length === 1 ? "fil" : "filer"} blev sprunget over – kun ${exts.join(" eller ")} kan lægges op her.</span>`;
+        }
+      });
+    }
+    dropZone($("pdfDrop"), $("pdfFiles"), [".pdf"], () => $("addState"));
+    dropZone($("textDrop"), $("textFile"), [".pdf", ".docx"], () => $("textUploadState"));
+    ["dragover", "drop"].forEach((type) => window.addEventListener(type, (e) => {
+      if ([...(e.dataTransfer?.types || [])].includes("Files")) e.preventDefault();
+    }));
+
+    // ---- the answer as it is written --------------------------------------------------------
+    let liveTimer = null;
+    function watchLive(target) {
+      clearInterval(liveTimer);
+      if (!target) return;
+      liveTimer = setInterval(async () => {
+        try {
+          const live = await api("/artikeltest/api/live");
+          if (live.active && live.text) target.innerHTML = md(live.text);
+        } catch (err) { /* only a courtesy */ }
+      }, 700);
+    }
+
+    async function refreshUsage() {
+      try {
+        const u = await api("/artikeltest/api/usage");
+        const wh = Number(u.local_wh) || 0;
+        const n = (x, d) => x.toLocaleString("da-DK", { minimumFractionDigits: d, maximumFractionDigits: d });
+        const energy = wh >= 1000 ? `${n(wh / 1000, 2)} kWh` : wh >= 1 ? `${n(wh, 1)} Wh` : `${n(wh * 1000, 0)} mWh`;
+        const charges = Number(u.phone_charges) || 0;
+        const equiv = charges < 1 ? `${n(charges * 100, 0)} % af en mobilopladning` : `${n(charges, 1)} mobilopladninger`;
+        $("usageSummary").innerHTML = `Dit forbrug: <strong>${Number(u.total_tokens || 0).toLocaleString("da-DK")}</strong> tokens`
+          + ` · ≈ <strong>${esc(energy)}</strong> strøm · ≈ <strong>${esc(equiv)}</strong>`;
+        $("usageBar").classList.remove("hidden");
+        document.body.classList.add("with-usage-bar");
+      } catch (err) {
+        $("usageBar").classList.add("hidden");
+        document.body.classList.remove("with-usage-bar");
+      }
+    }
+
+    function quoteNote(list, checked) {
+      if (list.length) {
+        return `<div class="warn"><strong>Tjek disse citater:</strong> ${list.length} af ${checked} står ikke ordret i kilderne.<ul>${list.map((q) => `<li>»${esc(q)}«</li>`).join("")}</ul></div>`;
+      }
+      return checked
+        ? `<div class="small ok" style="margin-top:8px;">${checked === 1 ? "Citatet står" : `Alle ${checked} citater står`} ordret i kilderne.</div>`
+        : `<div class="small" style="margin-top:8px;">Svaret citerer ikke ordret, så der var ingen citater at tjekke.</div>`;
+    }
+
+    $("analyseBtn").addEventListener("click", async () => {
+      const arts = [...document.querySelectorAll("[data-pick-art]:checked")].map((el) => el.getAttribute("data-pick-art"));
+      const textIds = [...document.querySelectorAll("[data-pick-text]:checked")].map((el) => Number(el.getAttribute("data-pick-text")));
+      if (!arts.length) { $("analyseState").innerHTML = `<span class="err">Vælg mindst én artikel.</span>`; return; }
+      $("analyseBtn").disabled = true;
+      $("analyseState").textContent = `Læser ${arts.length === 1 ? "artiklen" : `${arts.length} artikler`} og teksterne … (typisk ½–3 minutter)`;
+      $("analysis").innerHTML = "";
+      try {
+        if (autoSaveTimer) await save();
+        watchLive($("analysis"));
+        const r = await api("/artikeltest/api/analyse", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ article_ids: arts, text_ids: textIds, task: $("analyseTask").value }),
+        });
+        watchLive(null);
+        lastAnalysed = arts;
+        $("analysis").setAttribute("data-order", JSON.stringify(arts));
+        $("analysis").innerHTML = md(r.answer) + quoteNote(r.unverified_quotes, r.checked_quotes || 0);
+        $("analyseState").innerHTML = `<span class="ok">Færdig på ${Math.round(r.seconds)} s. Klik på [¶3], [B1] osv. for at se delen i artiklen.</span>`;
+      } catch (err) {
+        watchLive(null);
+        $("analyseState").innerHTML = `<span class="err">${esc(err.message)}</span>`;
+      } finally {
+        $("analyseBtn").disabled = false;
+        refreshUsage();
+      }
+    });
+
+    // ---- chat ----------------------------------------------------------------------------------
+    function scope() {
+      return (document.querySelector('input[name="scope"]:checked') || {}).value || "both";
+    }
+
+    function renderChat(pending) {
+      $("chat").innerHTML = chatHistory.map((m) => `<div class="msg ${m.role === "user" ? "you" : ""}"><div class="bubble"${m.order ? ` data-order='${esc(JSON.stringify(m.order))}'` : ""}>${m.role === "user" ? esc(m.content) : md(m.content)}</div>${m.sources ? `<div class="sources">${m.sources.map((s) => `[${s.ref}] ${esc(s.name)} (${esc(s.where)})`).join(" · ")}</div>` : ""}${m.checked ? quoteNote(m.unverified || [], m.checked) : ""}</div>`).join("")
+        + (pending ? `<div class="msg"><div class="bubble" id="liveBubble">…</div></div>` : "");
+      $("chat").scrollTop = $("chat").scrollHeight;
+    }
+
+    async function ask() {
+      const text = $("chatInput").value.trim();
+      if (!text) return;
+      const prior = chatHistory.slice(-20).map(({ role, content }) => ({ role, content }));
+      chatHistory.push({ role: "user", content: text });
+      $("chatInput").value = "";
+      renderChat(true);
+      $("chatBtn").disabled = true;
+      watchLive($("liveBubble"));
+      try {
+        const r = await api("/artikeltest/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message: text, history: prior, scope: scope(), article_id: currentId, article_ids: chatPicked() }),
+        });
+        chatHistory.push({ role: "assistant", content: r.answer, sources: r.sources, unverified: r.unverified_quotes, checked: r.checked_quotes || 0, order: r.article_order || [] });
+        $("chatState").textContent = "";
+      } catch (err) {
+        chatHistory.pop();
+        $("chatInput").value = text;
+        $("chatState").innerHTML = `<span class="err">${esc(err.message)}</span>`;
+      } finally {
+        watchLive(null);
+        $("chatBtn").disabled = false;
+        renderChat(false);
+        refreshUsage();
+      }
+    }
+    $("chatBtn").addEventListener("click", ask);
+    $("chatInput").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ask(); } });
+
+    // Already signed in?
+    enter().catch(() => {});
+  </script>
+</body>
+</html>

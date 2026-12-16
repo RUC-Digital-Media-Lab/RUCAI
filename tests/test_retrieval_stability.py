@@ -1,14 +1,8 @@
 from app.chat import (
-    _is_followup_query,
     contexts_match_query_document_hint,
     filter_contexts_for_explicit_doc_mention,
     filter_reference_noise,
 )
-
-
-def test_followup_query_detection():
-    assert _is_followup_query("Er der andre tekster på pensum, der behandler samme spørgsmål?") is True
-    assert _is_followup_query("Hvad siger Henriksen teksten?") is False
 
 
 def test_filter_reference_noise_prefers_non_reference_chunks():
@@ -20,7 +14,7 @@ def test_filter_reference_noise_prefers_non_reference_chunks():
         },
         {
             "filename": "Henriksen et al. 2024.pdf",
-            "content": "References: Yang (2020); Cer (2018); Smith (2017); Doe (2016)",
+            "content": "References Yang, J. (2020). Title. Cer, D. (2018). Title. Smith, A. (2017). Title.",
             "page_start": 24,
         },
     ]

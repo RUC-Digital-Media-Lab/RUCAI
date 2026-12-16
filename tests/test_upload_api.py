@@ -15,8 +15,8 @@ def test_upload_pdf_creates_job(client: TestClient, auth_headers, monkeypatch):
             "created_at": "2026-02-20T00:00:00+00:00",
         },
     )
-    monkeypatch.setattr(main, "create_ingest_job", lambda conn, course_id, path, scan_mode="digital": 42)
-    monkeypatch.setattr(main, "_start_ingest_thread", lambda settings, job_id, course_id, path, scan_mode: None)
+    monkeypatch.setattr(main, "create_ingest_job", lambda conn, course_id, path, scan_mode="digital", **kw: 42)
+    monkeypatch.setattr(main, "_start_ingest_thread", lambda settings, job_id, course_id, path, scan_mode, *a: None)
 
     files = {"file": ("pensum.pdf", b"%PDF-1.4 test", "application/pdf")}
     resp = client.post("/upload/pdf", headers=auth_headers, files=files)
@@ -44,8 +44,8 @@ def test_upload_docx_creates_job(client: TestClient, auth_headers, monkeypatch):
             "created_at": "2026-02-20T00:00:00+00:00",
         },
     )
-    monkeypatch.setattr(main, "create_ingest_job", lambda conn, course_id, path, scan_mode="digital": 77)
-    monkeypatch.setattr(main, "_start_ingest_thread", lambda settings, job_id, course_id, path, scan_mode: None)
+    monkeypatch.setattr(main, "create_ingest_job", lambda conn, course_id, path, scan_mode="digital", **kw: 77)
+    monkeypatch.setattr(main, "_start_ingest_thread", lambda settings, job_id, course_id, path, scan_mode, *a: None)
 
     files = {
         "file": (
@@ -75,12 +75,12 @@ def test_upload_respects_scan_mode(client: TestClient, auth_headers, monkeypatch
     )
     seen = {}
 
-    def fake_create_ingest_job(conn, course_id, path, scan_mode="digital"):
+    def fake_create_ingest_job(conn, course_id, path, scan_mode="digital", **kw):
         seen["scan_mode"] = scan_mode
         return 88
 
     monkeypatch.setattr(main, "create_ingest_job", fake_create_ingest_job)
-    monkeypatch.setattr(main, "_start_ingest_thread", lambda settings, job_id, course_id, path, scan_mode: None)
+    monkeypatch.setattr(main, "_start_ingest_thread", lambda settings, job_id, course_id, path, scan_mode, *a: None)
 
     files = {"file": ("scan.pdf", b"%PDF-1.4 test", "application/pdf")}
     resp = client.post(
@@ -106,8 +106,8 @@ def test_upload_multiple_documents(client: TestClient, auth_headers, monkeypatch
         },
     )
     job_ids = iter([101, 102])
-    monkeypatch.setattr(main, "create_ingest_job", lambda conn, course_id, path, scan_mode="digital": next(job_ids))
-    monkeypatch.setattr(main, "_start_ingest_thread", lambda settings, job_id, course_id, path, scan_mode: None)
+    monkeypatch.setattr(main, "create_ingest_job", lambda conn, course_id, path, scan_mode="digital", **kw: next(job_ids))
+    monkeypatch.setattr(main, "_start_ingest_thread", lambda settings, job_id, course_id, path, scan_mode, *a: None)
 
     files = [
         ("files", ("lecture1.pdf", b"%PDF-1.4 test", "application/pdf")),

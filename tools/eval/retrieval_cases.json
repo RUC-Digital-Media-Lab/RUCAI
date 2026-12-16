@@ -1,0 +1,236 @@
+{
+  "about": "Real questions against real courses on rucai.dk, with what a good retrieval must bring back. Run with tools/retrieval_eval.py before and after any change to ingestion or retrieval. 'document' is part of a filename; with 'only' every source must come from it, otherwise at least one must. 'words': at least one of them in the sources. 'spread': the sources must cover at least this share of the named text's pages.",
+  "cases": [
+    {
+      "course": 20,
+      "q": "hvad står der i ek´kjær teksten",
+      "document": "EskjaerHelles",
+      "only": true,
+      "spread": 0.4
+    },
+    {
+      "course": 20,
+      "q": "hvad siger Eskjær-teksten om manifest og latent indhold?",
+      "document": "EskjaerHelles",
+      "only": true,
+      "words": [
+        "manifest",
+        "latent"
+      ]
+    },
+    {
+      "course": 20,
+      "q": "hvad handler Elmelund-kapitlet om?",
+      "document": "Elmelund2014",
+      "only": true,
+      "spread": 0.4
+    },
+    {
+      "course": 20,
+      "q": "Hvordan sikrer man reliabilitet, når flere kodere koder det samme materiale?",
+      "words": [
+        "reliabilitet",
+        "interkoder",
+        "reliability",
+        "intercoder"
+      ]
+    },
+    {
+      "course": 20,
+      "q": "Hvordan kan store sprogmodeller bruges til at kode indhold?",
+      "document": "farjam",
+      "words": [
+        "LLM",
+        "language model",
+        "sprogmodel"
+      ]
+    },
+    {
+      "course": 20,
+      "q": "What is sampling in content analysis and why is it needed?",
+      "words": [
+        "sampl",
+        "stikprøve",
+        "udvælgelse"
+      ]
+    },
+    {
+      "course": 11,
+      "q": "hvad står der i Henriksen-teksten",
+      "document": "Henriksen",
+      "only": true,
+      "spread": 0.4
+    },
+    {
+      "course": 11,
+      "q": "What is connective action?",
+      "document": "Bennett",
+      "words": [
+        "connective"
+      ]
+    },
+    {
+      "course": 11,
+      "q": "Hvad siger Freelon-artiklen om desinformation?",
+      "document": "Freelon",
+      "only": true,
+      "words": [
+        "disinformation",
+        "desinformation"
+      ]
+    },
+    {
+      "course": 11,
+      "q": "What role does Telegram play for conspiracy communities?",
+      "document": "Schulze",
+      "words": [
+        "Telegram"
+      ]
+    },
+    {
+      "course": 6,
+      "q": "Hvad er Ginzburgs indicieparadigme?",
+      "document": "Ginzburg",
+      "words": [
+        "Morelli",
+        "clue",
+        "conjectural",
+        "evidential"
+      ]
+    },
+    {
+      "course": 6,
+      "q": "hvad står der i Jordheim-teksten",
+      "document": "Jordheim",
+      "only": true,
+      "spread": 0.4
+    },
+    {
+      "course": 6,
+      "q": "Hvad er en diskursanalytisk strategi ifølge Åkerstrøm Andersen?",
+      "document": "Diskursive analysestrategier",
+      "words": [
+        "diskurs"
+      ]
+    },
+    {
+      "course": 4,
+      "q": "What are cultural intermediaries?",
+      "words": [
+        "intermediar"
+      ]
+    },
+    {
+      "course": 4,
+      "q": "Hvordan har museerne platformiseret deres formidling?",
+      "document": "Museernes_platformisering",
+      "words": [
+        "platform"
+      ]
+    },
+    {
+      "course": 13,
+      "q": "hvad står der i Kolmos-teksten om PBL og projektarbejde",
+      "document": "Kolmos_2008",
+      "only": true,
+      "words": [
+        "projekt"
+      ]
+    },
+    {
+      "course": 13,
+      "q": "hvad handler Nielsen og Jensenius-bogen om?",
+      "document": "Nielsn_Jensenius",
+      "only": true,
+      "spread": 0.3
+    },
+    {
+      "course": 13,
+      "q": "How does problem-based learning differ from project-based learning?",
+      "words": [
+        "project",
+        "problem-based",
+        "Barrows"
+      ]
+    },
+    {
+      "course": 20,
+      "q": "Hvad er Method52?",
+      "document": "Mediated_Communication",
+      "words": [
+        "Method52"
+      ]
+    },
+    {
+      "course": 20,
+      "q": "Hvad kan Infomedia bruges til i en indholdsanalyse?",
+      "document": "Elmelund2014",
+      "words": [
+        "Infomedia"
+      ]
+    },
+    {
+      "course": 20,
+      "q": "Hvad er en kodebog?",
+      "document": "Elmelund2014",
+      "words": [
+        "kodebog"
+      ]
+    },
+    {
+      "course": 20,
+      "q": "Hvad er stratificeret udvælgelse?",
+      "document": "Madsen",
+      "words": [
+        "stratificeret"
+      ]
+    },
+    {
+      "course": 11,
+      "q": "Which reliability measure is reported, Krippendorff's alpha?",
+      "document": "Schulze",
+      "words": [
+        "Krippendorff"
+      ]
+    },
+    {
+      "course": 11,
+      "q": "What is QAnon?",
+      "words": [
+        "QAnon"
+      ]
+    },
+    {
+      "course": 4,
+      "q": "Hvad er Kobra?",
+      "document": "kulturjournalistikens",
+      "words": [
+        "Kobra"
+      ]
+    },
+    {
+      "course": 4,
+      "q": "Hvordan bruges Infomedia i analysen af kulturjournalistik?",
+      "document": "kulturjournalistikens",
+      "words": [
+        "Infomedia"
+      ]
+    },
+    {
+      "course": 6,
+      "q": "Hvem var Giovanni Morelli?",
+      "document": "Ginzburg",
+      "words": [
+        "Morelli"
+      ]
+    },
+    {
+      "course": 13,
+      "q": "Hvad bruges Infomedia til i projektarbejdet?",
+      "document": "Andersen & Heilesen",
+      "words": [
+        "Infomedia"
+      ]
+    }
+  ]
+}

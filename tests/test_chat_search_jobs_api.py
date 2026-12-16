@@ -35,7 +35,7 @@ def test_chat_returns_citations(client: TestClient, auth_headers, monkeypatch):
     monkeypatch.setattr(
         main,
         "chat_response",
-        lambda query, settings, top_k, course_id, editable_instructions=None: {
+        lambda query, settings, top_k, course_id, **_kwargs: {
             "query": query,
             "k": top_k,
             "answer": "Svar [1]",
@@ -69,6 +69,14 @@ def test_ingest_job_status(client: TestClient, auth_headers, monkeypatch):
         },
     )
 
+    monkeypatch.setattr(main, "course_access_role", lambda conn, course_id, username: "owner")
+
     resp = client.get("/ingest/jobs/123", headers=auth_headers)
     assert resp.status_code == 200
     assert resp.json()["job"]["progress"] == 55
+
+
+def test_ingest_job_on_a_course_you_cannot_open_is_404(client: TestClient, auth_headers, monkeypatch):
+    monkeypatch.setattr(main, "get_ingest_job", lambda conn, job_id: {"id": job_id, "course_id": 3})
+    monkeypatch.setattr(main, "course_access_role", lambda conn, course_id, username: None)
+    assert client.get("/ingest/jobs/123", headers=auth_headers).status_code == 404

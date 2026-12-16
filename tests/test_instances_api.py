@@ -28,6 +28,7 @@ def test_list_instances_success(client: TestClient, auth_headers, monkeypatch):
     data = resp.json()
     assert len(data["instances"]) == 1
     assert data["instances"][0]["instance_code"] == "ABC234XY"
+    assert "instance_password_plain" not in data["instances"][0]
 
 
 def test_publish_instance_success(client: TestClient, auth_headers, monkeypatch):
@@ -47,7 +48,7 @@ def test_publish_instance_success(client: TestClient, auth_headers, monkeypatch)
             "published_at": "2026-02-20T21:00:00Z",
         },
     )
-    monkeypatch.setattr(main, "copy_course_chunks_to_instance", lambda _conn, _cid, _iid: 14)
+    monkeypatch.setattr(main, "copy_course_chunks_to_instance", lambda _conn, _cid, _iid, **_kw: 14)
 
     resp = client.post(
         "/instances",
@@ -58,6 +59,7 @@ def test_publish_instance_success(client: TestClient, auth_headers, monkeypatch)
     data = resp.json()["instance"]
     assert data["id"] == 7
     assert data["chunk_count"] == 14
+    assert "instance_password_plain" not in data
 
 
 def test_student_login_and_chat_success(client: TestClient, monkeypatch):
@@ -93,11 +95,24 @@ def test_student_login_and_chat_success(client: TestClient, monkeypatch):
     monkeypatch.setattr(
         main,
         "search_instance_chunks",
-        lambda _q, _settings, _k, _iid: [
+        lambda _q, _settings, _k, _iid, **_kwargs: [
             {"filename": "doc.pdf", "page_start": 1, "chunk_index": 0, "content": "Test content"}
         ],
     )
+    monkeypatch.setattr(main, "instance_text_labels", lambda _settings, _iid: {"doc.pdf": ""})
+    monkeypatch.setattr(main, "list_student_chat_messages_for_instance", lambda _conn, _iid, limit=20, owner_key=None: [])
+    monkeypatch.setattr(
+        main, "insert_student_chat_message", lambda _conn, _iid, _role, _content, conversation_id=None, answer_data=None: None
+    )
+    # A student answer is now filed into a conversation before it is stored.
+    monkeypatch.setattr(main, "get_student_conversation", lambda _conn, _iid, _cid, owner_key=None: None)
+    monkeypatch.setattr(main, "create_student_conversation", lambda _conn, _iid, _title, role_id=None, owner_key=None: 1)
+    # The student chat goes through generate_with_config: it pins the local
+    # model rather than following the teacher's global provider choice.
     monkeypatch.setattr(main, "generate_answer", lambda _prompt, _settings: "Svar [1]")
+    monkeypatch.setattr(main, "generate_with_config", lambda _p, _s, _c: "Svar [1]")
+    # The student chat sends its conversation as chat messages.
+    monkeypatch.setattr(main, "chat_with_config", lambda _m, _s, _c: "Svar [1]")
 
     login = client.post("/student/login", json={"instance_code": "ABC234XY", "password": "pw1234"})
     assert login.status_code == 200
